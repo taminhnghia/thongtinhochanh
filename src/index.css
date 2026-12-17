@@ -5,15 +5,15 @@
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --color-paper: #FAF9F6;
-  --color-paper-muted: #F3F1EC;
-  --color-ink: #18181B;
-  --color-ink-muted: #57534E;
-  --color-rule: #E4E1DA;
-  --color-rule-strong: #C9C4BA;
-  --color-crimson: #C8232C;
-  --color-crimson-dark: #9E1B22;
-  --color-cobalt: #0F4C81;
+  --color-paper: #F7F9FC;
+  --color-paper-muted: #EEF2F7;
+  --color-ink: #0F172A;
+  --color-ink-muted: #475569;
+  --color-rule: #E2E8F0;
+  --color-rule-strong: #CBD5E1;
+  --color-crimson: #DC2626;
+  --color-crimson-dark: #B91C1C;
+  --color-cobalt: #0B3B8C;
 }
 
 @layer base {
@@ -35,8 +35,8 @@
 }
 
 .broadsheet-double-rule {
-  border-top: 2px solid #18181B;
-  border-bottom: 1px solid #C9C4BA;
+  border-top: 2px solid #0B3B8C;
+  border-bottom: 1px solid #CBD5E1;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,29 +1,46 @@
+import { User } from 'firebase/auth';
 import {
   Bookmark,
   BookmarkCheck,
+  Calculator,
   Calendar,
+  CalendarPlus,
   CheckCircle2,
+  Copy,
   MapPin,
+  MessageSquare,
   Phone,
+  QrCode,
+  Send,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import {
   CATEGORY_GROUPS,
   INSTITUTIONS,
   LEARNER_LOCATIONS,
   PROGRAM_TYPE_LABELS,
 } from '../data/educationData';
+import { getAlumniOutcomeForCourse } from '../data/onlineEventsData';
+import {
+  createCourseReviewInFirestore,
+  loadCourseReviewsFromFirestore,
+  replyToCourseReviewInFirestore,
+} from '../services/firestoreService';
 import {
   AdmissionNews,
   CareerArticle,
   ClassifiedNotice,
   CourseProgram,
   CourseRegistration,
+  CourseReviewRecord,
+  EffectiveAuthRole,
   ProgramType,
   TimeSlot,
   TrainingSystem,
+  VoucherCampaign,
 } from '../types/education';
 import {
   estimateCommuteText,
@@ -31,48 +48,241 @@ import {
   formatVnd,
   parseDateParts,
 } from '../utils/distance';
+import { downloadCourseIcs } from '../utils/exportTools';
 import { CourseWithDistance } from './CourseBoard';
 
 /* ============================================================================
-   1. Course Prospectus & Registration Modal
+   1. Course Prospectus, Tuition Estimator, Reviews/Q&A & Registration Modal
 ============================================================================ */
 interface CourseDetailModalProps {
   course: CourseWithDistance | null;
   isSaved: boolean;
+  user: User | null;
+  effectiveRole: EffectiveAuthRole;
+  isFirestoreSeeded: boolean;
+  onSignIn: () => void;
   onToggleSave: (courseId: string) => void;
-  onRegister: (reg: Omit<CourseRegistration, 'id' | 'createdAt'>) => void;
+  onOpenSchoolSubpage: (institutionId: string) => void;
+  onRegister: (
+    reg: Omit<CourseRegistration, 'id' | 'createdAt' | 'status' | 'staffNote'>
+  ) => Promise<void> | void;
+  vouchers?: VoucherCampaign[];
   onClose: () => void;
 }
+
+type TuitionPlan = 'standard' | 'student' | 'group3' | 'installment2';
+type RegistrationIntent = 'enroll' | 'trial' | 'callback';
 
 export function CourseDetailModal({
   course,
   isSaved,
+  user,
+  effectiveRole,
+  isFirestoreSeeded,
+  onSignIn,
   onToggleSave,
+  onOpenSchoolSubpage,
   onRegister,
+  vouchers = [],
   onClose,
 }: CourseDetailModalProps) {
   const [learnerName, setLearnerName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [note, setNote] = useState('');
+  const [regIntent, setRegIntent] = useState<RegistrationIntent>('enroll');
+  const [callbackSlot, setCallbackSlot] = useState('Chiều 15:00 – 17:00');
+  const [trialMode, setTrialMode] = useState('Học thử Online qua Phòng Live');
   const [submitted, setSubmitted] = useState(false);
+
+  // Tuition discount / installment estimator, voucher & VietQR deposit state
+  const [tuitionPlan, setTuitionPlan] = useState<TuitionPlan>('standard');
+  const [voucherInput, setVoucherInput] = useState('');
+  const [appliedVoucher, setAppliedVoucher] = useState<VoucherCampaign | null>(null);
+  const [voucherError, setVoucherError] = useState('');
+  const [showVietQr, setShowVietQr] = useState(false);
+  const [copiedField, setCopiedField] = useState<string>('');
+
+  // Verified Reviews & Q&A state
+  const [reviews, setReviews] = useState<CourseReviewRecord[]>([]);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [reviewKind, setReviewKind] = useState<'review' | 'question'>('question');
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [reviewFeedback, setReviewFeedback] = useState('');
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+
+  const courseId = course?.id || '';
+
+  useEffect(() => {
+    setSubmitted(false);
+    setTuitionPlan('standard');
+    setRegIntent('enroll');
+    setVoucherInput('');
+    setAppliedVoucher(null);
+    setVoucherError('');
+    setReviewFeedback('');
+    setReviewComment('');
+    if (!courseId) {
+      setReviews([]);
+      return;
+    }
+    let cancelled = false;
+    setReviewsLoading(true);
+    loadCourseReviewsFromFirestore(courseId)
+      .then((list) => {
+        if (!cancelled) setReviews(list);
+      })
+      .catch(() => {
+        if (!cancelled) setReviews([]);
+      })
+      .finally(() => {
+        if (!cancelled) setReviewsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [courseId]);
 
   if (!course) return null;
 
   const { fullDisplay } = parseDateParts(course.startDate);
 
-  const handleSubmit = (e: FormEvent) => {
+  const canOfficialReply =
+    Boolean(user) &&
+    (effectiveRole.role === 'super_admin' ||
+      effectiveRole.role === 'editor' ||
+      (effectiveRole.role === 'school_manager' &&
+        effectiveRole.managedInstitutionId === course.institutionId));
+
+  const basePlanTuition =
+    tuitionPlan === 'student'
+      ? Math.round(course.tuitionVnd * 0.9)
+      : tuitionPlan === 'group3'
+      ? Math.round(course.tuitionVnd * 0.85)
+      : tuitionPlan === 'installment2'
+      ? Math.round(course.tuitionVnd * 0.5)
+      : course.tuitionVnd;
+
+  const computedTuition = appliedVoucher
+    ? Math.round(basePlanTuition * (1 - appliedVoucher.discountPercent / 100))
+    : basePlanTuition;
+
+  const alumniOutcome = getAlumniOutcomeForCourse(course.id, course.tuitionVnd);
+
+  const handleApplyVoucher = () => {
+    const cleaned = voucherInput.trim().toUpperCase();
+    if (!cleaned) {
+      setAppliedVoucher(null);
+      setVoucherError('');
+      return;
+    }
+    const found = vouchers.find(
+      (v) => v.active && v.code.toUpperCase() === cleaned
+    );
+    if (found) {
+      setAppliedVoucher(found);
+      setVoucherError('');
+    } else {
+      setAppliedVoucher(null);
+      setVoucherError('Mã ưu đãi không tồn tại hoặc đã hết hạn.');
+    }
+  };
+
+  const handleSubmitReview = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!reviewComment.trim() || !user) return;
+    setReviewSubmitting(true);
+    setReviewFeedback('');
+    try {
+      if (isFirestoreSeeded) {
+        const created = await createCourseReviewInFirestore(
+          {
+            courseId: course.id,
+            institutionId: course.institutionId,
+            kind: reviewKind,
+            rating: reviewRating,
+            comment: reviewComment.trim(),
+          },
+          user
+        );
+        setReviews((prev) => [created, ...prev]);
+      } else {
+        setReviews((prev) => [
+          {
+            id: `local-rev-${Date.now()}`,
+            courseId: course.id,
+            institutionId: course.institutionId,
+            authorUid: user.uid,
+            authorName: user.displayName || user.email?.split('@')[0] || 'Học viên',
+            kind: reviewKind,
+            rating: reviewKind === 'question' ? 0 : reviewRating,
+            comment: reviewComment.trim(),
+            officialReply: '',
+            repliedBy: '',
+            createdAt: 'Vừa gửi',
+          },
+          ...prev,
+        ]);
+      }
+      setReviewComment('');
+      setReviewFeedback('Đã gửi thành công! Phản hồi sẽ hiển thị ngay bên dưới.');
+    } catch {
+      setReviewFeedback(
+        'Chưa thể lưu lên Firestore (khóa học chưa được đồng bộ từ Admin CMS).'
+      );
+    } finally {
+      setReviewSubmitting(false);
+    }
+  };
+
+  const handleSendOfficialReply = async (reviewId: string) => {
+    const text = (replyDrafts[reviewId] || '').trim();
+    if (!text || !user) return;
+    const replierLabel =
+      effectiveRole.role === 'school_manager'
+        ? `Ban Tuyển sinh ${course.institution?.shortName || course.campusName}`
+        : `Ban Biên tập ThôngTinHọcHành`;
+    try {
+      if (isFirestoreSeeded && !reviewId.startsWith('local-')) {
+        await replyToCourseReviewInFirestore(reviewId, text, replierLabel);
+      }
+      setReviews((prev) =>
+        prev.map((r) =>
+          r.id === reviewId
+            ? { ...r, officialReply: text, repliedBy: replierLabel }
+            : r
+        )
+      );
+      setReplyDrafts((prev) => ({ ...prev, [reviewId]: '' }));
+    } catch {
+      setReviewFeedback('Không thể gửi phản hồi chính thức lúc này.');
+    }
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!learnerName.trim() || !phone.trim()) return;
-    onRegister({
+    const intentPrefix =
+      regIntent === 'trial'
+        ? `[Học thử 1 buổi · ${trialMode}]`
+        : regIntent === 'callback'
+        ? `[Hẹn gọi tư vấn 1-1 · ${callbackSlot}]`
+        : '[Ghi danh chính thức]';
+    const voucherTag = appliedVoucher ? `[Voucher ${appliedVoucher.code} -${appliedVoucher.discountPercent}%]` : '';
+    const fullNote = [intentPrefix, voucherTag, note.trim()].filter(Boolean).join(' ');
+
+    await onRegister({
       courseId: course.id,
       courseTitle: course.title,
+      institutionId: course.institutionId,
       institutionName: course.institution?.name || course.campusName,
       learnerName: learnerName.trim(),
       phone: phone.trim(),
       email: email.trim(),
-      preferredSlot: course.scheduleText,
-      note: note.trim(),
+      preferredSlot: regIntent === 'callback' ? callbackSlot : course.scheduleText,
+      note: fullNote,
     });
     setSubmitted(true);
   };
@@ -82,36 +292,54 @@ export function CourseDetailModal({
       role="dialog"
       aria-modal="true"
       aria-label={course.title}
-      className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="bg-white border border-[#E4E1DA] w-full max-w-3xl max-h-[90vh] overflow-y-auto my-auto"
+        className="bg-white border border-[#E4E1DA] w-full sm:max-w-3xl max-h-[92vh] rounded-t-2xl sm:rounded-none overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="sticky top-0 bg-white border-b border-[#E4E1DA] px-6 py-4 flex items-center justify-between gap-4">
+        <div className="sm:hidden pt-2.5 flex justify-center">
+          <div className="w-10 h-1 bg-[#D6D2C9] rounded-full" />
+        </div>
+        <div className="sticky top-0 bg-white border-b border-[#E4E1DA] px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-2 sm:gap-4 z-10">
           <div className="text-xs text-[#57534E] truncate">
             <span className="font-semibold text-[#0F4C81]">{course.trainingSystem}</span>
             <span aria-hidden="true"> · </span>
-            <span>Mã lớp {course.code}</span>
-            <span aria-hidden="true"> · </span>
+            <span className="hidden sm:inline">Mã lớp {course.code} · </span>
             <span className="font-mono text-[#C8232C] font-semibold tabular-nums">
               {formatDistanceKm(course.distanceKm, course.isOnline)}
             </span>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                downloadCourseIcs(
+                  course,
+                  course.institution?.shortName || course.campusName
+                )
+              }
+              title="Tải lịch khai giảng (.ics)"
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-[#0F4C81] border border-[#E4E1DA] rounded hover:bg-[#FAF9F6] cursor-pointer"
+            >
+              <CalendarPlus className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Lưu lịch (.ics)</span>
+            </button>
             <button
               type="button"
               onClick={() => onToggleSave(course.id)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#E4E1DA] rounded hover:bg-[#FAF9F6] cursor-pointer"
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium border border-[#E4E1DA] rounded hover:bg-[#FAF9F6] cursor-pointer"
             >
               {isSaved ? (
                 <>
-                  <BookmarkCheck className="w-3.5 h-3.5 text-[#C8232C]" /> Đã lưu
+                  <BookmarkCheck className="w-3.5 h-3.5 text-[#C8232C]" />
+                  <span className="hidden sm:inline">Đã lưu</span>
                 </>
               ) : (
                 <>
-                  <Bookmark className="w-3.5 h-3.5" /> Lưu khóa học
+                  <Bookmark className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Lưu khóa học</span>
                 </>
               )}
             </button>
@@ -119,21 +347,33 @@ export function CourseDetailModal({
               type="button"
               onClick={onClose}
               aria-label="Đóng cửa sổ chi tiết"
-              className="p-1.5 text-[#57534E] hover:text-[#18181B] hover:bg-[#F3F1EC] rounded cursor-pointer"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[#57534E] hover:text-[#18181B] hover:bg-[#F3F1EC] rounded cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        <div className="p-6 space-y-6">
+        <div className="p-4 sm:p-6 space-y-6">
           <div>
             <h2 className="font-serif text-2xl font-bold text-[#18181B] leading-snug">
               {course.title}
             </h2>
-            <p className="text-sm font-medium text-[#44403C] mt-1.5">
-              {course.institution?.name || course.campusName}
-            </p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <span className="font-medium text-[#44403C]">
+                {course.institution?.name || course.campusName}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenSchoolSubpage(course.institutionId);
+                }}
+                className="text-xs font-semibold text-[#0F4C81] hover:text-[#C8232C] hover:underline cursor-pointer"
+              >
+                Xem trang con của trường &rarr;
+              </button>
+            </div>
             <p className="text-sm text-[#57534E] mt-2 leading-relaxed">
               {course.summary}
             </p>
@@ -157,10 +397,16 @@ export function CourseDetailModal({
                   {course.address}, {course.city}
                 </span>
               </dd>
-              <dd className="text-[#C8232C] font-medium mt-0.5 tabular-nums">
+              <dd className="text-[#DC2626] font-medium mt-0.5 tabular-nums">
                 Cách bạn {formatDistanceKm(course.distanceKm, course.isOnline)} (
                 {estimateCommuteText(course.distanceKm, course.isOnline)})
               </dd>
+              {!course.isOnline && (
+                <dd className="text-[11px] text-[#475569] mt-0.5 tabular-nums">
+                  Giờ cao điểm 17h30–19h30: dự phòng thêm ~
+                  {Math.max(5, Math.min(25, Math.round(course.distanceKm * 2.2)))} phút di chuyển
+                </dd>
+              )}
             </div>
             <div>
               <dt className="text-[#78716C]">Chứng chỉ / Văn bằng cấp sau khóa</dt>
@@ -182,6 +428,147 @@ export function CourseDetailModal({
             </div>
           </dl>
 
+          {/* Interactive Tuition Estimator (Discount & Installment Calculator) */}
+          {course.tuitionVnd > 0 && (
+            <div className="p-4 bg-[#FAF9F6] border border-[#E4E1DA]">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#E4E1DA]">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#18181B]">
+                  <Calculator className="w-3.5 h-3.5 text-[#0F4C81]" />
+                  Dự toán học phí &amp; Chia đợt đóng
+                </span>
+                <span className="font-mono text-sm font-bold text-[#C8232C] tabular-nums">
+                  {formatVnd(computedTuition)}
+                  {tuitionPlan === 'installment2' ? ' / đợt (2 đợt)' : ''}
+                </span>
+              </div>
+              <div className="mt-2.5 flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto pb-0.5">
+                {[
+                  { id: 'standard', label: 'Cá nhân (100%)' },
+                  { id: 'student', label: 'Sinh viên (-10%)' },
+                  { id: 'group3', label: 'Nhóm 3+ (-15%)' },
+                  { id: 'installment2', label: 'Chia 2 đợt (50%)' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setTuitionPlan(opt.id as TuitionPlan)}
+                    className={`min-h-[34px] px-2.5 py-1 text-xs rounded border whitespace-nowrap shrink-0 cursor-pointer ${
+                      tuitionPlan === opt.id
+                        ? 'border-[#18181B] bg-[#18181B] text-white font-semibold'
+                        : 'border-[#D6D2C9] bg-white text-[#44403C]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Voucher / Scholarship Code Input */}
+              <div className="mt-3 pt-3 border-t border-[#E2E8F0] space-y-1.5">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={voucherInput}
+                    onChange={(e) => setVoucherInput(e.target.value)}
+                    placeholder="Nhập mã học bổng / Voucher (VD: TUYENSINH2027, NHOM3KHTN)..."
+                    className="flex-1 h-9 px-3 text-xs font-mono uppercase bg-white border border-[#CBD5E1] rounded"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleApplyVoucher}
+                    className="h-9 px-3.5 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#0F172A] rounded cursor-pointer whitespace-nowrap"
+                  >
+                    Áp dụng mã
+                  </button>
+                </div>
+                {appliedVoucher && (
+                  <p className="text-[11px] font-semibold text-[#15803D]">
+                    Đã áp dụng mã {appliedVoucher.code} (-{appliedVoucher.discountPercent}% · {appliedVoucher.title})
+                  </p>
+                )}
+                {voucherError && (
+                  <p className="text-[11px] text-[#DC2626]">{voucherError}</p>
+                )}
+              </div>
+
+              {/* VietQR Quick Seat Deposit Toggle */}
+              <div className="mt-3 pt-3 border-t border-[#E2E8F0]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-[#475569]">
+                    Giữ suất ưu đãi học phí ngay qua chuyển khoản đối soát VietQR:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowVietQr((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B8C] hover:text-[#DC2626] cursor-pointer"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    {showVietQr ? 'Ẩn mã VietQR giữ chỗ' : 'Tạo mã VietQR đặt cọc 500.000 đ'}
+                  </button>
+                </div>
+
+                {showVietQr && (
+                  <div className="mt-3 p-3.5 bg-white border border-[#CBD5E1] flex flex-col sm:flex-row gap-4 items-center sm:items-start justify-between text-xs">
+                    <div className="space-y-1.5 flex-1">
+                      <div className="font-semibold text-[#0B3B8C]">
+                        Phiếu đặt cọc giữ chỗ đối soát tự động (VietQR 24/7)
+                      </div>
+                      <p className="text-[#475569]">
+                        Ngân hàng: <strong className="text-[#0F172A]">Vietcombank (VCB) — CN TP.HCM</strong>
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 tabular-nums">
+                        <span className="text-[#475569]">Số tài khoản:</span>
+                        <strong className="font-mono text-[#0F172A]">0071 0009 88688</strong>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText('0071000988688').catch(() => {});
+                            setCopiedField('stk');
+                            setTimeout(() => setCopiedField(''), 2000);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B3B8C] hover:underline cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" />
+                          {copiedField === 'stk' ? 'Đã chép' : 'Sao chép'}
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 tabular-nums">
+                        <span className="text-[#475569]">Nội dung CK:</span>
+                        <strong className="font-mono text-[#DC2626]">
+                          TTHH {course.code} {phone || 'SDT'}
+                        </strong>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard
+                              ?.writeText(`TTHH ${course.code} ${phone || 'SDT'}`)
+                              .catch(() => {});
+                            setCopiedField('memo');
+                            setTimeout(() => setCopiedField(''), 2000);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B3B8C] hover:underline cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" />
+                          {copiedField === 'memo' ? 'Đã chép' : 'Sao chép'}
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-[#64748B]">
+                        Số tiền đặt cọc giữ suất: <strong className="font-mono text-[#0F172A]">500.000 đ</strong> (trừ thẳng vào học phí khi nhập học).
+                      </p>
+                    </div>
+
+                    <div className="shrink-0 bg-[#F8FAFC] border border-[#E2E8F0] p-2.5 text-center">
+                      <QrCode className="w-20 h-20 text-[#0B3B8C] mx-auto" />
+                      <div className="font-mono text-[10px] font-semibold text-[#DC2626] mt-1">
+                        VietQR · {course.code}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Curriculum Modules */}
           <div>
             <h3 className="font-serif text-lg font-bold text-[#18181B] pb-2 border-b border-[#E4E1DA]">
@@ -199,37 +586,65 @@ export function CourseDetailModal({
             </ol>
           </div>
 
-          {/* Registration Form */}
-          <div className="pt-5 border-t border-[#E4E1DA]">
+          {/* Registration Form with 3 Modes: Official / 1-Session Demo / 1-on-1 Callback */}
+          <div className="pt-5 border-t border-[#E2E8F0]">
             <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
-              <h3 className="font-serif text-lg font-bold text-[#18181B]">
-                Đăng ký giữ chỗ &amp; Nhận lịch tư vấn trực tiếp
+              <h3 className="font-serif text-lg font-bold text-[#0F172A]">
+                Đăng ký giữ chỗ · Học thử 1 buổi · Đặt lịch tư vấn 1-1
               </h3>
               {course.institution?.hotline && (
-                <span className="inline-flex items-center gap-1 text-xs text-[#57534E] tabular-nums">
-                  <Phone className="w-3.5 h-3.5 text-[#0F4C81]" />
+                <span className="inline-flex items-center gap-1 text-xs text-[#475569] tabular-nums">
+                  <Phone className="w-3.5 h-3.5 text-[#0B3B8C]" />
                   Hotline cơ sở: {course.institution.hotline}
                 </span>
               )}
             </div>
 
+            {!submitted && (
+              <div className="mb-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {[
+                  { id: 'enroll', label: 'Ghi danh chính thức', desc: 'Giữ suất & ưu đãi học phí' },
+                  { id: 'trial', label: 'Học thử 1 buổi (Demo)', desc: 'Trải nghiệm miễn phí trước khi đóng phí' },
+                  { id: 'callback', label: 'Hẹn gọi tư vấn 1-1', desc: 'Chọn giờ chuyên viên gọi lại' },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setRegIntent(m.id as RegistrationIntent)}
+                    className={`p-2.5 text-left rounded border transition-colors cursor-pointer ${
+                      regIntent === m.id
+                        ? 'bg-[#EEF4FF] border-[#0B3B8C] text-[#0B3B8C]'
+                        : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155] hover:border-[#0B3B8C]'
+                    }`}
+                  >
+                    <div className="text-xs font-bold">{m.label}</div>
+                    <div className="text-[11px] opacity-80 mt-0.5">{m.desc}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+
             {submitted ? (
-              <div className="p-4 bg-[#FAF9F6] border border-[#14532D]/30 text-sm text-[#14532D] flex items-start gap-3">
+              <div className="p-4 bg-[#F0FDF4] border border-[#BBF7D0] text-sm text-[#15803D] flex items-start gap-3">
                 <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-semibold">
-                    Đã ghi nhận đăng ký tư vấn thành công!
+                    {regIntent === 'trial'
+                      ? 'Đã đặt suất Học thử 1 buổi thành công!'
+                      : regIntent === 'callback'
+                      ? 'Đã hẹn lịch gọi tư vấn 1-1 thành công!'
+                      : 'Đã ghi nhận đăng ký giữ chỗ thành công!'}
                   </p>
-                  <p className="text-xs text-[#44403C] mt-1">
-                    Hồ sơ giữ chỗ của <strong>{learnerName}</strong> cho lớp{' '}
-                    <strong>{course.title}</strong> đã được lưu vào mục Hồ sơ học tập. Bộ phận tuyển sinh của cơ sở sẽ liên hệ qua số {phone}.
+                  <p className="text-xs text-[#334155] mt-1">
+                    Hồ sơ của <strong>{learnerName}</strong> cho lớp{' '}
+                    <strong>{course.title}</strong> đã được chuyển thẳng vào phễu tuyển sinh của cơ sở. Tư vấn viên sẽ liên hệ qua số {phone}.
                   </p>
                 </div>
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-[#44403C] mb-1">
+                  <label className="block text-xs font-medium text-[#334155] mb-1">
                     Họ và tên học viên *
                   </label>
                   <input
@@ -238,11 +653,11 @@ export function CourseDetailModal({
                     value={learnerName}
                     onChange={(e) => setLearnerName(e.target.value)}
                     placeholder="Nguyễn Minh Anh"
-                    className="w-full h-10 px-3 text-sm bg-[#FAF9F6] border border-[#D6D2C9] rounded focus:outline-none focus:border-[#18181B] focus:bg-white"
+                    className="w-full h-10 px-3 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded focus:outline-none focus:border-[#0B3B8C] focus:bg-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#44403C] mb-1">
+                  <label className="block text-xs font-medium text-[#334155] mb-1">
                     Số điện thoại liên hệ *
                   </label>
                   <input
@@ -251,45 +666,301 @@ export function CourseDetailModal({
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="0909 xxx xxx"
-                    className="w-full h-10 px-3 text-sm bg-[#FAF9F6] border border-[#D6D2C9] rounded focus:outline-none focus:border-[#18181B] focus:bg-white"
+                    className="w-full h-10 px-3 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded focus:outline-none focus:border-[#0B3B8C] focus:bg-white"
                   />
                 </div>
+
+                {regIntent === 'trial' ? (
+                  <div>
+                    <label className="block text-xs font-medium text-[#334155] mb-1">
+                      Hình thức học thử ưu tiên
+                    </label>
+                    <select
+                      value={trialMode}
+                      onChange={(e) => setTrialMode(e.target.value)}
+                      className="w-full h-10 px-3 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded"
+                    >
+                      <option value="Học thử Online qua Phòng Live">Học thử Online qua Phòng Live</option>
+                      <option value="Dự thính trực tiếp tại cơ sở">Dự thính trực tiếp tại cơ sở</option>
+                    </select>
+                  </div>
+                ) : regIntent === 'callback' ? (
+                  <div>
+                    <label className="block text-xs font-medium text-[#334155] mb-1">
+                      Khung giờ muốn nhận cuộc gọi 1-1
+                    </label>
+                    <select
+                      value={callbackSlot}
+                      onChange={(e) => setCallbackSlot(e.target.value)}
+                      className="w-full h-10 px-3 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded"
+                    >
+                      <option value="Sáng 09:00 – 11:00">Sáng 09:00 – 11:00</option>
+                      <option value="Trưa 12:00 – 13:30">Trưa 12:00 – 13:30</option>
+                      <option value="Chiều 15:00 – 17:00">Chiều 15:00 – 17:00</option>
+                      <option value="Tối 19:00 – 21:00">Tối 19:00 – 21:00</option>
+                    </select>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-medium text-[#334155] mb-1">
+                      Email nhận đề cương chi tiết
+                    </label>
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="hocvien@email.com"
+                      className="w-full h-10 px-3 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded focus:outline-none focus:border-[#0B3B8C] focus:bg-white"
+                    />
+                  </div>
+                )}
+
                 <div>
-                  <label className="block text-xs font-medium text-[#44403C] mb-1">
-                    Email nhận đề cương chi tiết
-                  </label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="hocvien@email.com"
-                    className="w-full h-10 px-3 text-sm bg-[#FAF9F6] border border-[#D6D2C9] rounded focus:outline-none focus:border-[#18181B] focus:bg-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#44403C] mb-1">
-                    Ghi chú (ca học ưu tiên / câu hỏi)
+                  <label className="block text-xs font-medium text-[#334155] mb-1">
+                    Ghi chú (mã nhóm / câu hỏi thêm)
                   </label>
                   <input
                     type="text"
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
-                    placeholder="Cần tư vấn học phí sinh viên..."
-                    className="w-full h-10 px-3 text-sm bg-[#FAF9F6] border border-[#D6D2C9] rounded focus:outline-none focus:border-[#18181B] focus:bg-white"
+                    placeholder="Cần tư vấn học phí sinh viên / mã nhóm..."
+                    className="w-full h-10 px-3 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded focus:outline-none focus:border-[#0B3B8C] focus:bg-white"
                   />
                 </div>
-                <div className="sm:col-span-2 pt-1 flex items-center justify-between gap-4">
-                  <span className="text-xs text-[#78716C] tabular-nums">
+                <div className="sm:col-span-2 pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <span className="text-xs text-[#64748B] tabular-nums">
                     Còn {course.seatsLeft} suất ưu tiên trong đợt khai giảng {fullDisplay}.
                   </span>
                   <button
                     type="submit"
-                    className="px-5 py-2.5 text-xs font-semibold text-white bg-[#C8232C] hover:bg-[#9E1B22] rounded transition-colors cursor-pointer"
+                    className="min-h-[42px] px-5 py-2.5 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded transition-colors cursor-pointer"
                   >
-                    Gửi đăng ký giữ chỗ
+                    {regIntent === 'trial'
+                      ? 'Đặt suất học thử miễn phí'
+                      : regIntent === 'callback'
+                      ? 'Xác nhận hẹn gọi tư vấn 1-1'
+                      : 'Gửi đăng ký giữ chỗ'}
                   </button>
                 </div>
               </form>
+            )}
+          </div>
+
+          {/* Verified Alumni Outcome & Career Impact Block */}
+          <div className="pt-5 border-t border-[#E2E8F0] space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="font-serif text-lg font-bold text-[#0F172A]">
+                Kết quả đầu ra &amp; Đánh giá xác thực từ Cựu học viên
+              </h3>
+              <span className="text-xs font-semibold text-[#15803D] tabular-nums">
+                {alumniOutcome.verifiedCount} học viên đã xác thực chứng chỉ
+              </span>
+            </div>
+
+            <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 bg-[#F7F9FC] border border-[#E2E8F0] text-xs tabular-nums">
+              <div>
+                <dt className="text-[#64748B]">Tỷ lệ hoàn thành</dt>
+                <dd className="font-mono text-base font-bold text-[#0B3B8C] mt-0.5">
+                  {alumniOutcome.completionRate}%
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[#64748B]">Giảng viên</dt>
+                <dd className="font-mono text-base font-bold text-[#0F172A] mt-0.5">
+                  {alumniOutcome.instructorRating}/5.0 ★
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[#64748B]">Cơ sở vật chất</dt>
+                <dd className="font-mono text-base font-bold text-[#0F172A] mt-0.5">
+                  {alumniOutcome.facilityRating}/5.0 ★
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[#64748B]">Thu nhập trước → sau</dt>
+                <dd className="font-mono text-base font-bold text-[#DC2626] mt-0.5">
+                  {alumniOutcome.salaryBeforeM}tr → {alumniOutcome.salaryAfterM}tr
+                </dd>
+              </div>
+            </dl>
+
+            <blockquote className="p-3.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-xs text-[#334155] leading-relaxed">
+              “{alumniOutcome.highlightQuote}”
+              <footer className="mt-1.5 font-semibold text-[#0F172A]">
+                — {alumniOutcome.alumniName} ·{' '}
+                <span className="font-normal text-[#475569]">{alumniOutcome.alumniRoleAfter}</span>
+              </footer>
+            </blockquote>
+          </div>
+
+          {/* Verified Reviews & Admissions Q&A (Firestore-backed) */}
+          <div className="pt-5 border-t border-[#E4E1DA] space-y-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="font-serif text-lg font-bold text-[#18181B] inline-flex items-center gap-2">
+                <MessageSquare className="w-4 h-4 text-[#0F4C81]" />
+                Đánh giá &amp; Hỏi – Đáp Tuyển sinh ({reviews.length})
+              </h3>
+              <span className="text-xs text-[#78716C]">
+                Xác thực qua tài khoản Google
+              </span>
+            </div>
+
+            {user ? (
+              <form
+                onSubmit={handleSubmitReview}
+                className="p-3.5 bg-[#FAF9F6] border border-[#E4E1DA] space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setReviewKind('question')}
+                      className={`min-h-[34px] px-3 py-1 text-xs rounded border cursor-pointer ${
+                        reviewKind === 'question'
+                          ? 'border-[#0F4C81] bg-[#0F4C81] text-white font-semibold'
+                          : 'border-[#D6D2C9] bg-white text-[#44403C]'
+                      }`}
+                    >
+                      Đặt câu hỏi tư vấn
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReviewKind('review')}
+                      className={`min-h-[34px] px-3 py-1 text-xs rounded border cursor-pointer ${
+                        reviewKind === 'review'
+                          ? 'border-[#18181B] bg-[#18181B] text-white font-semibold'
+                          : 'border-[#D6D2C9] bg-white text-[#44403C]'
+                      }`}
+                    >
+                      Đánh giá khóa học
+                    </button>
+                  </div>
+
+                  {reviewKind === 'review' && (
+                    <div className="flex items-center gap-1">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setReviewRating(star)}
+                          aria-label={`Đánh giá ${star} sao`}
+                          className="p-1 cursor-pointer"
+                        >
+                          <Star
+                            className={`w-4 h-4 ${
+                              star <= reviewRating
+                                ? 'fill-[#B45309] text-[#B45309]'
+                                : 'text-[#D6D2C9]'
+                            }`}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    required
+                    type="text"
+                    minLength={6}
+                    value={reviewComment}
+                    onChange={(e) => setReviewComment(e.target.value)}
+                    placeholder={
+                      reviewKind === 'question'
+                        ? 'Hỏi về lịch học, điều kiện đầu vào, ưu đãi học phí...'
+                        : 'Chia sẻ trải nghiệm thực tế về giảng viên, giáo trình và cơ sở vật chất...'
+                    }
+                    className="flex-1 h-10 px-3 text-xs bg-white border border-[#D6D2C9] rounded focus:outline-none focus:border-[#18181B]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={reviewSubmitting}
+                    className="min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-[#18181B] hover:bg-[#C8232C] rounded inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    Gửi
+                  </button>
+                </div>
+                {reviewFeedback && (
+                  <p className="text-xs text-[#0F4C81]">{reviewFeedback}</p>
+                )}
+              </form>
+            ) : (
+              <div className="p-3.5 bg-[#FAF9F6] border border-[#E4E1DA] flex flex-wrap items-center justify-between gap-3 text-xs">
+                <span className="text-[#44403C]">
+                  Đăng nhập Google để đặt câu hỏi trực tiếp với Ban Tuyển sinh hoặc chia sẻ đánh giá.
+                </span>
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  className="min-h-[36px] px-3.5 py-1.5 font-semibold text-white bg-[#0F4C81] hover:bg-[#18181B] rounded cursor-pointer"
+                >
+                  Đăng nhập Google
+                </button>
+              </div>
+            )}
+
+            {reviewsLoading ? (
+              <p className="text-xs text-[#78716C]">Đang tải trao đổi học viên...</p>
+            ) : reviews.length === 0 ? (
+              <p className="text-xs text-[#78716C]">
+                Chưa có câu hỏi hay đánh giá nào cho khóa học này. Hãy là người đầu tiên đặt câu hỏi!
+              </p>
+            ) : (
+              <ul className="divide-y divide-[#E4E1DA] border border-[#E4E1DA]">
+                {reviews.map((rev) => (
+                  <li key={rev.id} className="p-3.5 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-[#18181B]">
+                          {rev.authorName}
+                        </span>
+                        <span className="text-[#78716C]">
+                          · {rev.kind === 'question' ? 'Câu hỏi tuyển sinh' : `Đánh giá ${rev.rating}/5 ★`}
+                        </span>
+                      </div>
+                      <span className="text-[#78716C] tabular-nums">{rev.createdAt}</span>
+                    </div>
+                    <p className="text-sm text-[#292524] leading-relaxed">{rev.comment}</p>
+
+                    {rev.officialReply ? (
+                      <div className="mt-2 p-3 bg-[#FAF9F6] border border-[#E4E1DA]">
+                        <div className="font-semibold text-[#0F4C81]">
+                          Phản hồi chính thức · {rev.repliedBy}
+                        </div>
+                        <p className="text-[#44403C] mt-1 leading-relaxed">
+                          {rev.officialReply}
+                        </p>
+                      </div>
+                    ) : (
+                      canOfficialReply && (
+                        <div className="pt-1 flex gap-2">
+                          <input
+                            type="text"
+                            value={replyDrafts[rev.id] || ''}
+                            onChange={(e) =>
+                              setReplyDrafts((prev) => ({
+                                ...prev,
+                                [rev.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Nhập phản hồi chính thức từ Ban Tuyển sinh / Biên tập..."
+                            className="flex-1 h-9 px-2.5 text-xs bg-[#FAF9F6] border border-[#D6D2C9] rounded"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleSendOfficialReply(rev.id)}
+                            className="px-3 h-9 text-xs font-semibold text-white bg-[#0F4C81] hover:bg-[#18181B] rounded cursor-pointer"
+                          >
+                            Trả lời
+                          </button>
+                        </div>
+                      )
+                    )}
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
         </div>
@@ -384,16 +1055,19 @@ export function PostCourseModal({ open, onClose, onPublish }: PostCourseModalPro
       role="dialog"
       aria-modal="true"
       aria-label="Đăng tin tuyển sinh khóa học mới"
-      className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="bg-white border border-[#E4E1DA] w-full max-w-2xl max-h-[90vh] overflow-y-auto my-auto"
+        className="bg-white border border-[#E4E1DA] w-full sm:max-w-2xl max-h-[92vh] rounded-t-2xl sm:rounded-none overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="sticky top-0 bg-white border-b border-[#E4E1DA] px-6 py-4 flex items-center justify-between">
+        <div className="sm:hidden pt-2.5 flex justify-center">
+          <div className="w-10 h-1 bg-[#D6D2C9] rounded-full" />
+        </div>
+        <div className="sticky top-0 bg-white border-b border-[#E4E1DA] px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-3">
           <div>
-            <h2 className="font-serif text-xl font-bold text-[#18181B]">
+            <h2 className="font-serif text-lg sm:text-xl font-bold text-[#18181B]">
               Đăng tin tuyển sinh khóa học
             </h2>
             <p className="text-xs text-[#57534E]">
@@ -404,13 +1078,13 @@ export function PostCourseModal({ open, onClose, onPublish }: PostCourseModalPro
             type="button"
             onClick={onClose}
             aria-label="Đóng biểu mẫu đăng tin"
-            className="p-1.5 text-[#57534E] hover:text-[#18181B] hover:bg-[#F3F1EC] rounded cursor-pointer"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[#57534E] hover:text-[#18181B] hover:bg-[#F3F1EC] rounded cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="sm:col-span-2">
             <label className="block text-xs font-medium text-[#44403C] mb-1">
               Tên khóa học / Chương trình tuyển sinh *
@@ -777,7 +1451,17 @@ export function SavedDrawer({
                       Học viên: <strong>{reg.learnerName}</strong> · ĐT: {reg.phone}
                     </p>
                     <p className="text-[#78716C] mt-0.5 tabular-nums">
-                      Gửi lúc: {reg.createdAt}
+                      Trạng thái:{' '}
+                      <strong className="text-[#0F4C81]">
+                        {reg.status === 'enrolled'
+                          ? 'Đã ghi danh'
+                          : reg.status === 'contacted'
+                          ? 'Đã liên hệ'
+                          : reg.status === 'cancelled'
+                          ? 'Đã hủy'
+                          : 'Mới nhận'}
+                      </strong>{' '}
+                      · {reg.createdAt}
                     </p>
                   </li>
                 ))}
@@ -815,15 +1499,18 @@ export function EditorialReaderModal({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="bg-white border border-[#E4E1DA] w-full max-w-2xl max-h-[88vh] overflow-y-auto my-auto"
+        className="bg-white border border-[#E4E1DA] w-full sm:max-w-2xl max-h-[92vh] rounded-t-2xl sm:rounded-none overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="sticky top-0 bg-white border-b border-[#E4E1DA] px-6 py-4 flex items-center justify-between">
-          <span className="text-xs font-semibold text-[#C8232C]">
+        <div className="sm:hidden pt-2.5 flex justify-center">
+          <div className="w-10 h-1 bg-[#D6D2C9] rounded-full" />
+        </div>
+        <div className="sticky top-0 bg-white border-b border-[#E4E1DA] px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-3">
+          <span className="text-xs font-semibold text-[#C8232C] truncate">
             {item.kind === 'news'
               ? `Tin tức Tuyển sinh · ${item.data.category}`
               : item.kind === 'article'
@@ -834,13 +1521,13 @@ export function EditorialReaderModal({
             type="button"
             onClick={onClose}
             aria-label="Đóng bài đọc"
-            className="p-1.5 text-[#57534E] hover:text-[#18181B] hover:bg-[#F3F1EC] rounded cursor-pointer"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[#57534E] hover:text-[#18181B] hover:bg-[#F3F1EC] rounded cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
-        <article className="p-6 sm:p-8 max-w-prose">
+        <article className="p-5 sm:p-8 max-w-prose">
           {item.kind === 'news' && (
             <>
               <p className="text-xs text-[#78716C] tabular-nums">

@@ -1,64 +1,75 @@
 import { Menu, X } from 'lucide-react';
 import { useState } from 'react';
-import { ActiveSection } from '../types/education';
+import { ActiveSection, AppView } from '../types/education';
 
 interface HeaderProps {
+  appView: AppView;
   activeSection: ActiveSection;
   onNavigate: (section: ActiveSection) => void;
+  onOpenCms: () => void;
   onOpenPostModal: () => void;
 }
 
-const NAV_ITEMS: { id: ActiveSection; label: string }[] = [
-  { id: 'home', label: 'Trang chủ' },
-  { id: 'categories', label: 'Danh mục ngành' },
-  { id: 'schedule', label: 'Lịch khai giảng' },
-  { id: 'institutions', label: 'Trường đào tạo' },
-  { id: 'guide', label: 'Cẩm nang' },
+const NAV_ITEMS: { id: ActiveSection | 'cms'; label: string }[] = [
+  { id: 'home', label: 'Tìm khóa học' },
+  { id: 'events', label: 'Sự kiện & Live' },
+  { id: 'career', label: 'Lộ trình & Lương' },
+  { id: 'knowledge', label: 'Kho kiến thức' },
+  { id: 'cms', label: 'Quản trị CMS' },
 ];
 
 export default function Header({
+  appView,
   activeSection,
   onNavigate,
+  onOpenCms,
   onOpenPostModal,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const handleNavClick = (section: ActiveSection) => {
-    onNavigate(section);
+  const handleNavClick = (target: ActiveSection | 'cms') => {
+    if (target === 'cms') {
+      onOpenCms();
+    } else {
+      onNavigate(target);
+    }
     setMobileMenuOpen(false);
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-[#FAF9F6]/95 backdrop-blur-sm border-b border-[#E4E1DA]">
-      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
-        {/* Zone 1: Single-element editorial wordmark */}
+    <header className="lg:sticky lg:top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-[#E2E8F0]">
+      <div className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-8">
+        {/* Zone 1: Single-element editorial wordmark (Royal Navy + Vermilion) */}
         <a
-          href="#top"
+          href="#/"
           onClick={(e) => {
             e.preventDefault();
             handleNavClick('home');
           }}
-          className="font-serif text-xl sm:text-2xl font-bold tracking-tight text-[#18181B] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#C8232C]"
+          className="font-serif text-lg sm:text-2xl font-bold tracking-tight text-[#0B3B8C] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B3B8C]"
         >
-          ThôngTin<span className="text-[#C8232C]">HọcHành</span>
+          ThôngTin<span className="text-[#DC2626]">HọcHành</span>
         </a>
 
         {/* Zone 2: Concise single-line navigation links */}
         <nav
           aria-label="Điều hướng chính"
-          className="hidden lg:flex items-center gap-7 text-sm font-medium text-[#57534E]"
+          className="hidden lg:flex items-center gap-7 text-sm font-medium text-[#475569]"
         >
           {NAV_ITEMS.map((item) => {
-            const isActive = activeSection === item.id;
+            const isActive =
+              item.id === 'cms'
+                ? appView === 'cms'
+                : appView === 'portal' && activeSection === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => handleNavClick(item.id)}
-                className={`relative py-2 whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#C8232C] ${
+                className={`relative py-2 whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B3B8C] ${
                   isActive
-                    ? 'text-[#18181B] font-semibold after:content-[""] after:absolute after:left-0 after:right-0 after:bottom-0 after:h-[2px] after:bg-[#C8232C]'
-                    : 'hover:text-[#18181B]'
+                    ? 'text-[#0B3B8C] font-semibold after:content-[""] after:absolute after:left-0 after:right-0 after:bottom-0 after:h-[2px] after:bg-[#DC2626]'
+                    : 'hover:text-[#0B3B8C]'
                 }`}
               >
                 {item.label}
@@ -68,13 +79,14 @@ export default function Header({
         </nav>
 
         {/* Zone 3: Single primary CTA (+ mobile menu trigger on small screens) */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <button
             type="button"
             onClick={onOpenPostModal}
-            className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#C8232C] hover:bg-[#9E1B22] rounded transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8232C]"
+            className="min-h-[38px] sm:min-h-0 px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DC2626]"
           >
-            Đăng tin tuyển sinh
+            <span className="sm:hidden">Đăng tin</span>
+            <span className="hidden sm:inline">Đăng tin tuyển sinh</span>
           </button>
 
           <button
@@ -82,7 +94,7 @@ export default function Header({
             aria-label={mobileMenuOpen ? 'Đóng danh mục' : 'Mở danh mục'}
             aria-expanded={mobileMenuOpen}
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="lg:hidden p-2 text-[#18181B] hover:bg-[#F3F1EC] rounded transition-colors cursor-pointer"
+            className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center text-[#0F172A] hover:bg-[#EEF2F7] rounded transition-colors cursor-pointer"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -93,19 +105,22 @@ export default function Header({
       {mobileMenuOpen && (
         <nav
           aria-label="Điều hướng di động"
-          className="lg:hidden border-t border-[#E4E1DA] bg-white px-4 py-3 flex flex-col gap-1"
+          className="lg:hidden border-t border-[#E2E8F0] bg-white px-4 py-3 flex flex-col gap-1"
         >
           {NAV_ITEMS.map((item) => {
-            const isActive = activeSection === item.id;
+            const isActive =
+              item.id === 'cms'
+                ? appView === 'cms'
+                : appView === 'portal' && activeSection === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => handleNavClick(item.id)}
-                className={`text-left px-3 py-2.5 text-sm rounded transition-colors cursor-pointer ${
+                className={`min-h-[42px] text-left px-3 py-2 text-sm rounded transition-colors cursor-pointer ${
                   isActive
-                    ? 'bg-[#F3F1EC] text-[#C8232C] font-semibold'
-                    : 'text-[#18181B] hover:bg-[#FAF9F6]'
+                    ? 'bg-[#EEF4FF] text-[#0B3B8C] font-semibold'
+                    : 'text-[#0F172A] hover:bg-[#F7F9FC]'
                 }`}
               >
                 {item.label}

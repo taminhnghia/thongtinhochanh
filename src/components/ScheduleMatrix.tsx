@@ -47,20 +47,20 @@ export default function ScheduleMatrix({
   return (
     <section
       id="schedule"
-      className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-10 border-t border-[#E4E1DA]"
+      className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 py-8 sm:py-10 border-t border-[#E2E8F0]"
     >
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-4 border-b-2 border-[#18181B]">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-4 border-b-2 border-[#0B3B8C]">
         <div>
-          <p className="text-xs font-medium text-[#0F4C81] mb-1">
+          <p className="text-xs font-semibold text-[#0B3B8C] mb-1">
             Bảng tổng hợp lịch đào tạo &amp; các hệ đào tạo
           </p>
-          <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#18181B]">
+          <h2 className="font-serif text-xl sm:text-3xl font-bold text-[#0F172A]">
             Lịch khai giảng tháng 12/2026 &amp; tháng 01/2027
           </h2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F3F1EC] rounded-md">
+        <div className="w-full lg:w-auto overflow-x-auto">
+          <div className="inline-flex sm:flex sm:flex-wrap items-center gap-1 p-1 bg-[#EEF2F7] rounded-md">
             {TIME_SLOTS.map((slot) => {
               const active = slotFilter === slot;
               return (
@@ -68,10 +68,10 @@ export default function ScheduleMatrix({
                   key={slot}
                   type="button"
                   onClick={() => setSlotFilter(slot)}
-                  className={`px-2.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[36px] px-2.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-white text-[#18181B] font-semibold shadow-xs'
-                      : 'text-[#57534E] hover:text-[#18181B]'
+                      ? 'bg-white text-[#0B3B8C] font-semibold shadow-xs'
+                      : 'text-[#475569] hover:text-[#0F172A]'
                   }`}
                 >
                   {slot === 'Tất cả' ? 'Mọi ca học' : `Ca ${slot.toLowerCase()}`}
@@ -82,9 +82,9 @@ export default function ScheduleMatrix({
         </div>
       </div>
 
-      {/* Training Systems Filter Strip */}
-      <div className="mt-4 flex flex-wrap items-center gap-1.5">
-        <span className="text-xs text-[#57534E] mr-1">Hệ đào tạo:</span>
+      {/* Training Systems Filter Strip (horizontally scrollable on mobile) */}
+      <div className="mt-3.5 sm:mt-4 flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+        <span className="text-xs text-[#64748B] mr-1 whitespace-nowrap shrink-0">Hệ đào tạo:</span>
         {TRAINING_SYSTEMS.map((sys) => {
           const active = systemFilter === sys;
           return (
@@ -92,10 +92,10 @@ export default function ScheduleMatrix({
               key={sys}
               type="button"
               onClick={() => setSystemFilter(sys)}
-              className={`px-2.5 py-1 text-xs rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`min-h-[34px] px-2.5 py-1 text-xs rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 active
-                  ? 'border-[#18181B] bg-[#18181B] text-white font-semibold'
-                  : 'border-[#E4E1DA] bg-white text-[#44403C] hover:border-[#18181B]'
+                  ? 'border-[#0B3B8C] bg-[#0B3B8C] text-white font-semibold'
+                  : 'border-[#E2E8F0] bg-white text-[#475569] hover:border-[#0B3B8C]'
               }`}
             >
               {sys}
@@ -104,11 +104,66 @@ export default function ScheduleMatrix({
         })}
       </div>
 
-      {/* Editorial Schedule Table */}
-      <div className="mt-5 bg-white border border-[#E4E1DA] overflow-x-auto">
+      {/* Mobile Compact Schedule Cards (< md) */}
+      <div className="md:hidden mt-4 divide-y divide-[#E4E1DA] bg-white border border-[#E4E1DA]">
+        {scheduledCourses.length === 0 ? (
+          <div className="py-8 px-4 text-center text-xs text-[#57534E]">
+            Không có lớp khai giảng phù hợp với bộ lọc đang chọn.
+          </div>
+        ) : (
+          scheduledCourses.map((course) => {
+            const { fullDisplay } = parseDateParts(course.startDate);
+            return (
+              <div key={course.id} className="p-4 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+                  <span className="font-mono font-semibold text-[#0F4C81]">
+                    KG: {fullDisplay}
+                  </span>
+                  <span className="font-mono font-semibold text-[#C8232C]">
+                    {formatDistanceKm(course.distanceKm, course.isOnline)}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onSelectCourse(course)}
+                  className="text-left font-serif text-base font-bold text-[#18181B] leading-snug block cursor-pointer"
+                >
+                  {course.title}
+                </button>
+
+                <p className="text-xs text-[#57534E]">
+                  {course.institution?.shortName || course.campusName} · {course.district} ·{' '}
+                  {course.trainingSystem}
+                </p>
+
+                <p className="text-xs text-[#44403C]">
+                  {course.scheduleText} ({course.duration})
+                </p>
+
+                <div className="pt-2 border-t border-[#EAE6DD] flex items-center justify-between gap-3">
+                  <span className="font-mono text-sm font-bold text-[#18181B] tabular-nums">
+                    {formatVnd(course.tuitionVnd)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onSelectCourse(course)}
+                    className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-white bg-[#0F4C81] hover:bg-[#18181B] rounded cursor-pointer"
+                  >
+                    Xem chi tiết &rarr;
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Desktop Editorial Schedule Table (md+) */}
+      <div className="hidden md:block mt-5 bg-white border border-[#E2E8F0] overflow-x-auto">
         <table className="w-full text-left border-collapse min-w-[820px]">
           <thead>
-            <tr className="border-b border-[#18181B] bg-[#FAF9F6] text-xs font-semibold text-[#44403C]">
+            <tr className="border-b border-[#0B3B8C] bg-[#F8FAFC] text-xs font-semibold text-[#334155]">
               <th className="py-3 px-4 w-28">Khai giảng</th>
               <th className="py-3 px-4">Chương trình &amp; Chứng chỉ</th>
               <th className="py-3 px-4">Hệ đào tạo</th>

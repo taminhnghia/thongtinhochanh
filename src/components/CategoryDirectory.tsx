@@ -19,14 +19,14 @@ export default function CategoryDirectory({
   return (
     <section
       id="categories"
-      className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-10 border-t border-[#E4E1DA]"
+      className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 py-8 sm:py-10 border-t border-[#E2E8F0]"
     >
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b-2 border-[#18181B]">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b-2 border-[#0B3B8C]">
         <div>
-          <p className="text-xs font-medium text-[#C8232C] mb-1">
+          <p className="text-xs font-semibold text-[#DC2626] mb-1">
             Mục lục 12 nhóm ngành đào tạo
           </p>
-          <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#18181B]">
+          <h2 className="font-serif text-xl sm:text-3xl font-bold text-[#0F172A]">
             Bạn cần tìm khóa học nào?
           </h2>
         </div>
@@ -35,7 +35,7 @@ export default function CategoryDirectory({
           <button
             type="button"
             onClick={() => onSelectCategory('all', '')}
-            className="text-xs font-semibold text-[#C8232C] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+            className="text-xs font-semibold text-[#DC2626] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
           >
             Xem lại tất cả 12 nhóm ngành
           </button>

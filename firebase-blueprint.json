@@ -1,0 +1,658 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private learner or staff profile containing personal preferences and saved courses.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "savedCourseIds": {
+          "type": "array",
+          "description": "Bounded list of up to 50 saved course IDs."
+        },
+        "preferredLocationId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "savedCourseIds", "preferredLocationId", "createdAt", "updatedAt"]
+    },
+    "UserRole": {
+      "title": "UserRole",
+      "description": "Authoritative RBAC role assignment managed exclusively by super admins.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "editor", "school_manager", "learner"]
+        },
+        "managedInstitutionId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended"]
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "managedInstitutionId", "status", "updatedBy", "updatedAt"]
+    },
+    "Institution": {
+      "title": "Institution",
+      "description": "University, college, or training center microsite profile with campus coordinates.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 180
+        },
+        "shortName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "monogram": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8
+        },
+        "emblemAccent": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "type": {
+          "type": "string",
+          "enum": ["Đại học công lập", "Cao đẳng chuyên ngành", "Trung tâm đào tạo", "Học viện nghề"]
+        },
+        "address": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 240
+        },
+        "district": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "hotline": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 40
+        },
+        "accreditation": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "systemsOffered": {
+          "type": "array",
+          "description": "Bounded list of up to 10 training systems offered."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1200
+        },
+        "admissionBanner": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "scholarshipNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "website": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "verified": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "shortName",
+        "monogram",
+        "emblemAccent",
+        "type",
+        "address",
+        "district",
+        "city",
+        "lat",
+        "lng",
+        "hotline",
+        "accreditation",
+        "systemsOffered",
+        "description",
+        "verified",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Course program, certificate, workshop, or degree listing linked to an institution.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 200
+        },
+        "code": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32
+        },
+        "institutionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "categoryId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "subcategory": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "programType": {
+          "type": "string",
+          "enum": ["chung-chi", "chuyen-de", "he-dao-tao", "ky-nang"]
+        },
+        "trainingSystem": {
+          "type": "string",
+          "enum": [
+            "Sau Đại học",
+            "Đại học - Cao đẳng",
+            "Trung cấp",
+            "Chứng chỉ quốc tế",
+            "Chứng chỉ nghề",
+            "Khóa chuyên đề",
+            "Bồi dưỡng kỹ năng"
+          ]
+        },
+        "certificateName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "startDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "scheduleText": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "timeSlot": {
+          "type": "string",
+          "enum": ["Sáng", "Chiều", "Tối", "Cuối tuần", "Linh hoạt"]
+        },
+        "duration": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "tuitionVnd": {
+          "type": "number"
+        },
+        "tuitionNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "targetAudience": {
+          "type": "string",
+          "maxLength": 260
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 800
+        },
+        "modules": {
+          "type": "array",
+          "description": "Bounded list of up to 12 curriculum modules."
+        },
+        "campusName": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "district": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "isOnline": {
+          "type": "boolean"
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "mostViewed": {
+          "type": "boolean"
+        },
+        "views": {
+          "type": "number"
+        },
+        "rating": {
+          "type": "number"
+        },
+        "seatsLeft": {
+          "type": "number"
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "postedDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "approvalStatus": {
+          "type": "string",
+          "enum": ["approved", "pending", "rejected"]
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "code",
+        "institutionId",
+        "categoryId",
+        "subcategory",
+        "programType",
+        "trainingSystem",
+        "certificateName",
+        "startDate",
+        "scheduleText",
+        "timeSlot",
+        "duration",
+        "tuitionVnd",
+        "targetAudience",
+        "summary",
+        "modules",
+        "campusName",
+        "address",
+        "district",
+        "city",
+        "lat",
+        "lng",
+        "views",
+        "rating",
+        "seatsLeft",
+        "postedDate",
+        "approvalStatus",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Registration": {
+      "title": "Registration",
+      "description": "Learner consultation or seat reservation lead isolated to owner, target institution manager, and editorial admins.",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "courseTitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "institutionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "institutionName": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "learnerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "learnerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 24
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "preferredSlot": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "contacted", "enrolled", "cancelled"]
+        },
+        "staffNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "courseId",
+        "courseTitle",
+        "institutionId",
+        "institutionName",
+        "learnerUid",
+        "learnerName",
+        "phone",
+        "email",
+        "preferredSlot",
+        "note",
+        "status",
+        "staffNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EditorialPost": {
+      "title": "EditorialPost",
+      "description": "Admission news bulletin or broadsheet classified announcement managed by editorial admins.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["news", "classified"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 200
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "body": {
+          "type": "array",
+          "description": "Bounded array of up to 15 editorial paragraphs."
+        },
+        "organizer": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "deadline": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "venue": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "highlightMetric": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "relatedCategoryId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "category",
+        "summary",
+        "body",
+        "date",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CourseReview": {
+      "title": "CourseReview",
+      "description": "Learner review or admission question tied to a course with optional official school reply.",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "institutionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["review", "question"]
+        },
+        "rating": {
+          "type": "number"
+        },
+        "comment": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 600
+        },
+        "officialReply": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "repliedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "courseId",
+        "institutionId",
+        "authorUid",
+        "authorName",
+        "kind",
+        "rating",
+        "comment",
+        "officialReply",
+        "repliedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user preferences and saved courses isolated to owner and super admin."
+    },
+    "/userRoles/{userId}": {
+      "schema": { "$ref": "#/entities/UserRole" },
+      "description": "Authoritative RBAC role assignments writable exclusively by super admins."
+    },
+    "/institutions/{institutionId}": {
+      "schema": { "$ref": "#/entities/Institution" },
+      "description": "Public school and training center microsites editable by admins and assigned school managers."
+    },
+    "/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/Course" },
+      "description": "Courses, certificates, workshops, and degree programs with moderation workflow."
+    },
+    "/registrations/{registrationId}": {
+      "schema": { "$ref": "#/entities/Registration" },
+      "description": "PII-isolated learner enrollment and consultation leads."
+    },
+    "/editorialPosts/{postId}": {
+      "schema": { "$ref": "#/entities/EditorialPost" },
+      "description": "Public admission news bulletins and classified announcements managed by editorial staff."
+    },
+    "/courseReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/CourseReview" },
+      "description": "Public learner reviews and Q&A per course with official replies from school managers or editors."
+    }
+  }
+}

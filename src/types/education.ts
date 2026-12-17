@@ -11,7 +11,50 @@ export type TrainingSystem =
 
 export type TimeSlot = 'Sáng' | 'Chiều' | 'Tối' | 'Cuối tuần' | 'Linh hoạt';
 
-export type ActiveSection = 'home' | 'categories' | 'schedule' | 'institutions' | 'guide';
+export type ActiveSection =
+  | 'home'
+  | 'events'
+  | 'career'
+  | 'knowledge'
+  | 'categories'
+  | 'schedule'
+  | 'institutions'
+  | 'guide';
+
+export type AppView = 'portal' | 'school' | 'cms';
+
+export type AppRole = 'super_admin' | 'editor' | 'school_manager' | 'learner';
+
+export type ApprovalStatus = 'approved' | 'pending' | 'rejected';
+
+export type RegistrationStatus = 'new' | 'contacted' | 'enrolled' | 'cancelled';
+
+export interface UserProfileRecord {
+  uid: string;
+  displayName: string;
+  email: string;
+  photoURL?: string;
+  savedCourseIds: string[];
+  preferredLocationId: string;
+}
+
+export interface UserRoleRecord {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: AppRole;
+  managedInstitutionId: string;
+  status: 'active' | 'suspended';
+  updatedBy: string;
+  updatedAtText?: string;
+}
+
+export interface EffectiveAuthRole {
+  role: AppRole;
+  managedInstitutionId: string;
+  status: 'active' | 'suspended';
+  isBootstrappedAdmin?: boolean;
+}
 
 export interface LearnerLocation {
   id: string;
@@ -45,6 +88,10 @@ export interface Institution {
   accreditation: string;
   systemsOffered: TrainingSystem[];
   description: string;
+  admissionBanner?: string;
+  scholarshipNote?: string;
+  website?: string;
+  verified?: boolean;
 }
 
 export interface CourseProgram {
@@ -80,6 +127,8 @@ export interface CourseProgram {
   seatsLeft: number;
   image?: string;
   postedDate: string;
+  approvalStatus?: ApprovalStatus;
+  createdBy?: string;
 }
 
 export interface AdmissionNews {
@@ -106,6 +155,22 @@ export interface ClassifiedNotice {
   filterCategoryId?: string;
   accentStyle: 'crimson' | 'cobalt' | 'ink' | 'warm';
   details: string[];
+}
+
+export interface EditorialPostRecord {
+  id: string;
+  kind: 'news' | 'classified';
+  title: string;
+  category: string;
+  summary: string;
+  body: string[];
+  organizer?: string;
+  deadline?: string;
+  venue?: string;
+  highlightMetric?: string;
+  relatedCategoryId?: string;
+  date: string;
+  createdBy: string;
 }
 
 export interface CareerArticle {
@@ -135,11 +200,182 @@ export interface CourseRegistration {
   id: string;
   courseId: string;
   courseTitle: string;
+  institutionId: string;
   institutionName: string;
+  learnerUid?: string;
   learnerName: string;
   phone: string;
   email: string;
   preferredSlot: string;
   note: string;
+  status: RegistrationStatus;
+  staffNote: string;
   createdAt: string;
 }
+
+export interface CourseReviewRecord {
+  id: string;
+  courseId: string;
+  institutionId: string;
+  authorUid: string;
+  authorName: string;
+  kind: 'review' | 'question';
+  rating: number;
+  comment: string;
+  officialReply: string;
+  repliedBy: string;
+  createdAt: string;
+}
+
+export interface CareerRoadmapStage {
+  stageNumber: number;
+  title: string;
+  duration: string;
+  objective: string;
+  skillsGained: string[];
+  courseIds: string[];
+  fallbackCategoryId: string;
+}
+
+export interface CareerRoadmap {
+  id: string;
+  fromRole: string;
+  toRole: string;
+  industry: string;
+  headline: string;
+  summary: string;
+  currentSalaryM: string;
+  targetSalaryM: string;
+  salaryJumpPercent: string;
+  marketDemandTag: string;
+  hiringVolumeNote: string;
+  estimatedMonths: string;
+  estimatedBudgetVnd: number;
+  roiPaybackNote: string;
+  transferableSkills: string[];
+  missingSkills: { name: string; priority: 'Bắt buộc' | 'Tăng lợi thế' }[];
+  stages: CareerRoadmapStage[];
+}
+
+export interface MarketSalaryRole {
+  id: string;
+  roleTitle: string;
+  industry: string;
+  juniorSalaryM: string;
+  midSalaryM: string;
+  managerSalaryM: string;
+  demandGrowth: string;
+  demandLevel: 'Rất cao' | 'Cao' | 'Ổn định';
+  openJobsEstimate: string;
+  topSkills: string[];
+  recommendedCategoryId: string;
+}
+
+export interface KnowledgeGuide {
+  id: string;
+  track: string;
+  title: string;
+  readTime: string;
+  level: 'Nền tảng' | 'Thực chiến' | 'Quản lý';
+  summary: string;
+  keySkills: string[];
+  sections: { heading: string; content: string }[];
+  checklist: string[];
+  relatedCategoryId: string;
+}
+
+export interface CertificateRecord {
+  code: string;
+  holderName: string;
+  courseTitle: string;
+  institutionShortName: string;
+  issueDate: string;
+  grade: string;
+  status: 'Hợp lệ' | 'Đã cấp lại';
+}
+
+export type OnlineEventCategory = 'webinar' | 'trial-class' | 'online-course' | 'workshop';
+
+export interface OnlineEventItem {
+  id: string;
+  title: string;
+  category: OnlineEventCategory;
+  institutionId: string;
+  institutionName: string;
+  speakerName: string;
+  speakerRole: string;
+  date: string; // YYYY-MM-DD
+  timeRange: string;
+  platform: 'Phòng Live TTHH' | 'Zoom Live' | 'Google Meet';
+  feeVnd: number;
+  seatsLeft: number;
+  registeredCount: number;
+  isLiveNow?: boolean;
+  summary: string;
+  agenda: string[];
+  relatedCategoryId: string;
+}
+
+export interface EventRegistrationRecord {
+  id: string;
+  eventId: string;
+  eventTitle: string;
+  eventDate: string;
+  timeRange: string;
+  ticketCode: string;
+  attendeeName: string;
+  phone: string;
+  email: string;
+  registeredAt: string;
+}
+
+export interface PlacementQuestion {
+  id: string;
+  prompt: string;
+  options: { label: string; score: number }[];
+}
+
+export interface PlacementTrack {
+  id: string;
+  title: string;
+  subtitle: string;
+  durationText: string;
+  relatedCategoryId: string;
+  questions: PlacementQuestion[];
+  levels: {
+    minScore: number;
+    maxScore: number;
+    levelLabel: string;
+    summary: string;
+    recommendedKeywords: string[];
+  }[];
+}
+
+export interface VoucherCampaign {
+  id: string;
+  code: string;
+  institutionId: string;
+  institutionName: string;
+  title: string;
+  type: 'early-bird' | 'group' | 'scholarship' | 'b2b';
+  discountPercent: number;
+  maxUses: number;
+  usedCount: number;
+  expiresAt: string;
+  active: boolean;
+}
+
+export interface AlumniOutcomeStats {
+  completionRate: number;
+  instructorRating: number;
+  facilityRating: number;
+  salaryBeforeM: number;
+  salaryAfterM: number;
+  verifiedCount: number;
+  highlightQuote: string;
+  alumniName: string;
+  alumniRoleAfter: string;
+}
+
+
+

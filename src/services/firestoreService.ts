@@ -1,0 +1,930 @@
+import { User } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  ADMISSION_NEWS,
+  CLASSIFIED_NOTICES,
+  INITIAL_COURSES,
+  INSTITUTIONS,
+} from '../data/educationData';
+import {
+  db,
+  handleFirestoreError,
+  isBootstrappedSuperAdminEmail,
+  isFirestoreOfflineError,
+  OperationType,
+  PRIMARY_SUPER_ADMIN_EMAIL,
+} from '../firebase';
+import {
+  AppRole,
+  ApprovalStatus,
+  CourseProgram,
+  CourseRegistration,
+  CourseReviewRecord,
+  EditorialPostRecord,
+  EffectiveAuthRole,
+  Institution,
+  RegistrationStatus,
+  UserProfileRecord,
+  UserRoleRecord,
+} from '../types/education';
+
+function clip(value: string | undefined, maxLen: number): string {
+  return (value || '').trim().slice(0, maxLen);
+}
+
+function sanitizeId(raw: string, fallbackPrefix: string): string {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '-')
+    .replace(/-+/g, '-')
+    .slice(0, 60);
+  return cleaned || `${fallbackPrefix}-${Date.now()}`;
+}
+
+function formatTimestamp(val: unknown): string {
+  if (val instanceof Timestamp) {
+    const d = val.toDate();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(
+      2,
+      '0'
+    )} · ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(
+      2,
+      '0'
+    )}/${d.getFullYear()}`;
+  }
+  return typeof val === 'string' ? val : 'Vừa cập nhật';
+}
+
+export async function ensureUserProfile(user: User): Promise<UserProfileRecord> {
+  const path = `users/${user.uid}`;
+  try {
+    const ref = doc(db, 'users', user.uid);
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const data = snap.data();
+      return {
+        uid: user.uid,
+        displayName: String(data.displayName || user.displayName || 'Học viên'),
+        email: String(data.email || user.email || ''),
+        photoURL: data.photoURL ? String(data.photoURL) : undefined,
+        savedCourseIds: Array.isArray(data.savedCourseIds)
+          ? data.savedCourseIds.slice(0, 50)
+          : [],
+        preferredLocationId: String(data.preferredLocationId || 'hcm-q1'),
+      };
+    }
+
+    const newProfile = {
+      uid: user.uid,
+      displayName: clip(user.displayName || user.email?.split('@')[0] || 'Học viên', 120),
+      email: clip(user.email || 'user@example.com', 180),
+      ...(user.photoURL ? { photoURL: clip(user.photoURL, 500) } : {}),
+      savedCourseIds: [] as string[],
+      preferredLocationId: 'hcm-q1',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(ref, newProfile);
+    return {
+      uid: newProfile.uid,
+      displayName: newProfile.displayName,
+      email: newProfile.email,
+      photoURL: newProfile.photoURL,
+      savedCourseIds: [],
+      preferredLocationId: 'hcm-q1',
+    };
+  } catch (error) {
+    if (isFirestoreOfflineError(error)) {
+      return {
+        uid: user.uid,
+        displayName: clip(user.displayName || user.email?.split('@')[0] || 'Học viên', 120),
+        email: clip(user.email || '', 180),
+        photoURL: user.photoURL ? clip(user.photoURL, 500) : undefined,
+        savedCourseIds: [],
+        preferredLocationId: 'hcm-q1',
+      };
+    }
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchEffectiveUserRole(user: User): Promise<EffectiveAuthRole> {
+  const isBootstrapped =
+    Boolean(user.emailVerified) && isBootstrappedSuperAdminEmail(user.email);
+
+  const path = `userRoles/${user.uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'userRoles', user.uid));
+    if (snap.exists()) {
+      const data = snap.data();
+      const role = (data.role as AppRole) || 'learner';
+      const status = data.status === 'suspended' ? 'suspended' : 'active';
+      if (isBootstrapped) {
+        return {
+          role: 'super_admin',
+          managedInstitutionId: String(data.managedInstitutionId || ''),
+          status: 'active',
+          isBootstrappedAdmin: true,
+        };
+      }
+      return {
+        role: status === 'active' ? role : 'learner',
+        managedInstitutionId: String(data.managedInstitutionId || ''),
+        status,
+      };
+    }
+  } catch (error) {
+    if (!isFirestoreOfflineError(error)) {
+      // If permission error happens on getDoc, handle cleanly via handler
+      handleFirestoreError(error, OperationType.GET, path);
+    }
+  }
+
+  if (isBootstrapped) {
+    return {
+      role: 'super_admin',
+      managedInstitutionId: '',
+      status: 'active',
+      isBootstrappedAdmin: true,
+    };
+  }
+
+  return {
+    role: 'learner',
+    managedInstitutionId: '',
+    status: 'active',
+  };
+}
+
+export async function saveUserPreferences(
+  uid: string,
+  patch: { savedCourseIds?: string[]; preferredLocationId?: string }
+): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    const payload: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    if (patch.savedCourseIds) {
+      payload.savedCourseIds = patch.savedCourseIds.slice(0, 50).map((s) => clip(s, 64));
+    }
+    if (patch.preferredLocationId) {
+      payload.preferredLocationId = clip(patch.preferredLocationId, 40);
+    }
+    await updateDoc(doc(db, 'users', uid), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export interface PublicCatalogResult {
+  institutions: Institution[];
+  courses: CourseProgram[];
+  editorialPosts: EditorialPostRecord[];
+  isSeeded: boolean;
+}
+
+export async function loadPublicCatalog(): Promise<PublicCatalogResult> {
+  try {
+    const [instSnap, courseSnap, postSnap] = await Promise.all([
+      getDocs(query(collection(db, 'institutions'), limit(60))),
+      getDocs(
+        query(
+          collection(db, 'courses'),
+          where('approvalStatus', '==', 'approved'),
+          limit(80)
+        )
+      ),
+      getDocs(query(collection(db, 'editorialPosts'), limit(30))),
+    ]);
+
+    const institutions = instSnap.docs.map((d) => ({
+      ...(d.data() as Institution),
+      id: d.id,
+    }));
+
+    const courses = courseSnap.docs.map((d) => ({
+      ...(d.data() as CourseProgram),
+      id: d.id,
+    }));
+
+    const editorialPosts = postSnap.docs.map((d) => ({
+      ...(d.data() as EditorialPostRecord),
+      id: d.id,
+    }));
+
+    return {
+      institutions,
+      courses,
+      editorialPosts,
+      isSeeded: institutions.length > 0,
+    };
+  } catch (error) {
+    if (isFirestoreOfflineError(error)) {
+      return {
+        institutions: [],
+        courses: [],
+        editorialPosts: [],
+        isSeeded: false,
+      };
+    }
+    handleFirestoreError(error, OperationType.LIST, 'institutions|courses|editorialPosts');
+  }
+}
+
+export async function seedInitialCatalog(adminUser: User): Promise<{
+  institutionsCount: number;
+  coursesCount: number;
+  postsCount: number;
+}> {
+  // Batch 1: Institutions MUST be committed before courses due to exists() parent invariant
+  try {
+    const instBatch = writeBatch(db);
+    for (const inst of INSTITUTIONS) {
+      const ref = doc(db, 'institutions', inst.id);
+      instBatch.set(ref, {
+        id: inst.id,
+        name: clip(inst.name, 180),
+        shortName: clip(inst.shortName, 80),
+        monogram: clip(inst.monogram, 8),
+        emblemAccent: clip(inst.emblemAccent, 20),
+        type: inst.type,
+        address: clip(inst.address, 240),
+        district: clip(inst.district, 60),
+        city: clip(inst.city, 60),
+        lat: Number(inst.lat),
+        lng: Number(inst.lng),
+        hotline: clip(inst.hotline, 40),
+        accreditation: clip(inst.accreditation, 180),
+        systemsOffered: inst.systemsOffered.slice(0, 10),
+        description: clip(inst.description, 1200),
+        admissionBanner: clip(
+          inst.admissionBanner ||
+            `Tuyển sinh đợt 1/2027 tại ${inst.shortName} — Ưu tiên tư vấn xếp lớp gần học viên`,
+          240
+        ),
+        scholarshipNote: clip(
+          inst.scholarshipNote ||
+            'Giảm 10% học phí khi đăng ký nhóm hoặc ghi danh trước ngày khai giảng 07 ngày.',
+          400
+        ),
+        website: clip(inst.website || `https://thongtinhochanh.vn/truong/${inst.id}`, 200),
+        verified: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await instBatch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'institutions');
+  }
+
+  // Batch 2: Courses & Editorial Posts & Super Admin role document
+  try {
+    const batch = writeBatch(db);
+    for (const c of INITIAL_COURSES) {
+      const ref = doc(db, 'courses', c.id);
+      batch.set(ref, {
+        id: c.id,
+        title: clip(c.title, 200),
+        code: clip(c.code, 32),
+        institutionId: c.institutionId,
+        categoryId: clip(c.categoryId, 40),
+        subcategory: clip(c.subcategory, 80),
+        programType: c.programType,
+        trainingSystem: c.trainingSystem,
+        certificateName: clip(c.certificateName, 200),
+        startDate: clip(c.startDate, 20),
+        scheduleText: clip(c.scheduleText, 140),
+        timeSlot: c.timeSlot,
+        duration: clip(c.duration, 80),
+        tuitionVnd: Number(c.tuitionVnd) || 0,
+        ...(c.tuitionNote ? { tuitionNote: clip(c.tuitionNote, 240) } : {}),
+        targetAudience: clip(c.targetAudience, 260),
+        summary: clip(c.summary, 800),
+        modules: c.modules.slice(0, 12).map((m) => clip(m, 220)),
+        campusName: clip(c.campusName, 140),
+        address: clip(c.address, 240),
+        district: clip(c.district, 60),
+        city: clip(c.city, 60),
+        lat: Number(c.lat),
+        lng: Number(c.lng),
+        isOnline: Boolean(c.isOnline),
+        featured: Boolean(c.featured),
+        mostViewed: Boolean(c.mostViewed),
+        views: Number(c.views) || 0,
+        rating: Number(c.rating) || 4.8,
+        seatsLeft: Number(c.seatsLeft) || 10,
+        ...(c.image ? { image: clip(c.image, 240) } : {}),
+        postedDate: clip(c.postedDate, 20),
+        approvalStatus: 'approved',
+        createdBy: adminUser.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    for (const news of ADMISSION_NEWS) {
+      batch.set(doc(db, 'editorialPosts', news.id), {
+        id: news.id,
+        kind: 'news',
+        title: clip(news.title, 200),
+        category: clip(news.category, 80),
+        summary: clip(news.summary, 400),
+        body: news.body.slice(0, 15).map((p) => clip(p, 1000)),
+        ...(news.relatedCategoryId
+          ? { relatedCategoryId: clip(news.relatedCategoryId, 40) }
+          : {}),
+        date: clip(news.date, 24),
+        createdBy: adminUser.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    for (const ad of CLASSIFIED_NOTICES) {
+      batch.set(doc(db, 'editorialPosts', ad.id), {
+        id: ad.id,
+        kind: 'classified',
+        title: clip(ad.headline, 200),
+        category: clip(ad.kicker, 80),
+        summary: clip(ad.subline, 400),
+        body: ad.details.slice(0, 15).map((p) => clip(p, 1000)),
+        organizer: clip(ad.organizer, 160),
+        deadline: clip(ad.deadline, 80),
+        venue: clip(ad.venue, 180),
+        highlightMetric: clip(ad.highlightMetric, 80),
+        ...(ad.filterCategoryId
+          ? { relatedCategoryId: clip(ad.filterCategoryId, 40) }
+          : {}),
+        date: '16/12/2026',
+        createdBy: adminUser.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    batch.set(doc(db, 'userRoles', adminUser.uid), {
+      uid: adminUser.uid,
+      email: clip(adminUser.email || PRIMARY_SUPER_ADMIN_EMAIL, 180),
+      displayName: clip(adminUser.displayName || 'Quản trị viên Hệ thống', 120),
+      role: 'super_admin',
+      managedInstitutionId: '',
+      status: 'active',
+      updatedBy: adminUser.uid,
+      updatedAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+    return {
+      institutionsCount: INSTITUTIONS.length,
+      coursesCount: INITIAL_COURSES.length,
+      postsCount: ADMISSION_NEWS.length + CLASSIFIED_NOTICES.length,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'courses|editorialPosts');
+  }
+}
+
+export async function loadCmsCourses(
+  role: AppRole,
+  managedInstitutionId: string
+): Promise<CourseProgram[]> {
+  const path = 'courses';
+  try {
+    const q =
+      role === 'school_manager' && managedInstitutionId
+        ? query(
+            collection(db, 'courses'),
+            where('institutionId', '==', managedInstitutionId),
+            limit(80)
+          )
+        : query(collection(db, 'courses'), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      ...(d.data() as CourseProgram),
+      id: d.id,
+    }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createCourseInFirestore(
+  course: CourseProgram,
+  actorUid: string,
+  actorRole: AppRole
+): Promise<CourseProgram> {
+  const safeId = sanitizeId(course.id || course.code || `course-${Date.now()}`, 'course');
+  const path = `courses/${safeId}`;
+  const approvalStatus: ApprovalStatus =
+    actorRole === 'super_admin' || actorRole === 'editor' ? 'approved' : 'pending';
+
+  const payload = {
+    id: safeId,
+    title: clip(course.title, 200),
+    code: clip(course.code || 'KH-2027', 32),
+    institutionId: sanitizeId(course.institutionId, 'ueh'),
+    categoryId: clip(course.categoryId, 40),
+    subcategory: clip(course.subcategory, 80),
+    programType: course.programType,
+    trainingSystem: course.trainingSystem,
+    certificateName: clip(course.certificateName, 200),
+    startDate: clip(course.startDate, 20),
+    scheduleText: clip(course.scheduleText, 140),
+    timeSlot: course.timeSlot,
+    duration: clip(course.duration, 80),
+    tuitionVnd: Math.max(0, Math.min(500000000, Number(course.tuitionVnd) || 0)),
+    ...(course.tuitionNote ? { tuitionNote: clip(course.tuitionNote, 240) } : {}),
+    targetAudience: clip(course.targetAudience, 260),
+    summary: clip(course.summary, 800),
+    modules: (course.modules.length > 0
+      ? course.modules
+      : ['Nội dung nền tảng chuyên môn', 'Thực hành ứng dụng thực tế']
+    )
+      .slice(0, 12)
+      .map((m) => clip(m, 220)),
+    campusName: clip(course.campusName, 140),
+    address: clip(course.address, 240),
+    district: clip(course.district, 60),
+    city: clip(course.city, 60),
+    lat: Number(course.lat) || 10.7769,
+    lng: Number(course.lng) || 106.7009,
+    isOnline: Boolean(course.isOnline),
+    featured: Boolean(course.featured && actorRole !== 'school_manager'),
+    mostViewed: false,
+    views: 1,
+    rating: 4.8,
+    seatsLeft: Math.max(0, Math.min(1000, Number(course.seatsLeft) || 15)),
+    postedDate: clip(course.postedDate || '17/12/2026', 20),
+    approvalStatus,
+    createdBy: actorUid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'courses', safeId), payload);
+    return {
+      ...course,
+      id: safeId,
+      approvalStatus,
+      createdBy: actorUid,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function moderateCourseInFirestore(
+  courseId: string,
+  updates: { approvalStatus?: ApprovalStatus; featured?: boolean; seatsLeft?: number }
+): Promise<void> {
+  const path = `courses/${courseId}`;
+  try {
+    const payload: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    if (updates.approvalStatus) payload.approvalStatus = updates.approvalStatus;
+    if (typeof updates.featured === 'boolean') payload.featured = updates.featured;
+    if (typeof updates.seatsLeft === 'number') {
+      payload.seatsLeft = Math.max(0, Math.min(1000, updates.seatsLeft));
+    }
+    await updateDoc(doc(db, 'courses', courseId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCourseInFirestore(courseId: string): Promise<void> {
+  const path = `courses/${courseId}`;
+  try {
+    await deleteDoc(doc(db, 'courses', courseId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveInstitutionInFirestore(
+  inst: Institution,
+  isNew: boolean,
+  actorRole: AppRole
+): Promise<Institution> {
+  const safeId = sanitizeId(inst.id || inst.shortName, 'school');
+  const path = `institutions/${safeId}`;
+  try {
+    if (isNew) {
+      await setDoc(doc(db, 'institutions', safeId), {
+        id: safeId,
+        name: clip(inst.name, 180),
+        shortName: clip(inst.shortName, 80),
+        monogram: clip(inst.monogram, 8),
+        emblemAccent: clip(inst.emblemAccent || '#0F4C81', 20),
+        type: inst.type,
+        address: clip(inst.address, 240),
+        district: clip(inst.district, 60),
+        city: clip(inst.city, 60),
+        lat: Number(inst.lat) || 10.7769,
+        lng: Number(inst.lng) || 106.7009,
+        hotline: clip(inst.hotline, 40),
+        accreditation: clip(inst.accreditation, 180),
+        systemsOffered: inst.systemsOffered.slice(0, 10),
+        description: clip(inst.description, 1200),
+        admissionBanner: clip(inst.admissionBanner || '', 240),
+        scholarshipNote: clip(inst.scholarshipNote || '', 400),
+        website: clip(inst.website || '', 200),
+        verified: Boolean(inst.verified ?? true),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const updatePayload: Record<string, unknown> = {
+        address: clip(inst.address, 240),
+        district: clip(inst.district, 60),
+        city: clip(inst.city, 60),
+        lat: Number(inst.lat) || 10.7769,
+        lng: Number(inst.lng) || 106.7009,
+        hotline: clip(inst.hotline, 40),
+        accreditation: clip(inst.accreditation, 180),
+        systemsOffered: inst.systemsOffered.slice(0, 10),
+        description: clip(inst.description, 1200),
+        admissionBanner: clip(inst.admissionBanner || '', 240),
+        scholarshipNote: clip(inst.scholarshipNote || '', 400),
+        website: clip(inst.website || '', 200),
+        updatedAt: serverTimestamp(),
+      };
+      if (actorRole === 'super_admin' || actorRole === 'editor') {
+        updatePayload.name = clip(inst.name, 180);
+        updatePayload.shortName = clip(inst.shortName, 80);
+        updatePayload.monogram = clip(inst.monogram, 8);
+        updatePayload.emblemAccent = clip(inst.emblemAccent || '#0F4C81', 20);
+        updatePayload.type = inst.type;
+        updatePayload.verified = Boolean(inst.verified ?? true);
+      }
+      await updateDoc(doc(db, 'institutions', safeId), updatePayload);
+    }
+    return { ...inst, id: safeId };
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      isNew ? OperationType.CREATE : OperationType.UPDATE,
+      path
+    );
+  }
+}
+
+export async function createRegistrationInFirestore(
+  reg: Omit<CourseRegistration, 'id' | 'createdAt' | 'status' | 'staffNote'>,
+  learnerUid: string
+): Promise<CourseRegistration> {
+  const regId = `reg-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+  const path = `registrations/${regId}`;
+  try {
+    await setDoc(doc(db, 'registrations', regId), {
+      courseId: sanitizeId(reg.courseId, 'course'),
+      courseTitle: clip(reg.courseTitle, 200),
+      institutionId: sanitizeId(reg.institutionId, 'inst'),
+      institutionName: clip(reg.institutionName, 180),
+      learnerUid,
+      learnerName: clip(reg.learnerName, 120),
+      phone: clip(reg.phone, 24),
+      email: clip(reg.email, 180),
+      preferredSlot: clip(reg.preferredSlot, 140),
+      note: clip(reg.note, 400),
+      status: 'new',
+      staffNote: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      ...reg,
+      id: regId,
+      learnerUid,
+      status: 'new',
+      staffNote: '',
+      createdAt: 'Vừa gửi',
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function loadRegistrationsFromFirestore(
+  role: AppRole,
+  uid: string,
+  managedInstitutionId: string
+): Promise<CourseRegistration[]> {
+  const path = 'registrations';
+  try {
+    let q;
+    if (role === 'super_admin' || role === 'editor') {
+      q = query(collection(db, 'registrations'), limit(100));
+    } else if (role === 'school_manager' && managedInstitutionId) {
+      q = query(
+        collection(db, 'registrations'),
+        where('institutionId', '==', managedInstitutionId),
+        limit(100)
+      );
+    } else {
+      q = query(
+        collection(db, 'registrations'),
+        where('learnerUid', '==', uid),
+        limit(50)
+      );
+    }
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        courseId: String(data.courseId || ''),
+        courseTitle: String(data.courseTitle || ''),
+        institutionId: String(data.institutionId || ''),
+        institutionName: String(data.institutionName || ''),
+        learnerUid: String(data.learnerUid || ''),
+        learnerName: String(data.learnerName || ''),
+        phone: String(data.phone || ''),
+        email: String(data.email || ''),
+        preferredSlot: String(data.preferredSlot || ''),
+        note: String(data.note || ''),
+        status: (data.status as RegistrationStatus) || 'new',
+        staffNote: String(data.staffNote || ''),
+        createdAt: formatTimestamp(data.createdAt),
+      };
+    });
+  } catch (error) {
+    if (isFirestoreOfflineError(error)) {
+      return [];
+    }
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function updateRegistrationInFirestore(
+  regId: string,
+  status: RegistrationStatus,
+  staffNote: string
+): Promise<void> {
+  const path = `registrations/${regId}`;
+  try {
+    await updateDoc(doc(db, 'registrations', regId), {
+      status,
+      staffNote: clip(staffNote, 400),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cancelOwnRegistrationInFirestore(regId: string): Promise<void> {
+  const path = `registrations/${regId}`;
+  try {
+    await updateDoc(doc(db, 'registrations', regId), {
+      status: 'cancelled',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function loadAdminUsersAndRoles(): Promise<UserRoleRecord[]> {
+  try {
+    const [usersSnap, rolesSnap] = await Promise.all([
+      getDocs(query(collection(db, 'users'), limit(100))),
+      getDocs(query(collection(db, 'userRoles'), limit(100))),
+    ]);
+
+    const roleMap = new Map<string, UserRoleRecord>();
+    for (const d of rolesSnap.docs) {
+      const data = d.data();
+      roleMap.set(d.id, {
+        uid: d.id,
+        email: String(data.email || ''),
+        displayName: String(data.displayName || 'Người dùng'),
+        role: (data.role as AppRole) || 'learner',
+        managedInstitutionId: String(data.managedInstitutionId || ''),
+        status: data.status === 'suspended' ? 'suspended' : 'active',
+        updatedBy: String(data.updatedBy || ''),
+        updatedAtText: formatTimestamp(data.updatedAt),
+      });
+    }
+
+    for (const u of usersSnap.docs) {
+      if (!roleMap.has(u.id)) {
+        const data = u.data();
+        const isBoot = isBootstrappedSuperAdminEmail(String(data.email || ''));
+        roleMap.set(u.id, {
+          uid: u.id,
+          email: String(data.email || ''),
+          displayName: String(data.displayName || 'Người dùng'),
+          role: isBoot ? 'super_admin' : 'learner',
+          managedInstitutionId: '',
+          status: 'active',
+          updatedBy: 'system',
+          updatedAtText: formatTimestamp(data.updatedAt),
+        });
+      }
+    }
+
+    return Array.from(roleMap.values());
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'users|userRoles');
+  }
+}
+
+export async function assignUserRoleInFirestore(
+  target: { uid: string; email: string; displayName: string },
+  role: AppRole,
+  managedInstitutionId: string,
+  status: 'active' | 'suspended',
+  adminUid: string
+): Promise<UserRoleRecord> {
+  const safeUid = sanitizeId(target.uid, 'uid');
+  const path = `userRoles/${safeUid}`;
+  const cleanInst = role === 'school_manager' ? clip(managedInstitutionId, 64) : '';
+  try {
+    await setDoc(doc(db, 'userRoles', safeUid), {
+      uid: safeUid,
+      email: clip(target.email, 180),
+      displayName: clip(target.displayName, 120),
+      role,
+      managedInstitutionId: cleanInst,
+      status,
+      updatedBy: adminUid,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      uid: safeUid,
+      email: clip(target.email, 180),
+      displayName: clip(target.displayName, 120),
+      role,
+      managedInstitutionId: cleanInst,
+      status,
+      updatedBy: adminUid,
+      updatedAtText: 'Vừa cập nhật',
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function publishEditorialPostInFirestore(
+  post: Omit<EditorialPostRecord, 'id' | 'createdBy'>,
+  actorUid: string
+): Promise<EditorialPostRecord> {
+  const id = `post-${Date.now()}`;
+  const path = `editorialPosts/${id}`;
+  try {
+    await setDoc(doc(db, 'editorialPosts', id), {
+      id,
+      kind: post.kind,
+      title: clip(post.title, 200),
+      category: clip(post.category, 80),
+      summary: clip(post.summary, 400),
+      body: post.body.slice(0, 15).map((p) => clip(p, 1000)),
+      ...(post.organizer ? { organizer: clip(post.organizer, 160) } : {}),
+      ...(post.deadline ? { deadline: clip(post.deadline, 80) } : {}),
+      ...(post.venue ? { venue: clip(post.venue, 180) } : {}),
+      ...(post.highlightMetric
+        ? { highlightMetric: clip(post.highlightMetric, 80) }
+        : {}),
+      ...(post.relatedCategoryId
+        ? { relatedCategoryId: clip(post.relatedCategoryId, 40) }
+        : {}),
+      date: clip(post.date, 24),
+      createdBy: actorUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return { ...post, id, createdBy: actorUid };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteEditorialPostInFirestore(postId: string): Promise<void> {
+  const path = `editorialPosts/${postId}`;
+  try {
+    await deleteDoc(doc(db, 'editorialPosts', postId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function loadCourseReviewsFromFirestore(
+  courseId: string
+): Promise<CourseReviewRecord[]> {
+  const path = 'courseReviews';
+  try {
+    const q = query(
+      collection(db, 'courseReviews'),
+      where('courseId', '==', courseId),
+      limit(30)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        courseId: String(data.courseId || ''),
+        institutionId: String(data.institutionId || ''),
+        authorUid: String(data.authorUid || ''),
+        authorName: String(data.authorName || 'Học viên'),
+        kind: data.kind === 'question' ? 'question' : 'review',
+        rating: Number(data.rating) || 0,
+        comment: String(data.comment || ''),
+        officialReply: String(data.officialReply || ''),
+        repliedBy: String(data.repliedBy || ''),
+        createdAt: formatTimestamp(data.createdAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createCourseReviewInFirestore(
+  input: {
+    courseId: string;
+    institutionId: string;
+    kind: 'review' | 'question';
+    rating: number;
+    comment: string;
+  },
+  user: User
+): Promise<CourseReviewRecord> {
+  const reviewId = `rev-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+  const path = `courseReviews/${reviewId}`;
+  const authorName = clip(
+    user.displayName || user.email?.split('@')[0] || 'Học viên',
+    120
+  );
+  const cleanRating =
+    input.kind === 'question' ? 0 : Math.max(1, Math.min(5, Math.round(input.rating)));
+
+  try {
+    await setDoc(doc(db, 'courseReviews', reviewId), {
+      courseId: sanitizeId(input.courseId, 'course'),
+      institutionId: sanitizeId(input.institutionId, 'inst'),
+      authorUid: user.uid,
+      authorName,
+      kind: input.kind,
+      rating: cleanRating,
+      comment: clip(input.comment, 600),
+      officialReply: '',
+      repliedBy: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      id: reviewId,
+      courseId: input.courseId,
+      institutionId: input.institutionId,
+      authorUid: user.uid,
+      authorName,
+      kind: input.kind,
+      rating: cleanRating,
+      comment: clip(input.comment, 600),
+      officialReply: '',
+      repliedBy: '',
+      createdAt: 'Vừa gửi',
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function replyToCourseReviewInFirestore(
+  reviewId: string,
+  officialReply: string,
+  repliedBy: string
+): Promise<void> {
+  const path = `courseReviews/${reviewId}`;
+  try {
+    await updateDoc(doc(db, 'courseReviews', reviewId), {
+      officialReply: clip(officialReply, 500),
+      repliedBy: clip(repliedBy, 120),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
