@@ -39,16 +39,26 @@ export default function Header({
   return (
     <header className="lg:sticky lg:top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-[#E2E8F0]">
       <div className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-8">
-        {/* Zone 1: Single-element editorial wordmark (Royal Navy + Vermilion) */}
+        {/* Zone 1: Brand Logo + Editorial Wordmark (Royal Navy + Vermilion) */}
         <a
           href="#/"
           onClick={(e) => {
             e.preventDefault();
             handleNavClick('home');
           }}
-          className="font-serif text-lg sm:text-2xl font-bold tracking-tight text-[#0B3B8C] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B3B8C]"
+          className="inline-flex items-center gap-2 sm:gap-2.5 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B3B8C]"
         >
-          ThôngTin<span className="text-[#DC2626]">HọcHành</span>
+          <span className="w-11 h-11 sm:w-12 sm:h-12 rounded-lg overflow-hidden bg-white flex items-center justify-center shrink-0">
+            <img
+              src="/brand-logo.jpg"
+              alt="Logo ThôngTinHọcHành"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-contain scale-[1.22]"
+            />
+          </span>
+          <span className="font-serif text-xl sm:text-2xl font-bold tracking-tight text-[#0B3B8C]">
+            ThôngTin<span className="text-[#DC2626]">HọcHành</span>
+          </span>
         </a>
 
         {/* Zone 2: Concise single-line navigation links */}

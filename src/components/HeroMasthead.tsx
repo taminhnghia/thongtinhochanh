@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { LearnerToolTab } from './LearnerToolsModal';
 import { useState } from 'react';
+import { APP_VERSION } from '../data/appVersion';
 import {
   GENERATED_IMAGES,
   LEARNER_LOCATIONS,
@@ -178,17 +179,31 @@ export default function HeroMasthead({
               onClick={onOpenCms}
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B8C] hover:text-[#DC2626] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Shield className="w-3.5 h-3.5" />
-              <span className="max-w-[160px] sm:max-w-none truncate">
-                {user.displayName || user.email?.split('@')[0]} (
-                {effectiveRole.role === 'super_admin'
-                  ? 'Super Admin'
-                  : effectiveRole.role === 'editor'
-                  ? 'Biên tập'
-                  : effectiveRole.role === 'school_manager'
-                  ? 'QL Trường'
-                  : 'Học viên'}
-                )
+              <img
+                src={user.photoURL || '/brand-avatar.jpg'}
+                alt="Avatar tài khoản"
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  e.currentTarget.src = '/brand-avatar.jpg';
+                }}
+                className="w-5 h-5 rounded-full object-cover border border-[#CBD5E1] shrink-0"
+              />
+              <Shield className="w-3.5 h-3.5 hidden sm:inline" />
+              <span className="flex flex-col items-start leading-tight">
+                <span className="max-w-[160px] sm:max-w-none truncate">
+                  {user.displayName || user.email?.split('@')[0]} (
+                  {effectiveRole.role === 'super_admin'
+                    ? 'Super Admin'
+                    : effectiveRole.role === 'editor'
+                    ? 'Biên tập'
+                    : effectiveRole.role === 'school_manager'
+                    ? 'QL Trường'
+                    : 'Học viên'}
+                  )
+                </span>
+                <span className="font-mono text-[10px] font-normal text-[#64748B] tabular-nums">
+                  Phiên bản {APP_VERSION}
+                </span>
               </span>
             </button>
           ) : (

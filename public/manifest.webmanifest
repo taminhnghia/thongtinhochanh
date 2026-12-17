@@ -1,0 +1,23 @@
+{
+  "name": "ThôngTinHọcHành — Chuyên trang Khóa học & Tuyển sinh",
+  "short_name": "ThôngTinHọcHành",
+  "description": "Tra cứu khóa học gần bạn, lịch khai giảng mới nhất, lộ trình chuyển đổi nghề nghiệp và mức lương thị trường.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7F9FC",
+  "theme_color": "#0B3B8C",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/apple-touch-icon.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ]
+}

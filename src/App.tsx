@@ -1,6 +1,7 @@
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import AdminCms from './components/AdminCms';
+import BrandKitModal from './components/BrandKitModal';
 import CareerTransitionHub from './components/CareerTransitionHub';
 import CategoryDirectory from './components/CategoryDirectory';
 import CompareBar from './components/CompareBar';
@@ -35,6 +36,7 @@ import {
   INSTITUTIONS,
   LEARNER_LOCATIONS,
 } from './data/educationData';
+import { APP_VERSION } from './data/appVersion';
 import { INITIAL_ONLINE_EVENTS, INITIAL_VOUCHERS } from './data/onlineEventsData';
 import { auth, googleProvider, isBootstrappedSuperAdminEmail } from './firebase';
 import {
@@ -198,6 +200,7 @@ export default function App() {
     role: 'instructor' | 'learner';
   }>({ event: null, role: 'learner' });
   const [readerItem, setReaderItem] = useState<EditorialReaderItem | null>(null);
+  const [brandKitOpen, setBrandKitOpen] = useState(false);
 
   // Sync URL hash navigation (browser back/forward)
   useEffect(() => {
@@ -1067,13 +1070,23 @@ export default function App() {
       <footer className="border-t-2 border-[#0B3B8C] bg-white mt-8">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-[#E2E8F0]">
-            <div>
-              <div className="font-serif text-xl font-bold text-[#0B3B8C]">
-                ThôngTin<span className="text-[#DC2626]">HọcHành</span>
+            <div className="flex items-start gap-3">
+              <span className="w-14 h-14 rounded-lg overflow-hidden bg-white flex items-center justify-center shrink-0">
+                <img
+                  src="/brand-logo.jpg"
+                  alt="Logo ThôngTinHọcHành"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-contain scale-[1.22]"
+                />
+              </span>
+              <div>
+                <div className="font-serif text-xl font-bold text-[#0B3B8C]">
+                  ThôngTin<span className="text-[#DC2626]">HọcHành</span>
+                </div>
+                <p className="text-xs text-[#475569] mt-1 max-w-md">
+                  Chuyên trang thông tin khóa học, lộ trình chuyển đổi nghề nghiệp theo mức lương thị trường, kho kỹ năng, trang con trường tuyển sinh và hệ thống Admin CMS phân quyền.
+                </p>
               </div>
-              <p className="text-xs text-[#475569] mt-1 max-w-md">
-                Chuyên trang thông tin khóa học, lộ trình chuyển đổi nghề nghiệp theo mức lương thị trường, kho kỹ năng, trang con trường tuyển sinh và hệ thống Admin CMS phân quyền.
-              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-[#334155]">
@@ -1107,6 +1120,13 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => setBrandKitOpen(true)}
+                className="font-semibold text-[#0B3B8C] hover:text-[#DC2626] cursor-pointer"
+              >
+                Bộ nhận diện (Logo · Avatar · Fav)
+              </button>
+              <button
+                type="button"
                 onClick={openCmsView}
                 className="hover:text-[#DC2626] cursor-pointer"
               >
@@ -1117,7 +1137,7 @@ export default function App() {
 
           <div className="pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#64748B]">
             <span>
-              © 2026 ThôngTinHọcHành. Chuyên trang tổng hợp giáo dục, nghề nghiệp &amp; tuyển sinh.
+              © 2026 ThôngTinHọcHành ({APP_VERSION}). Chuyên trang tổng hợp giáo dục, nghề nghiệp &amp; tuyển sinh.
             </span>
             <span>
               Dữ liệu tài khoản, trường đào tạo và hồ sơ tuyển sinh được bảo vệ bằng Firestore Security Rules.
@@ -1216,6 +1236,11 @@ export default function App() {
         defaultRole={liveStudioState.role}
         userName={user?.displayName || user?.email?.split('@')[0] || 'Học viên trực tuyến'}
         onClose={() => setLiveStudioState({ event: null, role: 'learner' })}
+      />
+
+      <BrandKitModal
+        open={brandKitOpen}
+        onClose={() => setBrandKitOpen(false)}
       />
 
       <MobileBottomNav
