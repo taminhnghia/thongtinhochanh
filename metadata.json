@@ -1,0 +1,6 @@
+{
+  "name": "ThôngTinHọcHành — Chuyên trang Khóa học & Tuyển sinh",
+  "description": "Chuyên trang thông tin học hành, khóa học, chứng chỉ, khóa chuyên đề, các hệ đào tạo và lịch khai giảng ưu tiên khoảng cách gần học viên.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
