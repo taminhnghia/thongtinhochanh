@@ -1,6 +1,10 @@
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import AdminCms from './components/AdminCms';
+import AffiliatePortalHub from './components/AffiliatePortalHub';
+import AiMockInterviewHub from './components/AiMockInterviewHub';
+import AiSkillGapHub from './components/AiSkillGapHub';
+import B2BTrainingHub from './components/B2BTrainingHub';
 import BrandKitModal from './components/BrandKitModal';
 import CareerTransitionHub from './components/CareerTransitionHub';
 import CategoryDirectory from './components/CategoryDirectory';
@@ -15,18 +19,42 @@ import {
   SavedDrawer,
 } from './components/CourseModals';
 import EditorialBottomSection from './components/EditorialBottomSection';
+import ExamCalendarHub from './components/ExamCalendarHub';
+import FlashScholarshipHub from './components/FlashScholarshipHub';
+import GroupBuyTuitionHub, {
+  GroupBuyCohort,
+  INITIAL_GROUP_BUY_COHORTS,
+} from './components/GroupBuyTuitionHub';
 import Header from './components/Header';
 import HeroMasthead, { SortMode, UtilityTab } from './components/HeroMasthead';
 import KnowledgeSkillHub from './components/KnowledgeSkillHub';
 import LearnerToolsModal, { LearnerToolTab } from './components/LearnerToolsModal';
+import LearningPassportHub from './components/LearningPassportHub';
 import LiveTeachingStudioModal from './components/LiveTeachingStudioModal';
+import MentorBookingHub from './components/MentorBookingHub';
+import MiniLmsHub from './components/MiniLmsHub';
 import MobileBottomNav from './components/MobileBottomNav';
+import MockTestVaultHub from './components/MockTestVaultHub';
 import OnlineEventsHub from './components/OnlineEventsHub';
 import ProximityRadar from './components/ProximityRadar';
 import ScheduleMatrix from './components/ScheduleMatrix';
 import SchoolStorefrontHub from './components/SchoolStorefrontHub';
 import SchoolSubpage from './components/SchoolSubpage';
+import SeatAlertRadarHub, {
+  SeatAlertPreferences,
+} from './components/SeatAlertRadarHub';
+import SmartCalendarHub from './components/SmartCalendarHub';
+import StudyCommunityHub from './components/StudyCommunityHub';
+import TrialPassEscrowHub, { TrialPassRecord } from './components/TrialPassEscrowHub';
+import TuitionBenchmarkHub from './components/TuitionBenchmarkHub';
+import TuitionSponsorHub from './components/TuitionSponsorHub';
 import UtilityToolboxModal from './components/UtilityToolboxModal';
+import {
+  INITIAL_AFFILIATE_PROFILE,
+  INITIAL_B2B_REQUESTS,
+  INITIAL_FLASH_SEAT_DEALS,
+  INITIAL_LMS_ENROLLMENTS,
+} from './data/ecosystemData';
 import {
   ADMISSION_NEWS,
   CAREER_ARTICLES,
@@ -38,6 +66,13 @@ import {
   LEARNER_LOCATIONS,
 } from './data/educationData';
 import { APP_VERSION } from './data/appVersion';
+import {
+  INITIAL_STUDY_BUDDY_GROUPS,
+  INITIAL_VERIFIED_REVIEWS,
+  MentorBookingRecord,
+  StudyBuddyGroup,
+  VerifiedReviewItem,
+} from './data/learningSuiteData';
 import { INITIAL_ONLINE_EVENTS, INITIAL_VOUCHERS } from './data/onlineEventsData';
 import { auth, googleProvider, isBootstrappedSuperAdminEmail } from './firebase';
 import {
@@ -56,7 +91,9 @@ import {
 import {
   ActiveSection,
   AdmissionNews,
+  AffiliatePartnerProfile,
   AppView,
+  B2BTrainingRequest,
   CampusVisitBooking,
   CertificateRecord,
   ClassifiedNotice,
@@ -65,8 +102,11 @@ import {
   EditorialPostRecord,
   EffectiveAuthRole,
   EventRegistrationRecord,
+  FlashSeatClaimRecord,
+  FlashSeatDeal,
   Institution,
   LearnerLocation,
+  LmsEnrollmentState,
   OnlineEventItem,
   PollData,
   ProgramType,
@@ -92,7 +132,98 @@ const STORAGE_KEYS = {
   onlineEvents: 'tthh_online_events_v1',
   eventRegs: 'tthh_event_regs_v1',
   issuedCerts: 'tthh_issued_certs_v1',
+  flashDeals: 'tthh_flash_deals_v1',
+  flashClaims: 'tthh_flash_claims_v1',
+  b2bRequests: 'tthh_b2b_requests_v1',
+  affiliateProfile: 'tthh_affiliate_profile_v1',
+  lmsEnrollments: 'tthh_lms_enrollments_v1',
+  savedExamIds: 'tthh_saved_exam_ids_v1',
+  verifiedReviews: 'tthh_verified_reviews_v1',
+  studyGroups: 'tthh_study_groups_v1',
+  mentorBookings: 'tthh_mentor_bookings_v1',
+  appliedJobIds: 'tthh_applied_job_ids_v1',
+  trialPasses: 'tthh_trial_passes_v1',
+  groupBuyCohorts: 'tthh_group_buy_cohorts_v1',
+  watchedCourseIds: 'tthh_watched_course_ids_v1',
+  seatAlertPrefs: 'tthh_seat_alert_prefs_v1',
 };
+
+type DiscoveryTabId =
+  | 'ai-skill-gap'
+  | 'ai-interview'
+  | 'tuition-benchmark'
+  | 'trial-pass'
+  | 'tuition-sponsor'
+  | 'smart-calendar'
+  | 'exams'
+  | 'seat-alerts'
+  | 'mock-vault'
+  | 'lms'
+  | 'passport'
+  | 'flash'
+  | 'group-buy'
+  | 'community'
+  | 'mentor'
+  | 'events'
+  | 'career'
+  | 'b2b'
+  | 'affiliate'
+  | 'knowledge'
+  | 'directory';
+
+type DiscoveryGroupId = 'pro-tools' | 'study' | 'community' | 'career-partner';
+
+const DISCOVERY_GROUPS: {
+  id: DiscoveryGroupId;
+  label: string;
+  tabs: { id: DiscoveryTabId; label: string; highlight?: boolean }[];
+}[] = [
+  {
+    id: 'pro-tools',
+    label: 'Công cụ Vượt trội',
+    tabs: [
+      { id: 'ai-skill-gap', label: 'AI Đọc CV & Kỹ năng', highlight: true },
+      { id: 'ai-interview', label: 'Phỏng vấn thử AI', highlight: true },
+      { id: 'tuition-benchmark', label: 'Thước đo Học phí' },
+      { id: 'trial-pass', label: 'Học thử 0đ & Bảo chứng' },
+      { id: 'tuition-sponsor', label: 'Trả góp 0% & Xin tài trợ' },
+      { id: 'smart-calendar', label: 'Lịch chống trùng ca (.ics)' },
+    ],
+  },
+  {
+    id: 'study',
+    label: 'Học tập & Thi cử',
+    tabs: [
+      { id: 'exams', label: 'Lịch thi Chứng chỉ' },
+      { id: 'seat-alerts', label: 'Cảnh báo Hết chỗ', highlight: true },
+      { id: 'mock-vault', label: 'Đề thi thử & Tài liệu' },
+      { id: 'lms', label: 'Điểm danh QR (LMS)' },
+      { id: 'passport', label: 'Hồ sơ & Việc làm' },
+    ],
+  },
+  {
+    id: 'community',
+    label: 'Học bổng & Cộng đồng',
+    tabs: [
+      { id: 'flash', label: 'Học bổng Flash-Seat', highlight: true },
+      { id: 'group-buy', label: 'Mua chung Giảm 20%', highlight: true },
+      { id: 'community', label: 'Review & Ghép nhóm' },
+      { id: 'mentor', label: 'Cố vấn 1-1 Mentor' },
+      { id: 'events', label: 'Sự kiện & Live' },
+    ],
+  },
+  {
+    id: 'career-partner',
+    label: 'Nghề nghiệp & Đối tác',
+    tabs: [
+      { id: 'career', label: 'Lộ trình & Lương' },
+      { id: 'b2b', label: 'Đào tạo DN (B2B)' },
+      { id: 'affiliate', label: 'Cộng tác viên' },
+      { id: 'knowledge', label: 'Kho kiến thức' },
+      { id: 'directory', label: 'Lịch & Danh mục' },
+    ],
+  },
+];
 
 const INITIAL_SCHOOL_QUESTIONS: SchoolQuestionRecord[] = [
   {
@@ -130,8 +261,13 @@ function parseHashRoute(): { view: AppView; schoolId: string | null } {
   if (hash.startsWith('#/cms')) {
     return { view: 'cms', schoolId: null };
   }
-  if (hash.startsWith('#/gian-hang')) {
-    const sub = decodeURIComponent(hash.replace('#/gian-hang', '').replace(/^\//, '').split('?')[0]).trim();
+  if (hash.startsWith('#/cong-truong') || hash.startsWith('#/gian-hang')) {
+    const sub = decodeURIComponent(
+      hash
+        .replace(/^#\/(cong-truong|gian-hang)/, '')
+        .replace(/^\//, '')
+        .split('?')[0]
+    ).trim();
     return { view: 'storefront', schoolId: sub || null };
   }
   if (hash.startsWith('#/truong/')) {
@@ -148,9 +284,7 @@ export default function App() {
     initialRoute.schoolId
   );
   const [activeSection, setActiveSection] = useState<ActiveSection>('home');
-  const [discoveryTab, setDiscoveryTab] = useState<
-    'events' | 'career' | 'knowledge' | 'directory'
-  >('events');
+  const [discoveryTab, setDiscoveryTab] = useState<DiscoveryTabId>('ai-skill-gap');
 
   // Firebase Auth & RBAC state
   const [user, setUser] = useState<User | null>(null);
@@ -217,6 +351,68 @@ export default function App() {
   );
   const [issuedCertificates, setIssuedCertificates] = useState<CertificateRecord[]>(() =>
     readStorage<CertificateRecord[]>(STORAGE_KEYS.issuedCerts, [])
+  );
+  const [flashDeals, setFlashDeals] = useState<FlashSeatDeal[]>(() =>
+    readStorage<FlashSeatDeal[]>(STORAGE_KEYS.flashDeals, INITIAL_FLASH_SEAT_DEALS)
+  );
+  const [flashClaims, setFlashClaims] = useState<FlashSeatClaimRecord[]>(() =>
+    readStorage<FlashSeatClaimRecord[]>(STORAGE_KEYS.flashClaims, [])
+  );
+  const [b2bRequests, setB2bRequests] = useState<B2BTrainingRequest[]>(() =>
+    readStorage<B2BTrainingRequest[]>(STORAGE_KEYS.b2bRequests, INITIAL_B2B_REQUESTS)
+  );
+  const [affiliateProfile, setAffiliateProfile] = useState<AffiliatePartnerProfile>(() =>
+    readStorage<AffiliatePartnerProfile>(
+      STORAGE_KEYS.affiliateProfile,
+      INITIAL_AFFILIATE_PROFILE
+    )
+  );
+  const [lmsEnrollments, setLmsEnrollments] = useState<LmsEnrollmentState[]>(() =>
+    readStorage<LmsEnrollmentState[]>(
+      STORAGE_KEYS.lmsEnrollments,
+      INITIAL_LMS_ENROLLMENTS
+    )
+  );
+  const [savedExamIds, setSavedExamIds] = useState<string[]>(() =>
+    readStorage<string[]>(STORAGE_KEYS.savedExamIds, [])
+  );
+  const [verifiedReviews, setVerifiedReviews] = useState<VerifiedReviewItem[]>(
+    () =>
+      readStorage<VerifiedReviewItem[]>(
+        STORAGE_KEYS.verifiedReviews,
+        INITIAL_VERIFIED_REVIEWS
+      )
+  );
+  const [studyGroups, setStudyGroups] = useState<StudyBuddyGroup[]>(() =>
+    readStorage<StudyBuddyGroup[]>(
+      STORAGE_KEYS.studyGroups,
+      INITIAL_STUDY_BUDDY_GROUPS
+    )
+  );
+  const [mentorBookings, setMentorBookings] = useState<MentorBookingRecord[]>(
+    () => readStorage<MentorBookingRecord[]>(STORAGE_KEYS.mentorBookings, [])
+  );
+  const [appliedJobIds, setAppliedJobIds] = useState<string[]>(() =>
+    readStorage<string[]>(STORAGE_KEYS.appliedJobIds, [])
+  );
+  const [trialPasses, setTrialPasses] = useState<TrialPassRecord[]>(() =>
+    readStorage<TrialPassRecord[]>(STORAGE_KEYS.trialPasses, [])
+  );
+  const [groupBuyCohorts, setGroupBuyCohorts] = useState<GroupBuyCohort[]>(() =>
+    readStorage<GroupBuyCohort[]>(
+      STORAGE_KEYS.groupBuyCohorts,
+      INITIAL_GROUP_BUY_COHORTS
+    )
+  );
+  const [watchedCourseIds, setWatchedCourseIds] = useState<string[]>(() =>
+    readStorage<string[]>(STORAGE_KEYS.watchedCourseIds, [])
+  );
+  const [seatAlertPrefs, setSeatAlertPrefs] = useState<SeatAlertPreferences>(() =>
+    readStorage<SeatAlertPreferences>(STORAGE_KEYS.seatAlertPrefs, {
+      notifyLowSeats: true,
+      notifyEarlyBird: true,
+      notifyWeekendNear: true,
+    })
   );
 
   // Side-by-side comparison state (max 3 courses)
@@ -377,6 +573,53 @@ export default function App() {
       window.localStorage.setItem(STORAGE_KEYS.onlineEvents, JSON.stringify(onlineEvents));
       window.localStorage.setItem(STORAGE_KEYS.eventRegs, JSON.stringify(eventRegistrations));
       window.localStorage.setItem(STORAGE_KEYS.issuedCerts, JSON.stringify(issuedCertificates));
+      window.localStorage.setItem(STORAGE_KEYS.flashDeals, JSON.stringify(flashDeals));
+      window.localStorage.setItem(STORAGE_KEYS.flashClaims, JSON.stringify(flashClaims));
+      window.localStorage.setItem(STORAGE_KEYS.b2bRequests, JSON.stringify(b2bRequests));
+      window.localStorage.setItem(
+        STORAGE_KEYS.affiliateProfile,
+        JSON.stringify(affiliateProfile)
+      );
+      window.localStorage.setItem(
+        STORAGE_KEYS.lmsEnrollments,
+        JSON.stringify(lmsEnrollments)
+      );
+      window.localStorage.setItem(
+        STORAGE_KEYS.savedExamIds,
+        JSON.stringify(savedExamIds)
+      );
+      window.localStorage.setItem(
+        STORAGE_KEYS.verifiedReviews,
+        JSON.stringify(verifiedReviews)
+      );
+      window.localStorage.setItem(
+        STORAGE_KEYS.studyGroups,
+        JSON.stringify(studyGroups)
+      );
+      window.localStorage.setItem(
+        STORAGE_KEYS.mentorBookings,
+        JSON.stringify(mentorBookings)
+      );
+      window.localStorage.setItem(
+        STORAGE_KEYS.appliedJobIds,
+        JSON.stringify(appliedJobIds)
+      );
+      window.localStorage.setItem(
+        STORAGE_KEYS.trialPasses,
+        JSON.stringify(trialPasses)
+      );
+      window.localStorage.setItem(
+        STORAGE_KEYS.groupBuyCohorts,
+        JSON.stringify(groupBuyCohorts)
+      );
+      window.localStorage.setItem(
+        STORAGE_KEYS.watchedCourseIds,
+        JSON.stringify(watchedCourseIds)
+      );
+      window.localStorage.setItem(
+        STORAGE_KEYS.seatAlertPrefs,
+        JSON.stringify(seatAlertPrefs)
+      );
     } catch {
       // ignore quota issues
     }
@@ -396,6 +639,20 @@ export default function App() {
     onlineEvents,
     eventRegistrations,
     issuedCertificates,
+    flashDeals,
+    flashClaims,
+    b2bRequests,
+    affiliateProfile,
+    lmsEnrollments,
+    savedExamIds,
+    verifiedReviews,
+    studyGroups,
+    mentorBookings,
+    appliedJobIds,
+    trialPasses,
+    groupBuyCohorts,
+    watchedCourseIds,
+    seatAlertPrefs,
   ]);
 
   const handleSignIn = async () => {
@@ -609,8 +866,8 @@ export default function App() {
     setActiveSchoolId(institutionId || null);
     setAppView('storefront');
     window.location.hash = institutionId
-      ? `#/gian-hang/${encodeURIComponent(institutionId)}`
-      : '#/gian-hang';
+      ? `#/cong-truong/${encodeURIComponent(institutionId)}`
+      : '#/cong-truong';
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -670,6 +927,99 @@ export default function App() {
       guide: 'guide',
     };
     returnToPortal(idMap[section]);
+  };
+
+  const handleJumpToDiscoveryTab = (tab: DiscoveryTabId) => {
+    if (hasActiveFilters) {
+      handleResetFilters();
+    }
+    setDiscoveryTab(tab);
+    returnToPortal('discovery-hub');
+  };
+
+  const activeDiscoveryGroup = useMemo(
+    () =>
+      DISCOVERY_GROUPS.find((g) => g.tabs.some((t) => t.id === discoveryTab)) ||
+      DISCOVERY_GROUPS[0],
+    [discoveryTab]
+  );
+
+  const handleToggleSaveExam = (examId: string) => {
+    setSavedExamIds((prev) =>
+      prev.includes(examId)
+        ? prev.filter((id) => id !== examId)
+        : [examId, ...prev]
+    );
+  };
+
+  const handleJoinStudyGroup = (groupId: string, memberName: string) => {
+    setStudyGroups((prev) =>
+      prev.map((grp) => {
+        if (grp.id !== groupId) return grp;
+        if (grp.currentMembers.length >= grp.targetSize) return grp;
+        if (grp.currentMembers.includes(memberName)) return grp;
+        return {
+          ...grp,
+          currentMembers: [...grp.currentMembers, memberName],
+        };
+      })
+    );
+  };
+
+  const handleApplyPartnerJob = (jobId: string) => {
+    setAppliedJobIds((prev) =>
+      prev.includes(jobId) ? prev : [jobId, ...prev]
+    );
+  };
+
+  const handleClaimFlashSeat = ({
+    deal,
+    learnerName,
+    phone,
+  }: {
+    deal: FlashSeatDeal;
+    learnerName: string;
+    phone: string;
+  }): FlashSeatClaimRecord => {
+    const voucherCode = `FLS-${deal.institutionId.slice(0, 3).toUpperCase()}-${String(
+      Date.now()
+    ).slice(-4)}`;
+    const nowText = new Date().toLocaleDateString('vi-VN');
+    const record: FlashSeatClaimRecord = {
+      id: `fclaim-${Date.now()}`,
+      dealId: deal.id,
+      courseTitle: deal.courseTitle,
+      institutionName: deal.institutionName,
+      learnerName,
+      phone,
+      voucherCode,
+      flashTuitionVnd: deal.flashTuitionVnd,
+      claimedAt: nowText,
+    };
+    setFlashDeals((prev) =>
+      prev.map((d) =>
+        d.id === deal.id
+          ? { ...d, seatsRemaining: Math.max(0, d.seatsRemaining - 1) }
+          : d
+      )
+    );
+    setFlashClaims((prev) => [record, ...prev]);
+    handleRegisterCourse({
+      courseId: deal.courseId,
+      courseTitle: `[Flash-Seat ${voucherCode}] ${deal.courseTitle}`,
+      institutionId: deal.institutionId,
+      institutionName: deal.institutionName,
+      learnerName,
+      phone,
+      email: user?.email || '',
+      preferredSlot: 'Ưu tiên giữ suất Học bổng Flash-Seat',
+      note: `Mã giữ suất: ${voucherCode} · Học phí ưu đãi ${deal.flashTuitionVnd.toLocaleString('vi-VN')}đ`,
+    });
+    return record;
+  };
+
+  const handleSubmitB2BRequest = (req: B2BTrainingRequest) => {
+    setB2bRequests((prev) => [req, ...prev]);
   };
 
   const handleSelectCategory = (catId: string, sub = '') => {
@@ -1092,6 +1442,7 @@ export default function App() {
             registrations={registrations}
             questions={schoolQuestions}
             visitBookings={visitBookings}
+            b2bRequests={b2bRequests}
             followedSchoolIds={followedSchoolIds}
             initialInstitutionId={activeSchoolId}
             effectiveRole={effectiveRole}
@@ -1162,6 +1513,7 @@ export default function App() {
               onOpenCms={openCmsView}
               onOpenAdvisor={() => setAdvisorOpen(true)}
               onJumpToCareer={() => handleNavigate('career')}
+              onJumpToFlashSeats={() => handleJumpToDiscoveryTab('flash')}
               onOpenUtility={(tab) => setUtilityModal({ open: true, tab })}
               onOpenLearnerTool={(tab) => setLearnerToolModal({ open: true, tab })}
               isSearchMode={hasActiveFilters}
@@ -1210,34 +1562,55 @@ export default function App() {
 
             {!hasActiveFilters && (
               <>
-                {/* Unified Tabbed Discovery Hub — eliminates long vertical clutter while keeping every feature 1-click away */}
+                {/* Compact 2-Tier Grouped Discovery & Learning Ecosystem Hub */}
                 <section
                   id="discovery-hub"
-                  className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 pt-2 pb-2 scroll-mt-20"
+                  className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 pt-1 pb-0.5 scroll-mt-20"
                 >
-                  <div className="bg-white border border-[#E2E8F0] rounded-xl p-3 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col md:flex-row md:items-center justify-between gap-3">
-                    <div>
-                      <p className="text-[11px] font-semibold text-[#DC2626] uppercase tracking-wider">
-                        Hệ sinh thái Khám phá &amp; Định hướng
-                      </p>
-                      <h2 className="font-serif text-lg sm:text-xl font-bold text-[#0F172A]">
-                        Chọn chuyên mục bạn cần tìm hiểu thêm
-                      </h2>
+                  <div className="editorial-panel rounded-xl px-4 py-3 sm:px-5 sm:py-3.5 space-y-2.5">
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+                      <div className="flex items-baseline gap-2.5 flex-wrap">
+                        <h2 className="font-serif text-base sm:text-lg font-bold text-[#0F172A]">
+                          Hệ sinh thái Học hành &amp; Việc làm
+                        </h2>
+                        <span className="text-xs text-[#64748B] hidden sm:inline">
+                          · Thi cử, học bổng, cố vấn &amp; tuyển dụng
+                        </span>
+                      </div>
+
+                      {/* Tier 1: 3 Sleek Group Switchers */}
+                      <div className="flex items-center gap-1 p-0.5 bg-[#F1F5F9] rounded-lg overflow-x-auto no-scrollbar">
+                        {DISCOVERY_GROUPS.map((group) => {
+                          const isActiveGroup = group.id === activeDiscoveryGroup.id;
+                          return (
+                            <button
+                              key={group.id}
+                              type="button"
+                              onClick={() => {
+                                if (!isActiveGroup) {
+                                  setDiscoveryTab(group.tabs[0].id);
+                                }
+                              }}
+                              className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                isActiveGroup
+                                  ? 'bg-[#0F172A] text-white'
+                                  : 'text-[#64748B] hover:text-[#0F172A]'
+                              }`}
+                            >
+                              {group.label}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
+                    {/* Tier 2: Minimalist Editorial Sub-tabs */}
                     <div
                       role="tablist"
-                      aria-label="Chuyên mục khám phá chuyên sâu"
-                      className="flex flex-nowrap sm:flex-wrap items-center gap-1 p-1 bg-[#F1F5F9] rounded-lg overflow-x-auto"
+                      aria-label="Chuyên mục hệ sinh thái giáo dục"
+                      className="flex items-center gap-4 sm:gap-5 overflow-x-auto no-scrollbar pt-2 border-t border-[#F1F5F9]"
                     >
-                      {(
-                        [
-                          { id: 'events', label: 'Sự kiện & Phòng Live' },
-                          { id: 'career', label: 'Lộ trình & Bảng lương' },
-                          { id: 'knowledge', label: 'Kho kiến thức & Kỹ năng' },
-                          { id: 'directory', label: 'Lịch khai giảng & Ngành' },
-                        ] as const
-                      ).map((tab) => {
+                      {activeDiscoveryGroup.tabs.map((tab) => {
                         const active = discoveryTab === tab.id;
                         return (
                           <button
@@ -1246,10 +1619,12 @@ export default function App() {
                             aria-selected={active}
                             type="button"
                             onClick={() => setDiscoveryTab(tab.id)}
-                            className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                            className={`relative py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                               active
-                                ? 'bg-[#0B3B8C] text-white shadow-xs'
-                                : 'text-[#475569] hover:text-[#0F172A] hover:bg-white/70'
+                                ? tab.highlight
+                                  ? 'text-[#DC2626] after:content-[""] after:absolute after:left-0 after:right-0 after:bottom-0 after:h-[2px] after:bg-[#DC2626]'
+                                  : 'text-[#0B3B8C] after:content-[""] after:absolute after:left-0 after:right-0 after:bottom-0 after:h-[2px] after:bg-[#0B3B8C]'
+                                : 'text-[#64748B] hover:text-[#0F172A]'
                             }`}
                           >
                             {tab.label}
@@ -1259,6 +1634,215 @@ export default function App() {
                     </div>
                   </div>
                 </section>
+
+                {discoveryTab === 'ai-skill-gap' && (
+                  <AiSkillGapHub
+                    courses={allCoursesWithDistance}
+                    learnerCity={learnerLocation.city}
+                    onSelectCourse={(c) => setSelectedCourseId(c.id)}
+                    onJumpToExams={() => setDiscoveryTab('exams')}
+                  />
+                )}
+
+                {discoveryTab === 'ai-interview' && (
+                  <AiMockInterviewHub
+                    courses={allCoursesWithDistance}
+                    onSelectCourse={(c) => setSelectedCourseId(c.id)}
+                  />
+                )}
+
+                {discoveryTab === 'tuition-benchmark' && (
+                  <TuitionBenchmarkHub
+                    courses={allCoursesWithDistance}
+                    onSelectCourse={(c) => setSelectedCourseId(c.id)}
+                    onJumpToGroupBuy={() => setDiscoveryTab('group-buy')}
+                  />
+                )}
+
+                {discoveryTab === 'trial-pass' && (
+                  <TrialPassEscrowHub
+                    courses={allCoursesWithDistance}
+                    trialPasses={trialPasses}
+                    defaultLearnerName={
+                      user?.displayName || user?.email?.split('@')[0] || ''
+                    }
+                    onIssueTrialPass={(pass) =>
+                      setTrialPasses((prev) => [pass, ...prev])
+                    }
+                    onOpenCourseById={(courseId) => setSelectedCourseId(courseId)}
+                  />
+                )}
+
+                {discoveryTab === 'tuition-sponsor' && (
+                  <TuitionSponsorHub
+                    courses={allCoursesWithDistance}
+                    defaultLearnerName={
+                      user?.displayName || user?.email?.split('@')[0] || ''
+                    }
+                    onOpenCourseById={(courseId) => setSelectedCourseId(courseId)}
+                  />
+                )}
+
+                {discoveryTab === 'smart-calendar' && (
+                  <SmartCalendarHub
+                    courses={allCoursesWithDistance}
+                    savedCourseIds={savedCourseIds}
+                    onSelectCourse={(c) => setSelectedCourseId(c.id)}
+                  />
+                )}
+
+                {discoveryTab === 'exams' && (
+                  <ExamCalendarHub
+                    savedExamIds={savedExamIds}
+                    onToggleSaveExam={handleToggleSaveExam}
+                    onFilterByCategory={(catId) => handleSelectCategory(catId, '')}
+                  />
+                )}
+
+                {discoveryTab === 'seat-alerts' && (
+                  <SeatAlertRadarHub
+                    courses={allCoursesWithDistance}
+                    watchedCourseIds={watchedCourseIds}
+                    alertPrefs={seatAlertPrefs}
+                    onToggleWatchCourse={(courseId) =>
+                      setWatchedCourseIds((prev) =>
+                        prev.includes(courseId)
+                          ? prev.filter((id) => id !== courseId)
+                          : [courseId, ...prev]
+                      )
+                    }
+                    onUpdateAlertPrefs={setSeatAlertPrefs}
+                    onSelectCourse={(c) => setSelectedCourseId(c.id)}
+                  />
+                )}
+
+                {discoveryTab === 'mock-vault' && (
+                  <MockTestVaultHub
+                    onFilterByCategory={(catId) => handleSelectCategory(catId, '')}
+                  />
+                )}
+
+                {discoveryTab === 'community' && (
+                  <StudyCommunityHub
+                    reviews={verifiedReviews}
+                    groups={studyGroups}
+                    courses={allCourses}
+                    defaultLearnerName={
+                      user?.displayName || user?.email?.split('@')[0] || ''
+                    }
+                    onAddReview={(rev) =>
+                      setVerifiedReviews((prev) => [rev, ...prev])
+                    }
+                    onJoinGroup={handleJoinStudyGroup}
+                    onCreateGroup={(grp) =>
+                      setStudyGroups((prev) => [grp, ...prev])
+                    }
+                    onOpenCourseById={(courseId) => setSelectedCourseId(courseId)}
+                  />
+                )}
+
+                {discoveryTab === 'mentor' && (
+                  <MentorBookingHub
+                    bookings={mentorBookings}
+                    defaultLearnerName={
+                      user?.displayName || user?.email?.split('@')[0] || ''
+                    }
+                    onBookMentor={(booking) =>
+                      setMentorBookings((prev) => [booking, ...prev])
+                    }
+                  />
+                )}
+
+                {discoveryTab === 'passport' && (
+                  <LearningPassportHub
+                    learnerName={
+                      user?.displayName ||
+                      user?.email?.split('@')[0] ||
+                      'Học viên ThôngTinHọcHành'
+                    }
+                    learnerEmail={user?.email || undefined}
+                    issuedCertificates={issuedCertificates}
+                    lmsEnrollments={lmsEnrollments}
+                    savedCoursesCount={savedCourseIds.length}
+                    registrationsCount={registrations.length}
+                    appliedJobIds={appliedJobIds}
+                    onApplyJob={handleApplyPartnerJob}
+                    onOpenVerifyCert={() =>
+                      setUtilityModal({ open: true, tab: 'certificate' })
+                    }
+                    onJumpToLms={() => setDiscoveryTab('lms')}
+                  />
+                )}
+
+                {discoveryTab === 'flash' && (
+                  <FlashScholarshipHub
+                    deals={flashDeals}
+                    claims={flashClaims}
+                    defaultLearnerName={
+                      user?.displayName || user?.email?.split('@')[0] || ''
+                    }
+                    onClaimDeal={handleClaimFlashSeat}
+                    onOpenCourseById={(courseId) => setSelectedCourseId(courseId)}
+                    onOpenSchoolSubpage={openSchoolSubpage}
+                  />
+                )}
+
+                {discoveryTab === 'group-buy' && (
+                  <GroupBuyTuitionHub
+                    courses={allCoursesWithDistance}
+                    cohorts={groupBuyCohorts}
+                    defaultLearnerName={
+                      user?.displayName || user?.email?.split('@')[0] || ''
+                    }
+                    onJoinCohort={(cohortId, memberName) =>
+                      setGroupBuyCohorts((prev) =>
+                        prev.map((c) => {
+                          if (c.id !== cohortId) return c;
+                          if (c.members.length >= c.targetSize) return c;
+                          if (c.members.includes(memberName)) return c;
+                          return { ...c, members: [...c.members, memberName] };
+                        })
+                      )
+                    }
+                    onCreateCohort={(cohort) =>
+                      setGroupBuyCohorts((prev) => [cohort, ...prev])
+                    }
+                    onOpenCourseById={(courseId) => setSelectedCourseId(courseId)}
+                  />
+                )}
+
+                {discoveryTab === 'b2b' && (
+                  <B2BTrainingHub
+                    requests={b2bRequests}
+                    onSubmitRequest={handleSubmitB2BRequest}
+                    onOpenSchoolSubpage={openSchoolSubpage}
+                  />
+                )}
+
+                {discoveryTab === 'affiliate' && (
+                  <AffiliatePortalHub
+                    profile={affiliateProfile}
+                    courses={allCourses}
+                    institutions={activeInstitutions}
+                    onUpdateProfile={setAffiliateProfile}
+                  />
+                )}
+
+                {discoveryTab === 'lms' && (
+                  <MiniLmsHub
+                    enrollments={lmsEnrollments}
+                    learnerName={
+                      user?.displayName || user?.email?.split('@')[0] || 'Học viên ThôngTinHọcHành'
+                    }
+                    onUpdateEnrollments={setLmsEnrollments}
+                    onIssueCertificate={(cert) =>
+                      setIssuedCertificates((prev) => [cert, ...prev])
+                    }
+                    onOpenCertificateVerify={() =>
+                      setUtilityModal({ open: true, tab: 'certificate' })
+                    }
+                  />
+                )}
 
                 {discoveryTab === 'events' && (
                   <OnlineEventsHub
@@ -1324,12 +1908,12 @@ export default function App() {
         )}
       </main>
 
-      {/* Quiet Editorial Footer (Royal Navy + Vermilion + White) */}
-      <footer className="border-t-2 border-[#0B3B8C] bg-white mt-8">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-[#E2E8F0]">
-            <div className="flex items-start gap-3">
-              <span className="w-14 h-14 rounded-lg overflow-hidden bg-white flex items-center justify-center shrink-0">
+      {/* Quiet Compact Editorial Footer */}
+      <footer className="border-t border-[#E5E7EB] bg-white mt-6">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-5">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[#F1F5F9]">
+            <div className="flex items-center gap-2.5">
+              <span className="w-11 h-11 rounded-lg overflow-hidden bg-white flex items-center justify-center shrink-0">
                 <img
                   src="/brand-logo.jpg"
                   alt="Logo ThôngTinHọcHành"
@@ -1338,11 +1922,11 @@ export default function App() {
                 />
               </span>
               <div>
-                <div className="font-serif text-xl font-bold text-[#0B3B8C]">
+                <div className="font-serif text-lg font-bold text-[#0B3B8C]">
                   ThôngTin<span className="text-[#DC2626]">HọcHành</span>
                 </div>
-                <p className="text-xs text-[#475569] mt-1 max-w-md">
-                  Chuyên trang thông tin khóa học, lộ trình chuyển đổi nghề nghiệp theo mức lương thị trường, kho kỹ năng, trang con trường tuyển sinh và hệ thống Admin CMS phân quyền.
+                <p className="text-xs text-[#64748B] max-w-md">
+                  Cổng thông tin khóa học, lịch thi chứng chỉ, lộ trình nghề nghiệp &amp; đối tác đào tạo.
                 </p>
               </div>
             </div>
@@ -1357,31 +1941,45 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => handleNavigate('career')}
-                className="hover:text-[#0B3B8C] cursor-pointer"
+                onClick={() => handleJumpToDiscoveryTab('ai-skill-gap')}
+                className="font-semibold text-[#0B3B8C] hover:text-[#DC2626] cursor-pointer"
               >
-                Lộ trình &amp; Lương
+                AI Đọc CV &amp; Kỹ năng
               </button>
               <button
                 type="button"
-                onClick={() => handleNavigate('knowledge')}
+                onClick={() => handleJumpToDiscoveryTab('exams')}
                 className="hover:text-[#0B3B8C] cursor-pointer"
               >
-                Kho kiến thức
+                Lịch thi Chứng chỉ
               </button>
               <button
                 type="button"
-                onClick={() => setUtilityModal({ open: true, tab: 'certificate' })}
+                onClick={() => handleJumpToDiscoveryTab('mock-vault')}
                 className="hover:text-[#0B3B8C] cursor-pointer"
               >
-                Tra cứu chứng chỉ &amp; ROI
+                Đề thi thử &amp; Tài liệu
+              </button>
+              <button
+                type="button"
+                onClick={() => handleJumpToDiscoveryTab('passport')}
+                className="hover:text-[#0B3B8C] cursor-pointer"
+              >
+                Hồ sơ &amp; Việc làm
+              </button>
+              <button
+                type="button"
+                onClick={() => handleJumpToDiscoveryTab('flash')}
+                className="hover:text-[#DC2626] cursor-pointer"
+              >
+                Học bổng Flash-Seat
               </button>
               <button
                 type="button"
                 onClick={() => setBrandKitOpen(true)}
                 className="font-semibold text-[#0B3B8C] hover:text-[#DC2626] cursor-pointer"
               >
-                Bộ nhận diện (Logo · Avatar · Fav)
+                Bộ nhận diện
               </button>
               <button
                 type="button"

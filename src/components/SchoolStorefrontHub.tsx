@@ -27,6 +27,7 @@ import {
   PROGRAM_TYPE_LABELS,
 } from '../data/educationData';
 import {
+  B2BTrainingRequest,
   CampusVisitBooking,
   CourseProgram,
   CourseRegistration,
@@ -72,6 +73,7 @@ interface SchoolStorefrontHubProps {
   registrations: CourseRegistration[];
   questions: SchoolQuestionRecord[];
   visitBookings: CampusVisitBooking[];
+  b2bRequests?: B2BTrainingRequest[];
   followedSchoolIds: string[];
   initialInstitutionId?: string | null;
   effectiveRole: EffectiveAuthRole;
@@ -100,6 +102,7 @@ export default function SchoolStorefrontHub({
   registrations,
   questions,
   visitBookings,
+  b2bRequests = [],
   followedSchoolIds,
   initialInstitutionId,
   effectiveRole,
@@ -370,8 +373,8 @@ export default function SchoolStorefrontHub({
     setEditingCourseId(null);
     showToast(
       existing
-        ? `Đã cập nhật khóa học “${payload.title}” lên gian hàng.`
-        : `Đã đăng mới khóa học “${payload.title}” lên gian hàng & trang tìm kiếm.`
+        ? `Đã cập nhật khóa học “${payload.title}” lên Hồ sơ Trường.`
+        : `Đã đăng mới khóa học “${payload.title}” lên Hồ sơ Trường & trang tìm kiếm.`
     );
   };
 
@@ -466,7 +469,7 @@ export default function SchoolStorefrontHub({
       systemsOffered: pSystems.length > 0 ? pSystems : ['Chứng chỉ nghề'],
       description:
         pDescription.trim() ||
-        `Gian hàng tuyển sinh chính thức của ${pName.trim()} trên ThôngTinHọcHành.`,
+        `Trang thông tin tuyển sinh chính thức của ${pName.trim()} trên ThôngTinHọcHành.`,
       admissionBanner: pBanner.trim() || undefined,
       scholarshipNote: pScholarship.trim() || undefined,
       website: pWebsite.trim() || undefined,
@@ -478,8 +481,8 @@ export default function SchoolStorefrontHub({
     setCreatingNewSchool(false);
     showToast(
       creatingNewSchool
-        ? `Đã khởi tạo Gian hàng Trường “${instPayload.shortName}” thành công!`
-        : `Đã lưu cập nhật Gian hàng Trường “${instPayload.shortName}”.`
+        ? `Đã khởi tạo Hồ sơ Trường “${instPayload.shortName}” thành công!`
+        : `Đã lưu cập nhật Hồ sơ Trường “${instPayload.shortName}”.`
     );
   };
 
@@ -525,7 +528,7 @@ export default function SchoolStorefrontHub({
               Cổng Đối tác Đào tạo · School Partner Hub
             </p>
             <h1 className="font-serif text-xl sm:text-2xl font-bold text-[#0F172A]">
-              Quản lý Gian hàng Trường &amp; Đăng Khóa học
+              Quản lý Hồ sơ Trường &amp; Đăng Khóa học
             </h1>
           </div>
         </div>
@@ -533,7 +536,7 @@ export default function SchoolStorefrontHub({
         <div className="flex flex-wrap items-center gap-2">
           {!isLockedToManagedSchool && (
             <select
-              aria-label="Chọn gian hàng trường đang quản lý"
+              aria-label="Chọn trường đang quản lý"
               value={selectedSchool.id}
               onChange={(e) => {
                 setCreatingNewSchool(false);
@@ -543,7 +546,7 @@ export default function SchoolStorefrontHub({
             >
               {institutions.map((inst) => (
                 <option key={inst.id} value={inst.id}>
-                  Gian hàng: {inst.shortName} ({inst.district})
+                  Đơn vị: {inst.shortName} ({inst.district})
                 </option>
               ))}
             </select>
@@ -556,7 +559,7 @@ export default function SchoolStorefrontHub({
               className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#0B3B8C] bg-[#EEF4FF] hover:bg-[#DCE8FF] border border-[#BFDBFE] rounded-lg transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              Mở gian hàng mới
+              Thêm Trường / Trung tâm
             </button>
           )}
 
@@ -566,7 +569,7 @@ export default function SchoolStorefrontHub({
             className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#DC2626] rounded-lg transition-colors cursor-pointer"
           >
             <ExternalLink className="w-3.5 h-3.5" />
-            Xem trang gian hàng
+            Xem trang Hồ sơ Trường
           </button>
         </div>
       </div>
@@ -656,7 +659,7 @@ export default function SchoolStorefrontHub({
       {/* Storefront Navigation Tabs */}
       <div
         role="tablist"
-        aria-label="Phân khu quản lý gian hàng trường"
+        aria-label="Phân khu quản lý Cổng Trường Đối tác"
         className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 p-1.5 bg-white border border-[#E2E8F0] rounded-xl overflow-x-auto"
       >
         {(
@@ -668,7 +671,7 @@ export default function SchoolStorefrontHub({
             },
             {
               id: 'profile',
-              label: creatingNewSchool ? 'Tạo gian hàng mới' : 'Hồ sơ gian hàng trường',
+              label: creatingNewSchool ? 'Tạo Hồ sơ Trường mới' : 'Hồ sơ & Thương hiệu Trường',
               icon: Store,
             },
             {
@@ -721,7 +724,7 @@ export default function SchoolStorefrontHub({
               <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0]">
                 <div>
                   <p className="text-[11px] font-semibold text-[#DC2626] uppercase">
-                    {editingCourseId ? 'Cập nhật khóa học' : 'Đăng khóa học mới lên gian hàng'}
+                    {editingCourseId ? 'Cập nhật khóa học' : 'Đăng khóa học mới lên Hồ sơ Trường'}
                   </p>
                   <h3 className="font-serif text-lg font-bold text-[#0F172A]">
                     {editingCourseId
@@ -1002,7 +1005,7 @@ export default function SchoolStorefrontHub({
                       type="submit"
                       className="min-h-[40px] px-5 py-2 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#DC2626] rounded-lg transition-colors cursor-pointer"
                     >
-                      {editingCourseId ? 'Lưu thay đổi khóa học' : 'Xuất bản lên gian hàng'}
+                      {editingCourseId ? 'Lưu thay đổi khóa học' : 'Xuất bản khóa học'}
                     </button>
                   </div>
                 </div>
@@ -1055,7 +1058,7 @@ export default function SchoolStorefrontHub({
             {filteredSchoolCourses.length === 0 ? (
               <div className="p-8 text-center">
                 <p className="text-sm text-[#475569]">
-                  Chưa có khóa học nào khớp bộ lọc tại gian hàng {selectedSchool.shortName}.
+                  Chưa có khóa học nào khớp bộ lọc tại {selectedSchool.shortName}.
                 </p>
                 <button
                   type="button"
@@ -1203,8 +1206,8 @@ export default function SchoolStorefrontHub({
             <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0]">
               <h3 className="font-serif text-lg font-bold text-[#0F172A]">
                 {creatingNewSchool
-                  ? 'Khởi tạo Gian hàng Trường / Trung tâm mới'
-                  : `Cấu hình Gian hàng: ${selectedSchool.shortName}`}
+                  ? 'Khởi tạo Hồ sơ Trường / Trung tâm mới'
+                  : `Cấu hình Hồ sơ Trường: ${selectedSchool.shortName}`}
               </h3>
               {creatingNewSchool && (
                 <button
@@ -1368,7 +1371,7 @@ export default function SchoolStorefrontHub({
 
               <div className="sm:col-span-2">
                 <label className="block text-xs font-semibold text-[#334155] mb-1">
-                  Giới thiệu gian hàng trường
+                  Giới thiệu Trường / Trung tâm đào tạo
                 </label>
                 <textarea
                   rows={3}
@@ -1433,17 +1436,17 @@ export default function SchoolStorefrontHub({
                 type="submit"
                 className="min-h-[42px] px-5 py-2 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#DC2626] rounded-lg transition-colors cursor-pointer"
               >
-                {creatingNewSchool ? 'Tạo gian hàng trường ngay' : 'Lưu hồ sơ gian hàng'}
+                {creatingNewSchool ? 'Tạo Hồ sơ Trường ngay' : 'Lưu Hồ sơ Trường'}
               </button>
             </div>
           </form>
 
-          {/* Live Storefront Card Preview */}
+          {/* Live School Profile Card Preview */}
           <aside className="lg:col-span-4 bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <div className="flex items-center justify-between pb-2.5 border-b border-[#E2E8F0]">
               <span className="text-xs font-semibold text-[#0B3B8C] inline-flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5" />
-                Xem trước thẻ gian hàng trực tiếp
+                Xem trước thẻ Hồ sơ Trường trực tiếp
               </span>
             </div>
 
@@ -1458,7 +1461,7 @@ export default function SchoolStorefrontHub({
                 <div className="min-w-0">
                   <div className="text-[11px] font-semibold text-[#0B3B8C]">{pType}</div>
                   <div className="font-serif text-base font-bold text-[#0F172A] truncate">
-                    {pShortName || 'Tên gian hàng trường'}
+                    {pShortName || 'Tên Trường / Trung tâm'}
                   </div>
                   <div className="text-[11px] text-[#64748B] truncate">
                     {pDistrict}, {pCity}
@@ -1503,7 +1506,7 @@ export default function SchoolStorefrontHub({
 
               {schoolRegistrations.length === 0 ? (
                 <p className="p-5 text-xs text-[#64748B]">
-                  Chưa có hồ sơ đăng ký mới cho gian hàng này. Khi học viên đăng ký khóa học của trường, danh sách sẽ hiển thị tự động tại đây.
+                  Chưa có hồ sơ đăng ký mới cho trường này. Khi học viên đăng ký khóa học của trường, danh sách sẽ hiển thị tự động tại đây.
                 </p>
               ) : (
                 <div className="divide-y divide-[#E2E8F0]">
@@ -1563,7 +1566,7 @@ export default function SchoolStorefrontHub({
 
               {schoolVisits.length === 0 ? (
                 <p className="p-5 text-xs text-[#64748B]">
-                  Chưa có lịch hẹn tham quan nào. Học viên có thể đặt lịch trực tiếp trên trang gian hàng công khai của trường.
+                  Chưa có lịch hẹn tham quan nào. Học viên có thể đặt lịch trực tiếp trên trang Hồ sơ công khai của trường.
                 </p>
               ) : (
                 <div className="divide-y divide-[#E2E8F0]">
@@ -1593,6 +1596,51 @@ export default function SchoolStorefrontHub({
                 </div>
               )}
             </div>
+
+            {/* Incoming B2B Enterprise Training RFPs */}
+            {(() => {
+              const schoolB2b = b2bRequests.filter((r) =>
+                r.selectedInstitutionIds.includes(selectedSchool.id)
+              );
+              return (
+                <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                  <div className="px-4 py-3 border-b border-[#E2E8F0] bg-[#F8FAFC]">
+                    <h3 className="font-serif text-base font-bold text-[#0F172A] inline-flex items-center gap-2">
+                      <Building2 className="w-4 h-4 text-[#0B3B8C]" />
+                      Yêu cầu Đào tạo Doanh nghiệp B2B ({schoolB2b.length})
+                    </h3>
+                  </div>
+
+                  {schoolB2b.length === 0 ? (
+                    <p className="p-5 text-xs text-[#64748B]">
+                      Chưa có yêu cầu báo giá đào tạo doanh nghiệp gửi trực tiếp đến trường. Khi HR gửi báo giá B2B, hồ sơ sẽ tự động đồng bộ vào đây.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#E2E8F0]">
+                      {schoolB2b.map((req) => (
+                        <div key={req.id} className="p-4 space-y-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="text-sm font-bold text-[#0F172A]">
+                              {req.companyName}
+                            </div>
+                            <span className="font-mono text-xs font-bold text-[#0B3B8C] tabular-nums shrink-0">
+                              {formatVnd(req.estimatedTotalVnd)}
+                            </span>
+                          </div>
+                          <div className="text-xs text-[#334155] font-medium">
+                            {req.topicTitle}
+                          </div>
+                          <div className="text-[11px] text-[#64748B] tabular-nums">
+                            {req.contactName} · {req.phone} · {req.headcount} nhân sự ·{' '}
+                            {req.durationDays} ngày · {req.format} ({req.city})
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           {/* Right 5 cols: Two-Way School Q&A Wall */}
@@ -1600,13 +1648,13 @@ export default function SchoolStorefrontHub({
             <div className="px-4 py-3 border-b border-[#E2E8F0] bg-[#F8FAFC]">
               <h3 className="font-serif text-base font-bold text-[#0F172A] inline-flex items-center gap-2">
                 <MessageSquare className="w-4 h-4 text-[#0B3B8C]" />
-                Hỏi đáp từ Gian hàng Trường ({schoolQuestions.length})
+                Hỏi đáp từ Hồ sơ Trường ({schoolQuestions.length})
               </h3>
             </div>
 
             {schoolQuestions.length === 0 ? (
               <p className="p-5 text-xs text-[#64748B]">
-                Chưa có câu hỏi nào từ học viên cho gian hàng này.
+                Chưa có câu hỏi nào từ học viên gửi tới trường này.
               </p>
             ) : (
               <div className="divide-y divide-[#E2E8F0]">
@@ -1645,7 +1693,7 @@ export default function SchoolStorefrontHub({
                             if (!txt) return;
                             onReplyQuestion(q.id, txt);
                             setReplyDrafts((prev) => ({ ...prev, [q.id]: '' }));
-                            showToast('Đã gửi phản hồi lên trang gian hàng trường.');
+                            showToast('Đã gửi phản hồi lên trang Hồ sơ Trường.');
                           }}
                           className="min-h-[36px] px-3 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#DC2626] rounded-lg inline-flex items-center gap-1 cursor-pointer shrink-0"
                         >
@@ -1671,7 +1719,7 @@ export default function SchoolStorefrontHub({
             <div className="flex items-center gap-2 pb-2.5 border-b border-[#E2E8F0]">
               <QrCode className="w-4 h-4 text-[#0B3B8C]" />
               <h3 className="font-serif text-base font-bold text-[#0F172A]">
-                Liên kết &amp; QR Tuyển sinh Gian hàng
+                Liên kết &amp; QR Tuyển sinh của Trường
               </h3>
             </div>
 
@@ -1702,7 +1750,7 @@ export default function SchoolStorefrontHub({
 
               <div className="min-w-0 flex-1 space-y-2">
                 <div className="text-xs font-bold text-[#0F172A]">
-                  Trang Gian hàng chính thức {selectedSchool.shortName}
+                  Trang Hồ sơ Tuyển sinh chính thức {selectedSchool.shortName}
                 </div>
                 <div className="font-mono text-[11px] text-[#475569] bg-white border border-[#E2E8F0] rounded px-2.5 py-1.5 truncate">
                   {publicUrl}
@@ -1718,7 +1766,7 @@ export default function SchoolStorefrontHub({
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3.5 h-3.5" /> Sao chép link gian hàng
+                      <Copy className="w-3.5 h-3.5" /> Sao chép link Hồ sơ Trường
                     </>
                   )}
                 </button>

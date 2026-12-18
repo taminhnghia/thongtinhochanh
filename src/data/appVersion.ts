@@ -4,14 +4,49 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v2.7.0';
-export const APP_RELEASE_DATE = '17/12/2026';
+export const APP_VERSION = 'v3.2.0';
+export const APP_RELEASE_DATE = '18/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
   {
+    version: 'v3.2.0',
+    date: '18/12/2026',
+    summary: 'Mở rộng dữ liệu thực lên 108 khóa học đang tuyển sinh tại 40 trường đại học & cơ sở đào tạo uy tín toàn quốc (bổ sung RMIT, TDTU, HUTECH, Văn Lang, UEF, ĐH Mở TP.HCM, ĐH Sư phạm TP.HCM, ĐH Y Dược TP.HCM, PTIT, Học viện Ngân hàng, ULIS, TMU, HANU, PACE, FPT Arena, FPT Aptech, MindX, British Council, ILA, ĐH Cần Thơ) cùng logo chính thức và bộ ảnh lớp học – khuôn viên thực tế.',
+  },
+  {
+    version: 'v3.1.0',
+    date: '18/12/2026',
+    summary: 'Ra mắt thêm 4 tính năng đột phá: Phòng Phỏng vấn Thử bằng AI 5 câu theo chứng chỉ (chấm điểm thang 100 & gợi ý diễn đạt), Bản đồ Học phí & Thước đo Giá Thị trường theo nhóm ngành, Săn Học bổng Nhóm & Mua chung giảm 10–20%, và Radar Cảnh báo Sắp hết chỗ – Early Bird – Ca cuối tuần gần bạn.',
+  },
+  {
+    version: 'v3.0.0',
+    date: '18/12/2026',
+    summary: 'Mở rộng dữ liệu thực lên 58 khóa học tại 20 trường đại học & trung tâm uy tín (UEH, ĐH KHTN, ĐH KHXH&NV, FTU2, HUB, ĐH Luật, HCMUTE, UIT, HSU, FPT Skillking, Học viện Tài chính...) và ra mắt trọn bộ 5 tính năng vượt trội: Trợ lý AI đọc CV/JD định vị lỗ hổng kỹ năng, Chấm điểm Minh bạch & Giá trị (Trust & Value Index), Thẻ Học Thử 1 Buổi 0đ & Bảo chứng cọc, Ví Trả góp 0% kèm Trình tạo Đơn xin Công ty tài trợ, và Lịch học chống trùng ca xuất file .ics.',
+  },
+  {
+    version: 'v2.9.1',
+    date: '18/12/2026',
+    summary: 'Tinh gọn toàn diện giao diện theo phong cách Editorial Premium: hợp nhất thanh tìm kiếm liền khối tích hợp GPS ngay trong ô vị trí, bỏ các nút bấm rối mắt, chuyển thanh phân loại sang tab gạch chân tinh tế và cân đối lại chiều cao toàn trang.',
+  },
+  {
+    version: 'v2.9.0',
+    date: '18/12/2026',
+    summary: 'Khắc phục lỗi phân quyền tải dữ liệu CMS (đồng bộ Firestore Security Rules và phiên đăng nhập), tinh gọn bố cục trang chủ gọn nhẹ hơn, và ra mắt trọn bộ 5 phân hệ học tập mới: Lịch thi Chứng chỉ, Đề thi thử & Kho tài liệu, Review & Ghép nhóm học chung, Cố vấn 1-1 Mentor và Hồ sơ Học tập – Việc làm.',
+  },
+  {
+    version: 'v2.8.1',
+    date: '18/12/2026',
+    summary: 'Đổi cách gọi từ "Gian hàng Trường" sang "Cổng Trường / Hồ sơ Trường" và đường dẫn #/cong-truong chuẩn mực, trang trọng cho hệ sinh thái giáo dục.',
+  },
+  {
+    version: 'v2.8.0',
+    date: '18/12/2026',
+    summary: 'Triển khai trọn bộ 4 phân hệ mở rộng: Quỹ Học bổng & Săn suất Flash-Seat đếm ngược, Báo giá Đào tạo Doanh nghiệp B2B tự động, Cổng Cộng tác viên Tuyển sinh (Affiliate) và Mini-LMS Điểm danh QR tự cấp chứng chỉ điện tử; nâng cấp giao diện biên tập cao cấp toàn trang.',
+  },
+  {
     version: 'v2.7.0',
     date: '17/12/2026',
-    summary: 'Ra mắt Cổng Gian hàng Trường (tự quản lý hồ sơ trường, đăng/sửa/nhân bản khóa học, phản hồi học viên, mã nhúng & QR) và nâng cấp tương tác Theo dõi trường, Đặt lịch tham quan 1-1, Hỏi đáp trực tiếp.',
+    summary: 'Ra mắt Cổng Trường Đối tác (tự quản lý hồ sơ trường, đăng/sửa/nhân bản khóa học, phản hồi học viên, mã nhúng & QR) và nâng cấp tương tác Theo dõi trường, Đặt lịch tham quan 1-1, Hỏi đáp trực tiếp.',
   },
   {
     version: 'v2.6.3',

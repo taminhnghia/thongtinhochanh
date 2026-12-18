@@ -34,6 +34,7 @@ import {
   parseDateParts,
 } from '../utils/distance';
 import { CourseWithDistance } from './CourseBoard';
+import InstitutionLogo, { resolveInstitutionBanner } from './InstitutionLogo';
 
 interface SchoolSubpageProps {
   institution: Institution;
@@ -202,7 +203,7 @@ export default function SchoolSubpage({
             Quay lại Chuyên trang
           </button>
           <span aria-hidden="true">/</span>
-          <span>Gian hàng Trường</span>
+          <span>Hồ sơ Trường</span>
           <span aria-hidden="true">/</span>
           <span className="text-[#0F172A] font-medium truncate max-w-[220px]">
             {institution.shortName}
@@ -225,7 +226,7 @@ export default function SchoolSubpage({
               </>
             ) : (
               <>
-                <Bell className="w-3.5 h-3.5" /> Theo dõi gian hàng
+                <Bell className="w-3.5 h-3.5" /> Theo dõi trường
               </>
             )}
           </button>
@@ -252,24 +253,46 @@ export default function SchoolSubpage({
             className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#DC2626] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Store className="w-3.5 h-3.5" />
-            Quản lý Gian hàng này
+            Quản lý Trường này
           </button>
         </div>
       </div>
 
-      {/* Institutional Storefront Masthead */}
-      <section className="bg-white border border-[#E2E8F0] border-t-2 border-t-[#0B3B8C] rounded-xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
-          <div className="flex items-start gap-4 sm:gap-5">
-            <div
-              className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl border-2 flex items-center justify-center font-serif text-xl sm:text-2xl font-bold shrink-0 bg-[#F8FAFC]"
-              style={{
-                borderColor: institution.emblemAccent,
-                color: institution.emblemAccent,
-              }}
-            >
-              {institution.monogram}
-            </div>
+      {/* Institutional Storefront Masthead with Real Campus Visual & Official Logo */}
+      <section className="bg-white border border-[#E2E8F0] border-t-2 border-t-[#0B3B8C] rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <div className="relative h-36 sm:h-44 w-full bg-[#0F172A] overflow-hidden">
+          <img
+            src={resolveInstitutionBanner(institution)}
+            alt={`Khuôn viên ${institution.name}`}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover opacity-90"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0F172A]/75 via-[#0F172A]/20 to-transparent" />
+          <div className="absolute bottom-3 left-5 right-5 flex items-center justify-between gap-3 text-white text-xs">
+            <span className="font-medium truncate">
+              {institution.address}, {institution.city}
+            </span>
+            {institution.website && (
+              <a
+                href={institution.website}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 inline-flex items-center gap-1 font-semibold text-white/95 hover:underline"
+              >
+                Trang chính thức <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+          </div>
+        </div>
+
+        <div className="p-5 sm:p-6">
+          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
+            <div className="flex items-start gap-4 sm:gap-5">
+              <InstitutionLogo
+                institution={institution}
+                size="lg"
+                className="shadow-sm"
+              />
 
             <div className="min-w-0">
               <p className="text-xs text-[#64748B]">
@@ -280,7 +303,7 @@ export default function SchoolSubpage({
                   <>
                     <span aria-hidden="true"> · </span>
                     <span className="font-semibold text-[#15803D]">
-                      Gian hàng xác thực
+                      Cơ sở đào tạo xác thực
                     </span>
                   </>
                 )}
@@ -358,7 +381,7 @@ export default function SchoolSubpage({
                     </span>
                   </p>
                   <p className="text-xs text-[#475569] mt-1">
-                    Ngày {confirmedVisit.visitDate} · Hình thức: {confirmedVisit.mode}. Lịch hẹn đã được chuyển thẳng về Cổng Quản lý Gian hàng Trường.
+                    Ngày {confirmedVisit.visitDate} · Hình thức: {confirmedVisit.mode}. Lịch hẹn đã được chuyển thẳng về Cổng Đối tác của trường.
                   </p>
                 </div>
                 <button
@@ -491,6 +514,7 @@ export default function SchoolSubpage({
             </div>
           </div>
         </div>
+        </div>
       </section>
 
       {/* School Courses Directory & Inline Search */}
@@ -498,7 +522,7 @@ export default function SchoolSubpage({
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 pb-3 border-b-2 border-[#0B3B8C]">
           <div>
             <p className="text-xs font-semibold text-[#DC2626] mb-0.5">
-              Lịch khai giảng tại gian hàng
+              Lịch khai giảng chính thức
             </p>
             <h2 className="font-serif text-xl sm:text-2xl font-bold text-[#0F172A]">
               Các khóa học đang mở tại {institution.shortName}
@@ -681,7 +705,7 @@ export default function SchoolSubpage({
               Hỏi đáp trực tiếp với Phòng Tuyển sinh {institution.shortName}
             </h2>
             <p className="text-xs text-[#64748B] mt-0.5">
-              Câu hỏi của bạn sẽ được gửi thẳng về Cổng Gian hàng của trường để nhận phản hồi chính thức.
+              Câu hỏi của bạn sẽ được gửi thẳng về Cổng Đối tác của trường để nhận phản hồi chính thức.
             </p>
           </div>
         </div>
@@ -737,7 +761,7 @@ export default function SchoolSubpage({
       {/* Switch to Nearby Partner School Storefronts */}
       <section className="pt-4 border-t border-[#E2E8F0]">
         <h2 className="font-serif text-lg sm:text-xl font-bold text-[#0F172A]">
-          Gian hàng các trường &amp; trung tâm gần bạn khác
+          Hồ sơ các trường &amp; trung tâm gần bạn khác
         </h2>
         <div className="mt-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {otherSchools.map((school) => (
@@ -747,15 +771,7 @@ export default function SchoolSubpage({
               onClick={() => onSwitchSchool(school.id)}
               className="group text-left p-3.5 bg-white border border-[#E2E8F0] hover:border-[#0B3B8C] rounded-xl transition-colors flex items-center gap-3 cursor-pointer"
             >
-              <div
-                className="w-10 h-10 rounded-lg border flex items-center justify-center font-serif text-xs font-bold shrink-0 bg-[#F8FAFC]"
-                style={{
-                  borderColor: school.emblemAccent,
-                  color: school.emblemAccent,
-                }}
-              >
-                {school.monogram}
-              </div>
+              <InstitutionLogo institution={school} size="sm" />
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-semibold text-[#0F172A] group-hover:text-[#0B3B8C] truncate">
                   {school.shortName}

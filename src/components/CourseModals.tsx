@@ -23,6 +23,7 @@ import {
   LEARNER_LOCATIONS,
   PROGRAM_TYPE_LABELS,
 } from '../data/educationData';
+import { InstitutionLogo, resolveCourseImage } from './InstitutionLogo';
 import { getAlumniOutcomeForCourse } from '../data/onlineEventsData';
 import {
   createCourseReviewInFirestore,
@@ -355,28 +356,51 @@ export function CourseDetailModal({
         </div>
 
         <div className="p-4 sm:p-6 space-y-6">
-          <div>
-            <h2 className="font-serif text-2xl font-bold text-[#18181B] leading-snug">
-              {course.title}
-            </h2>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-              <span className="font-medium text-[#44403C]">
-                {course.institution?.name || course.campusName}
+          <div className="relative h-40 sm:h-48 w-full rounded-lg overflow-hidden bg-[#0F172A] border border-[#E4E1DA]">
+            <img
+              src={resolveCourseImage(course, course.institution)}
+              alt={course.title}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0F172A]/70 via-transparent to-transparent" />
+            <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 text-xs text-white">
+              <span className="font-semibold truncate">
+                {course.campusName} · {course.district}, {course.city}
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenSchoolSubpage(course.institutionId);
-                }}
-                className="text-xs font-semibold text-[#0F4C81] hover:text-[#C8232C] hover:underline cursor-pointer"
-              >
-                Xem trang con của trường &rarr;
-              </button>
+              <span className="font-mono font-semibold shrink-0 tabular-nums">
+                Còn {course.seatsLeft} suất đăng ký
+              </span>
             </div>
-            <p className="text-sm text-[#57534E] mt-2 leading-relaxed">
-              {course.summary}
-            </p>
+          </div>
+
+          <div className="flex items-start gap-3.5">
+            {course.institution && (
+              <InstitutionLogo institution={course.institution} size="md" />
+            )}
+            <div className="min-w-0 flex-1">
+              <h2 className="font-serif text-2xl font-bold text-[#18181B] leading-snug">
+                {course.title}
+              </h2>
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                <span className="font-medium text-[#44403C]">
+                  {course.institution?.name || course.campusName}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenSchoolSubpage(course.institutionId);
+                  }}
+                  className="text-xs font-semibold text-[#0F4C81] hover:text-[#C8232C] hover:underline cursor-pointer"
+                >
+                  Xem trang con của trường &rarr;
+                </button>
+              </div>
+              <p className="text-sm text-[#57534E] mt-2 leading-relaxed">
+                {course.summary}
+              </p>
+            </div>
           </div>
 
           {/* Core Key-Value Prospectus Grid */}

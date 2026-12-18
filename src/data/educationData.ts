@@ -9,6 +9,14 @@ import {
   PollData,
   ProgramType,
 } from '../types/education';
+import {
+  EXTRA_REAL_COURSES,
+  EXTRA_REAL_INSTITUTIONS,
+} from './realCoursesExpansion';
+import {
+  EXTRA_REAL_COURSES_2,
+  EXTRA_REAL_INSTITUTIONS_2,
+} from './realCoursesExpansion2';
 
 export const GENERATED_IMAGES = {
   heroCampus: '/src/assets/images/hero_campus_graduates_1797484250663.jpg',
@@ -16,6 +24,12 @@ export const GENERATED_IMAGES = {
   culinary: '/src/assets/images/featured_culinary_hospitality_1797484250982.jpg',
   languageSeminar: '/src/assets/images/featured_language_seminar_1797484251358.jpg',
   careerLibrary: '/src/assets/images/career_advice_library_1797484252478.jpg',
+  medicalLab: '/src/assets/images/campus_vietnam_medical_lab_1797598811420.jpg',
+  financeHall: '/src/assets/images/campus_vietnam_finance_hall_1797598812259.jpg',
+  codingLab: '/src/assets/images/campus_vietnam_coding_lab_1797598808625.jpg',
+  architectureStudio: '/src/assets/images/campus_vietnam_architecture_studio_1797598814425.jpg',
+  englishClass: '/src/assets/images/campus_vietnam_english_class_1797598812164.jpg',
+  universityCourtyard: '/src/assets/images/campus_vietnam_university_courtyard_1797598812080.jpg',
 };
 
 export const PROGRAM_TYPE_LABELS: Record<ProgramType, string> = {
@@ -29,6 +43,7 @@ export const LEARNER_LOCATIONS: LearnerLocation[] = [
   { id: 'hcm-q1', label: 'Quận 1, TP.HCM', district: 'Quận 1', city: 'TP.HCM', lat: 10.7769, lng: 106.7009 },
   { id: 'hcm-q3', label: 'Quận 3, TP.HCM', district: 'Quận 3', city: 'TP.HCM', lat: 10.7844, lng: 106.6844 },
   { id: 'hcm-q5', label: 'Quận 5, TP.HCM', district: 'Quận 5', city: 'TP.HCM', lat: 10.7540, lng: 106.6634 },
+  { id: 'hcm-q7', label: 'Quận 7, TP.HCM', district: 'Quận 7', city: 'TP.HCM', lat: 10.7327, lng: 106.7196 },
   { id: 'hcm-q10', label: 'Quận 10, TP.HCM', district: 'Quận 10', city: 'TP.HCM', lat: 10.7734, lng: 106.6675 },
   { id: 'hcm-bt', label: 'Bình Thạnh, TP.HCM', district: 'Bình Thạnh', city: 'TP.HCM', lat: 10.8038, lng: 106.7090 },
   { id: 'hcm-tb', label: 'Tân Bình, TP.HCM', district: 'Tân Bình', city: 'TP.HCM', lat: 10.8015, lng: 106.6526 },
@@ -36,7 +51,9 @@ export const LEARNER_LOCATIONS: LearnerLocation[] = [
   { id: 'hn-hk', label: 'Hoàn Kiếm, Hà Nội', district: 'Hoàn Kiếm', city: 'Hà Nội', lat: 21.0285, lng: 105.8542 },
   { id: 'hn-hbt', label: 'Hai Bà Trưng, Hà Nội', district: 'Hai Bà Trưng', city: 'Hà Nội', lat: 21.0058, lng: 105.8473 },
   { id: 'hn-cg', label: 'Cầu Giấy, Hà Nội', district: 'Cầu Giấy', city: 'Hà Nội', lat: 21.0362, lng: 105.7906 },
+  { id: 'hn-dd', label: 'Đống Đa, Hà Nội', district: 'Đống Đa', city: 'Hà Nội', lat: 21.0155, lng: 105.8286 },
   { id: 'dn-hc', label: 'Hải Châu, Đà Nẵng', district: 'Hải Châu', city: 'Đà Nẵng', lat: 16.0678, lng: 108.2208 },
+  { id: 'ct-nk', label: 'Ninh Kiều, Cần Thơ', district: 'Ninh Kiều', city: 'Cần Thơ', lat: 10.0299, lng: 105.7706 },
 ];
 
 export const CATEGORY_GROUPS: CategoryGroup[] = [
@@ -302,6 +319,8 @@ export const INSTITUTIONS: Institution[] = [
     systemsOffered: ['Chứng chỉ nghề', 'Đại học - Cao đẳng', 'Khóa chuyên đề'],
     description: 'Đào tạo nghiệp vụ Hướng dẫn viên du lịch quốc tế, Tiếng Anh thương mại và Tin học ứng dụng tại trung tâm Đà Nẵng.',
   },
+  ...EXTRA_REAL_INSTITUTIONS,
+  ...EXTRA_REAL_INSTITUTIONS_2,
 ];
 
 export const INITIAL_COURSES: CourseProgram[] = [
@@ -933,6 +952,8 @@ export const INITIAL_COURSES: CourseProgram[] = [
     seatsLeft: 16,
     postedDate: '16/12/2026',
   },
+  ...EXTRA_REAL_COURSES,
+  ...EXTRA_REAL_COURSES_2,
 ];
 
 export const ADMISSION_NEWS: AdmissionNews[] = [

@@ -35,10 +35,11 @@ service cloud.firestore {
     }
 
     function isBootstrappedSuperAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'taminhnghia.com@gmail.com' ||
-        request.auth.token.email == 'tmn26101980@gmail.com'
-      );
+      return isVerifiedUser() &&
+        request.auth.token.email is string && (
+          request.auth.token.email.lower() == 'taminhnghia.com@gmail.com' ||
+          request.auth.token.email.lower() == 'tmn26101980@gmail.com'
+        );
     }
 
     function hasRoleDoc() {

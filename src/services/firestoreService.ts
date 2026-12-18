@@ -21,6 +21,7 @@ import {
   INSTITUTIONS,
 } from '../data/educationData';
 import {
+  auth,
   db,
   handleFirestoreError,
   isBootstrappedSuperAdminEmail,
@@ -405,6 +406,7 @@ export async function loadCmsCourses(
   role: AppRole,
   managedInstitutionId: string
 ): Promise<CourseProgram[]> {
+  if (!auth.currentUser) return [];
   const path = 'courses';
   try {
     const q =
@@ -421,6 +423,7 @@ export async function loadCmsCourses(
       id: d.id,
     }));
   } catch (error) {
+    if (isFirestoreOfflineError(error)) return [];
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
@@ -705,7 +708,12 @@ export async function cancelOwnRegistrationInFirestore(regId: string): Promise<v
 }
 
 export async function loadAdminUsersAndRoles(): Promise<UserRoleRecord[]> {
+  const current = auth.currentUser;
+  if (!current || !current.emailVerified) {
+    return [];
+  }
   try {
+    await current.getIdToken();
     const [usersSnap, rolesSnap] = await Promise.all([
       getDocs(query(collection(db, 'users'), limit(100))),
       getDocs(query(collection(db, 'userRoles'), limit(100))),
@@ -745,6 +753,7 @@ export async function loadAdminUsersAndRoles(): Promise<UserRoleRecord[]> {
 
     return Array.from(roleMap.values());
   } catch (error) {
+    if (isFirestoreOfflineError(error)) return [];
     handleFirestoreError(error, OperationType.LIST, 'users|userRoles');
   }
 }

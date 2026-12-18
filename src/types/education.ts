@@ -91,6 +91,8 @@ export interface Institution {
   admissionBanner?: string;
   scholarshipNote?: string;
   website?: string;
+  logoUrl?: string;
+  campusImage?: string;
   verified?: boolean;
 }
 
@@ -398,6 +400,116 @@ export interface CampusVisitBooking {
   note: string;
   bookingCode: string;
   createdAt: string;
+}
+
+export interface FlashSeatDeal {
+  id: string;
+  courseId: string;
+  institutionId: string;
+  institutionName: string;
+  courseTitle: string;
+  categoryLabel: string;
+  dealType: 'scholarship' | 'urgent-open' | 'weekend';
+  scholarshipSponsor: string;
+  originalTuitionVnd: number;
+  flashTuitionVnd: number;
+  discountPercent: number;
+  seatsRemaining: number;
+  totalFlashSeats: number;
+  endsAtIso: string;
+  campusLabel: string;
+  startDate: string;
+}
+
+export interface FlashSeatClaimRecord {
+  id: string;
+  dealId: string;
+  courseTitle: string;
+  institutionName: string;
+  learnerName: string;
+  phone: string;
+  voucherCode: string;
+  flashTuitionVnd: number;
+  claimedAt: string;
+}
+
+export interface B2BTrainingRequest {
+  id: string;
+  companyName: string;
+  contactName: string;
+  phone: string;
+  email: string;
+  topicId: string;
+  topicTitle: string;
+  headcount: number;
+  durationDays: number;
+  format:
+    | 'Tại doanh nghiệp (In-house)'
+    | 'Trực tuyến tương tác (Online Live)'
+    | 'Kết hợp (Hybrid)';
+  city: string;
+  selectedInstitutionIds: string[];
+  selectedInstitutionNames: string[];
+  estimatedTotalVnd: number;
+  note: string;
+  status: 'Mới tiếp nhận' | 'Đang gửi báo giá' | 'Đã chốt lịch';
+  createdAt: string;
+}
+
+export interface AffiliateReferralRecord {
+  id: string;
+  learnerName: string;
+  courseTitle: string;
+  institutionName: string;
+  tuitionVnd: number;
+  commissionVnd: number;
+  status: 'Đang tư vấn' | 'Đã nhập học' | 'Đã đối soát';
+  referredAt: string;
+}
+
+export interface AffiliatePayoutRecord {
+  id: string;
+  amountVnd: number;
+  bankInfo: string;
+  status: 'Đang xử lý' | 'Đã chuyển khoản';
+  requestedAt: string;
+}
+
+export interface AffiliatePartnerProfile {
+  code: string;
+  partnerName: string;
+  phone: string;
+  bankAccount: string;
+  clicks: number;
+  referrals: AffiliateReferralRecord[];
+  payouts: AffiliatePayoutRecord[];
+}
+
+export interface LmsClassSession {
+  id: string;
+  sessionNumber: number;
+  date: string;
+  topic: string;
+  checkInCode: string;
+  attended: boolean;
+  attendedAt?: string;
+  materialTitle: string;
+  materialSummary: string;
+  assignmentTitle: string;
+  assignmentDone: boolean;
+}
+
+export interface LmsEnrollmentState {
+  id: string;
+  courseId: string;
+  courseTitle: string;
+  institutionId: string;
+  institutionShortName: string;
+  instructorName: string;
+  scheduleText: string;
+  learnerName: string;
+  sessions: LmsClassSession[];
+  certificateIssuedCode?: string;
 }
 
 

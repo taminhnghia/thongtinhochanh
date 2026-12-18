@@ -24,6 +24,7 @@ import {
   formatVnd,
   parseDateParts,
 } from '../utils/distance';
+import InstitutionLogo, { resolveCourseImage } from './InstitutionLogo';
 
 export interface CourseWithDistance extends CourseProgram {
   distanceKm: number;
@@ -51,8 +52,8 @@ interface CourseBoardProps {
   onResetFilters: () => void;
 }
 
-const DEFAULT_VISIBLE_COURSES = 6;
-const DEFAULT_VISIBLE_INSTITUTIONS = 5;
+const DEFAULT_VISIBLE_COURSES = 4;
+const DEFAULT_VISIBLE_INSTITUTIONS = 4;
 
 export default function CourseBoard({
   courses,
@@ -80,7 +81,7 @@ export default function CourseBoard({
 
   const featuredCourses = allCoursesWithDistance
     .filter((c) => c.featured || c.mostViewed)
-    .slice(0, 2);
+    .slice(0, 1);
 
   const sortedInstitutions = [...institutions]
     .map((inst) => ({
@@ -118,14 +119,14 @@ export default function CourseBoard({
   return (
     <section
       id="courses-board"
-      className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 pb-8 sm:pb-10"
+      className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 pb-4"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Main Editorial Course Listing Column (8 cols) */}
         <div className="lg:col-span-8">
-          <div className="flex flex-wrap items-baseline justify-between gap-3 pb-3 border-b-2 border-[#0B3B8C]">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2.5 border-b border-[#0B3B8C]">
             <div>
-              <h2 className="font-serif text-xl sm:text-2xl font-bold text-[#0F172A]">
+              <h2 className="font-serif text-lg sm:text-xl font-bold text-[#0F172A]">
                 Khóa học sắp khai giảng
               </h2>
               <p className="text-xs text-[#64748B] mt-0.5">
@@ -133,7 +134,7 @@ export default function CourseBoard({
                 <strong className="font-semibold text-[#0F172A] tabular-nums">
                   {visibleCourses.length}/{courses.length}
                 </strong>{' '}
-                khóa học · tính từ {learnerLocation.label}
+                khóa · tính từ {learnerLocation.label}
                 {activeCategoryName ? ` · Ngành: ${activeCategoryName}` : ''}
                 {selectedSubcategory ? ` (${selectedSubcategory})` : ''}
                 {activeInstitutionName ? ` · Cơ sở: ${activeInstitutionName}` : ''}
@@ -153,65 +154,77 @@ export default function CourseBoard({
           </div>
 
           {courses.length === 0 ? (
-            <div className="mt-4 bg-white border border-[#E2E8F0] rounded-xl p-8 sm:p-10 text-center shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-              <h3 className="font-serif text-xl font-bold text-[#0F172A]">
+            <div className="mt-3 editorial-panel rounded-xl p-7 text-center">
+              <h3 className="font-serif text-lg font-bold text-[#0F172A]">
                 Chưa có khóa học phù hợp trong phạm vi lọc hiện tại
               </h3>
-              <p className="text-sm text-[#475569] mt-2 max-w-md mx-auto">
+              <p className="text-xs sm:text-sm text-[#475569] mt-1.5 max-w-md mx-auto">
                 Thử mở rộng bán kính khoảng cách lên 10 km, chuyển sang khu vực khác hoặc đặt lại bộ lọc để xem toàn bộ lịch khai giảng.
               </p>
               <button
                 type="button"
                 onClick={onResetFilters}
-                className="mt-5 px-4 py-2 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#DC2626] rounded-lg transition-colors cursor-pointer"
+                className="mt-4 px-4 py-2 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#092C6B] rounded-lg transition-colors cursor-pointer"
               >
                 Hiển thị tất cả khóa học
               </button>
             </div>
           ) : (
-            <div className="mt-4 bg-white border border-[#E2E8F0] rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-              <div className="divide-y divide-[#E2E8F0]">
+            <div className="mt-3 editorial-panel rounded-xl overflow-hidden">
+              <div className="divide-y divide-[#F1F5F9]">
                 {visibleCourses.map((course) => {
                   const dateParts = parseDateParts(course.startDate);
                   const isSaved = savedCourseIds.includes(course.id);
                   const isNearby = !course.isOnline && course.distanceKm <= 3.5;
+                  const coursePhoto = resolveCourseImage(course, course.institution);
 
                   return (
                     <article
                       key={course.id}
-                      className="p-4 sm:p-5 hover:bg-[#F8FAFC] transition-colors duration-150"
+                      className="p-3.5 sm:p-4 hover:bg-[#F8FAFC] transition-colors duration-150"
                     >
-                      <div className="flex flex-col sm:flex-row gap-3.5 sm:gap-5">
-                        {/* Crisp Calendar Date Block */}
-                        <div className="flex sm:flex-col items-center sm:items-stretch gap-3 sm:gap-0 shrink-0">
-                          <div className="w-16 sm:w-[68px] border border-[#CBD5E1] rounded-lg bg-[#F8FAFC] text-center overflow-hidden shrink-0">
-                            <div className="bg-[#0B3B8C] text-white text-[10px] font-semibold py-0.5 tracking-wide">
-                              Khai giảng
-                            </div>
-                            <div className="py-1.5 px-1">
-                              <div className="font-serif text-xl sm:text-2xl font-bold leading-none text-[#0F172A] tabular-nums">
-                                {dateParts.day}
-                              </div>
-                              <div className="font-mono text-[11px] text-[#475569] mt-0.5 tabular-nums">
-                                {dateParts.monthYear}
-                              </div>
-                            </div>
-                          </div>
+                      <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
+                        {/* Crisp Calendar Date + Authentic Photo Column */}
+                        <div className="flex sm:flex-col items-center sm:items-stretch gap-3 sm:gap-2 shrink-0 sm:w-[116px]">
+                          <button
+                            type="button"
+                            onClick={() => onSelectCourse(course)}
+                            className="w-24 sm:w-full aspect-[16/10] rounded-lg overflow-hidden bg-[#EEF2F7] border border-[#E2E8F0] shrink-0 cursor-pointer"
+                          >
+                            <img
+                              src={coursePhoto}
+                              alt={course.title}
+                              referrerPolicy="no-referrer"
+                              loading="lazy"
+                              className="w-full h-full object-cover hover:scale-[1.03] transition-transform duration-200"
+                            />
+                          </button>
 
-                          <div className="sm:mt-2 text-left sm:text-center tabular-nums">
-                            <div
-                              className={`font-mono text-xs font-semibold ${
-                                isNearby
-                                  ? 'text-[#DC2626]'
-                                  : course.isOnline
-                                  ? 'text-[#0B3B8C]'
-                                  : 'text-[#0F172A]'
-                              }`}
-                            >
-                              {formatDistanceKm(course.distanceKm, course.isOnline)}
+                          <div className="flex-1 sm:flex-none flex sm:flex-col items-center sm:items-stretch justify-between gap-2">
+                            <div className="flex items-center justify-between gap-1.5 px-2 py-1 border border-[#E2E8F0] rounded-md bg-[#F8FAFC] text-xs tabular-nums">
+                              <span className="text-[10px] font-semibold text-[#0B3B8C] uppercase">
+                                KG
+                              </span>
+                              <span className="font-mono font-bold text-[#0F172A]">
+                                {dateParts.day}/{dateParts.monthYear.slice(0, 2)}
+                              </span>
                             </div>
-                            <div className="text-[11px] text-[#64748B]">
-                              {estimateCommuteText(course.distanceKm, course.isOnline)}
+
+                            <div className="text-right sm:text-center tabular-nums">
+                              <div
+                                className={`font-mono text-xs font-semibold ${
+                                  isNearby
+                                    ? 'text-[#DC2626]'
+                                    : course.isOnline
+                                    ? 'text-[#0B3B8C]'
+                                    : 'text-[#0F172A]'
+                                }`}
+                              >
+                                {formatDistanceKm(course.distanceKm, course.isOnline)}
+                              </div>
+                              <div className="text-[11px] text-[#64748B]">
+                                {estimateCommuteText(course.distanceKm, course.isOnline)}
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -295,14 +308,15 @@ export default function CourseBoard({
                             </div>
                           </div>
 
-                          {/* Institution & Location line */}
-                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#475569]">
+                          {/* Institution & Location line with real official logo */}
+                          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#475569]">
                             <button
                               type="button"
                               onClick={() => onOpenSchoolSubpage(course.institutionId)}
-                              className="font-semibold text-[#0F172A] hover:text-[#0B3B8C] hover:underline cursor-pointer text-left"
+                              className="inline-flex items-center gap-1.5 font-semibold text-[#0F172A] hover:text-[#0B3B8C] hover:underline cursor-pointer text-left"
                             >
-                              {course.institution?.name || course.campusName}
+                              <InstitutionLogo institution={course.institution} size="xs" />
+                              <span>{course.institution?.name || course.campusName}</span>
                             </button>
                             <span aria-hidden="true">·</span>
                             <span className="inline-flex items-center gap-1 text-[#64748B]">
@@ -392,51 +406,49 @@ export default function CourseBoard({
         </div>
 
         {/* Right Editorial Sidebar (4 cols): Compact Featured + Institutions + Categories */}
-        <aside className="lg:col-span-4 space-y-5">
-          {/* Featured Courses (2 compact highlights) */}
-          <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-            <div className="flex items-baseline justify-between pb-2.5 border-b-2 border-[#0B3B8C]">
-              <h3 className="font-serif text-base sm:text-lg font-bold text-[#0F172A]">
+        <aside className="lg:col-span-4 space-y-4">
+          {/* Featured Course (1 crisp highlight) */}
+          <div className="editorial-panel rounded-xl p-3.5 sm:p-4">
+            <div className="flex items-baseline justify-between pb-2 border-b border-[#0B3B8C]">
+              <h3 className="font-serif text-[15px] font-bold text-[#0F172A]">
                 Khóa học tiêu điểm
               </h3>
-              <span className="text-xs text-[#64748B]">Nổi bật tuần</span>
+              <span className="text-[11px] text-[#94A3B8]">Nổi bật tuần</span>
             </div>
 
-            <div className="divide-y divide-[#E2E8F0] mt-2">
-              {featuredCourses.map((course, index) => {
+            <div className="divide-y divide-[#F1F5F9] mt-2">
+              {featuredCourses.map((course) => {
                 const imgFailed = failedImages[course.id];
+                const featuredPhoto = resolveCourseImage(course, course.institution);
                 return (
-                  <div key={course.id} className="py-3.5 first:pt-1.5 last:pb-0">
-                    {course.image && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectCourse(course)}
-                        className="block w-full aspect-[16/9] bg-[#EEF2F7] rounded-lg overflow-hidden mb-2.5 cursor-pointer"
-                      >
-                        {!imgFailed ? (
-                          <img
-                            src={course.image}
-                            alt={course.title}
-                            referrerPolicy="no-referrer"
-                            onError={() =>
-                              setFailedImages((prev) => ({ ...prev, [course.id]: true }))
-                            }
-                            className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-200"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs text-[#64748B]">
-                            {course.title}
-                          </div>
-                        )}
-                      </button>
-                    )}
+                  <div key={course.id} className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onSelectCourse(course)}
+                      className="block w-full aspect-[16/9] bg-[#EEF2F7] rounded-lg overflow-hidden mb-2 cursor-pointer"
+                    >
+                      {!imgFailed ? (
+                        <img
+                          src={featuredPhoto}
+                          alt={course.title}
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setFailedImages((prev) => ({ ...prev, [course.id]: true }))
+                          }
+                          className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-200"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs text-[#64748B]">
+                          {course.title}
+                        </div>
+                      )}
+                    </button>
 
                     <p className="text-[11px] text-[#64748B] tabular-nums">
-                      {index === 0 ? 'Tiêu điểm' : 'Xem nhiều nhất'} ·{' '}
-                      {formatDistanceKm(course.distanceKm, course.isOnline)}
+                      Tiêu điểm · {formatDistanceKm(course.distanceKm, course.isOnline)}
                     </p>
 
-                    <h4 className="font-serif text-sm sm:text-base font-bold text-[#0F172A] mt-0.5 leading-snug">
+                    <h4 className="font-serif text-sm font-bold text-[#0F172A] mt-0.5 leading-snug">
                       <button
                         type="button"
                         onClick={() => onSelectCourse(course)}
@@ -446,8 +458,8 @@ export default function CourseBoard({
                       </button>
                     </h4>
 
-                    <div className="mt-2 flex items-center justify-between text-xs tabular-nums">
-                      <span className="text-[#475569]">{course.duration}</span>
+                    <div className="mt-1.5 flex items-center justify-between text-xs tabular-nums">
+                      <span className="text-[#64748B]">{course.duration}</span>
                       <span className="font-mono font-semibold text-[#DC2626]">
                         {formatVnd(course.tuitionVnd)}
                       </span>
@@ -458,30 +470,30 @@ export default function CourseBoard({
             </div>
           </div>
 
-          {/* Partner Institutions Directory (Top 5 nearest + toggle) */}
+          {/* Partner Institutions Directory */}
           <div
             id="institutions"
-            className="bg-white border border-[#E2E8F0] rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+            className="editorial-panel rounded-xl p-3.5 sm:p-4"
           >
-            <div className="flex items-baseline justify-between pb-2.5 border-b-2 border-[#0B3B8C]">
-              <h3 className="font-serif text-base sm:text-lg font-bold text-[#0F172A]">
+            <div className="flex items-baseline justify-between pb-2 border-b border-[#0B3B8C]">
+              <h3 className="font-serif text-[15px] font-bold text-[#0F172A]">
                 Trường &amp; Trung tâm gần bạn
               </h3>
-              <span className="text-xs text-[#64748B] tabular-nums">
+              <span className="text-[11px] text-[#94A3B8] tabular-nums">
                 {sortedInstitutions.length} đơn vị
               </span>
             </div>
 
-            <div className="mt-3 space-y-2">
+            <div className="mt-2.5 space-y-1.5">
               {visibleInstitutions.map((inst) => {
                 const isSelected = selectedInstitutionId === inst.id;
                 return (
                   <div
                     key={inst.id}
-                    className={`w-full p-2.5 rounded-lg border transition-colors ${
+                    className={`w-full p-2 rounded-lg border transition-colors ${
                       isSelected
                         ? 'border-[#0B3B8C] bg-[#EEF4FF]/60'
-                        : 'border-[#E2E8F0] bg-white hover:bg-[#F8FAFC]'
+                        : 'border-[#F1F5F9] bg-white hover:bg-[#F8FAFC]'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
@@ -492,19 +504,14 @@ export default function CourseBoard({
                         }
                         className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
                       >
-                        <div
-                          className="w-9 h-9 rounded-md border flex items-center justify-center font-serif text-[11px] font-bold tracking-tight shrink-0"
-                          style={{
-                            borderColor: inst.emblemAccent,
-                            color: isSelected ? '#FFFFFF' : inst.emblemAccent,
-                            backgroundColor: isSelected ? inst.emblemAccent : '#F8FAFC',
-                          }}
-                        >
-                          {inst.monogram}
-                        </div>
+                        <InstitutionLogo
+                          institution={inst}
+                          size="sm"
+                          selected={isSelected}
+                        />
 
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs sm:text-sm font-semibold text-[#0F172A] truncate">
+                          <div className="text-xs font-semibold text-[#0F172A] truncate">
                             {inst.shortName}
                           </div>
                           <div className="text-[11px] text-[#64748B] truncate">
@@ -520,7 +527,7 @@ export default function CourseBoard({
                         <button
                           type="button"
                           onClick={() => onOpenSchoolSubpage(inst.id)}
-                          className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#DC2626] hover:underline cursor-pointer"
+                          className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#DC2626] hover:underline cursor-pointer"
                         >
                           Trang trường <ExternalLink className="w-2.5 h-2.5" />
                         </button>
@@ -535,7 +542,7 @@ export default function CourseBoard({
               <button
                 type="button"
                 onClick={() => setShowAllInstitutions((prev) => !prev)}
-                className="mt-3 w-full min-h-[36px] py-1.5 text-xs font-semibold text-[#0B3B8C] hover:text-[#DC2626] bg-[#F8FAFC] hover:bg-[#EEF4FF] border border-[#E2E8F0] rounded-lg transition-colors cursor-pointer"
+                className="mt-2.5 w-full min-h-[34px] py-1 text-xs font-semibold text-[#0B3B8C] hover:text-[#DC2626] bg-[#F8FAFC] hover:bg-[#EEF4FF] border border-[#E5E7EB] rounded-lg transition-colors cursor-pointer"
               >
                 {showAllInstitutions
                   ? 'Thu gọn danh sách trường'
@@ -545,28 +552,28 @@ export default function CourseBoard({
           </div>
 
           {/* Quick Category Jump Index */}
-          <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-            <div className="flex items-baseline justify-between pb-2.5 border-b-2 border-[#0B3B8C]">
-              <h3 className="font-serif text-base sm:text-lg font-bold text-[#0F172A]">
+          <div className="editorial-panel rounded-xl p-3.5 sm:p-4">
+            <div className="flex items-baseline justify-between pb-2 border-b border-[#0B3B8C]">
+              <h3 className="font-serif text-[15px] font-bold text-[#0F172A]">
                 Ngành đào tạo nhanh
               </h3>
             </div>
-            <ul className="mt-2 divide-y divide-[#E2E8F0] text-xs sm:text-sm">
-              {categories.slice(0, 7).map((cat) => {
+            <ul className="mt-1.5 divide-y divide-[#F1F5F9] text-xs">
+              {categories.slice(0, 6).map((cat) => {
                 const active = selectedCategoryId === cat.id;
                 return (
                   <li key={cat.id}>
                     <button
                       type="button"
                       onClick={() => onSelectCategory(active ? 'all' : cat.id, '')}
-                      className={`w-full py-2 text-left flex items-center justify-between transition-colors cursor-pointer ${
+                      className={`w-full py-1.5 text-left flex items-center justify-between transition-colors cursor-pointer ${
                         active
                           ? 'text-[#DC2626] font-semibold'
-                          : 'text-[#0F172A] hover:text-[#0B3B8C]'
+                          : 'text-[#334155] hover:text-[#0B3B8C]'
                       }`}
                     >
                       <span>{cat.name}</span>
-                      <span className="text-xs text-[#64748B] tabular-nums">
+                      <span className="text-[11px] text-[#94A3B8] tabular-nums">
                         {
                           allCoursesWithDistance.filter((c) => c.categoryId === cat.id)
                             .length
