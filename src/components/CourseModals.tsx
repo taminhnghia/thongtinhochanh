@@ -14,8 +14,10 @@ import {
   Send,
   Star,
   Trash2,
+  Volume2,
   X,
 } from 'lucide-react';
+import type { AudioBulletinTrack } from './AudioNewsPlayerBar';
 import { FormEvent, useEffect, useState } from 'react';
 import {
   CATEGORY_GROUPS,
@@ -1624,14 +1626,41 @@ interface EditorialReaderModalProps {
   item: EditorialReaderItem | null;
   onClose: () => void;
   onApplyFilter: (filter: { categoryId?: string; programType?: ProgramType }) => void;
+  onListenTrack?: (track: AudioBulletinTrack) => void;
 }
 
 export function EditorialReaderModal({
   item,
   onClose,
   onApplyFilter,
+  onListenTrack,
 }: EditorialReaderModalProps) {
   if (!item) return null;
+
+  const buildAudioTrack = (): AudioBulletinTrack => {
+    if (item.kind === 'news') {
+      return {
+        id: `reader-news-${item.data.id}`,
+        title: item.data.title,
+        category: item.data.category,
+        text: `${item.data.summary} ${item.data.body.join(' ')}`,
+      };
+    }
+    if (item.kind === 'article') {
+      return {
+        id: `reader-article-${item.data.id}`,
+        title: item.data.title,
+        category: 'Tư vấn ngành nghề',
+        text: item.data.paragraphs.join(' '),
+      };
+    }
+    return {
+      id: `reader-classified-${item.data.id}`,
+      title: item.data.headline,
+      category: item.data.kicker,
+      text: `${item.data.subline} ${item.data.details.join(' ')}`,
+    };
+  };
 
   return (
     <div
@@ -1655,14 +1684,26 @@ export function EditorialReaderModal({
               ? 'Tư vấn ngành nghề'
               : item.data.kicker}
           </span>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Đóng bài đọc"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[#57534E] hover:text-[#18181B] hover:bg-[#F3F1EC] rounded cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onListenTrack && (
+              <button
+                type="button"
+                onClick={() => onListenTrack(buildAudioTrack())}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F172A] hover:bg-[#0B3B8C] text-white text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Volume2 className="w-3.5 h-3.5 text-[#93C5FD]" />
+                Nghe bài viết
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Đóng bài đọc"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[#57534E] hover:text-[#18181B] hover:bg-[#F3F1EC] rounded cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         <article className="p-5 sm:p-8 max-w-prose">

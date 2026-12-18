@@ -19,7 +19,11 @@ import {
   PostCourseModal,
   SavedDrawer,
 } from './components/CourseModals';
+import AudioNewsPlayerBar, {
+  AudioBulletinTrack,
+} from './components/AudioNewsPlayerBar';
 import EditorialBottomSection from './components/EditorialBottomSection';
+import EditorialJournalismHub from './components/EditorialJournalismHub';
 import ExamCalendarHub from './components/ExamCalendarHub';
 import FlashScholarshipHub from './components/FlashScholarshipHub';
 import GroupBuyTuitionHub, {
@@ -38,6 +42,7 @@ import MobileBottomNav from './components/MobileBottomNav';
 import MockTestVaultHub from './components/MockTestVaultHub';
 import OnlineEventsHub from './components/OnlineEventsHub';
 import ProximityRadar from './components/ProximityRadar';
+import ReaderUtilitySuiteHub from './components/ReaderUtilitySuiteHub';
 import ScheduleMatrix from './components/ScheduleMatrix';
 import SchoolStorefrontHub from './components/SchoolStorefrontHub';
 import SchoolSubpage from './components/SchoolSubpage';
@@ -150,6 +155,8 @@ const STORAGE_KEYS = {
 };
 
 type DiscoveryTabId =
+  | 'data-journalism'
+  | 'holland-calc'
   | 'ai-skill-gap'
   | 'ai-interview'
   | 'tuition-benchmark'
@@ -183,6 +190,8 @@ const DISCOVERY_GROUPS: {
     id: 'pro-tools',
     label: 'Công cụ Vượt trội',
     tabs: [
+      { id: 'data-journalism', label: 'Điểm chuẩn 5 năm & Kiểm chứng', highlight: true },
+      { id: 'holland-calc', label: 'Holland Kháng AI & Quy đổi', highlight: true },
       { id: 'ai-skill-gap', label: 'AI Đọc CV & Kỹ năng', highlight: true },
       { id: 'ai-interview', label: 'Phỏng vấn thử AI', highlight: true },
       { id: 'tuition-benchmark', label: 'Thước đo Học phí' },
@@ -443,6 +452,21 @@ export default function App() {
   // Modals & drawers
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
   const [postModalOpen, setPostModalOpen] = useState(false);
+
+  // Global Audio News Player state
+  const [audioPlaylist, setAudioPlaylist] = useState<AudioBulletinTrack[]>([]);
+  const [audioActiveIndex, setAudioActiveIndex] = useState<number>(0);
+  const [audioPlayerOpen, setAudioPlayerOpen] = useState<boolean>(false);
+
+  const handlePlayAudio = useCallback(
+    (tracks: AudioBulletinTrack[], startIndex = 0) => {
+      if (!tracks.length) return;
+      setAudioPlaylist(tracks);
+      setAudioActiveIndex(Math.min(startIndex, tracks.length - 1));
+      setAudioPlayerOpen(true);
+    },
+    []
+  );
   const [savedDrawerOpen, setSavedDrawerOpen] = useState(false);
   const [advisorOpen, setAdvisorOpen] = useState(false);
   const [utilityModal, setUtilityModal] = useState<{
@@ -1519,6 +1543,17 @@ export default function App() {
               onJumpToFlashSeats={() => handleJumpToDiscoveryTab('flash')}
               onOpenUtility={(tab) => setUtilityModal({ open: true, tab })}
               onOpenLearnerTool={(tab) => setLearnerToolModal({ open: true, tab })}
+              onListenAllNews={() =>
+                handlePlayAudio(
+                  ADMISSION_NEWS.map((n) => ({
+                    id: `top-news-${n.id}`,
+                    title: n.title,
+                    category: n.category,
+                    text: `${n.summary} ${n.body[0] || ''}`,
+                  })),
+                  0
+                )
+              }
               isSearchMode={hasActiveFilters}
               onResetFilters={handleResetFilters}
             />
@@ -1860,6 +1895,36 @@ export default function App() {
                   />
                 )}
 
+                {discoveryTab === 'data-journalism' && (
+                  <div className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 pt-2 pb-4">
+                    <EditorialJournalismHub
+                      institutions={activeInstitutions}
+                      allCourses={allCoursesWithDistance}
+                      newsItems={ADMISSION_NEWS}
+                      flashDeals={flashDeals}
+                      onSelectCourse={(c) => setSelectedCourseId(c.id)}
+                      onOpenSchoolSubpage={openSchoolSubpage}
+                      onSelectNews={(news) =>
+                        setReaderItem({ kind: 'news', data: news })
+                      }
+                      onPlayAudio={handlePlayAudio}
+                    />
+                  </div>
+                )}
+
+                {discoveryTab === 'holland-calc' && (
+                  <div className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 pt-2 pb-4">
+                    <ReaderUtilitySuiteHub
+                      allCourses={allCoursesWithDistance}
+                      onSelectCourse={(c) => setSelectedCourseId(c.id)}
+                      onOpenCareerRoadmap={(roadmapId) => {
+                        if (roadmapId) setFocusedRoadmapId(roadmapId);
+                        handleJumpToDiscoveryTab('career');
+                      }}
+                    />
+                  </div>
+                )}
+
                 {discoveryTab === 'career' && (
                   <CareerTransitionHub
                     allCourses={allCoursesWithDistance}
@@ -1945,8 +2010,22 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => handleJumpToDiscoveryTab('ai-skill-gap')}
+                onClick={() => handleJumpToDiscoveryTab('data-journalism')}
                 className="font-semibold text-[#0B3B8C] hover:text-[#DC2626] cursor-pointer"
+              >
+                Điểm chuẩn 5 năm &amp; Kiểm chứng
+              </button>
+              <button
+                type="button"
+                onClick={() => handleJumpToDiscoveryTab('holland-calc')}
+                className="font-semibold text-[#0B3B8C] hover:text-[#DC2626] cursor-pointer"
+              >
+                Holland &amp; Quy đổi
+              </button>
+              <button
+                type="button"
+                onClick={() => handleJumpToDiscoveryTab('ai-skill-gap')}
+                className="hover:text-[#0B3B8C] cursor-pointer"
               >
                 AI Đọc CV &amp; Kỹ năng
               </button>
@@ -2067,6 +2146,7 @@ export default function App() {
       <EditorialReaderModal
         item={readerItem}
         onClose={() => setReaderItem(null)}
+        onListenTrack={(track) => handlePlayAudio([track], 0)}
         onApplyFilter={({ categoryId, programType }) => {
           if (categoryId) {
             setSelectedCategoryId(categoryId);
@@ -2077,6 +2157,14 @@ export default function App() {
           }
           returnToPortal('courses-board');
         }}
+      />
+
+      <AudioNewsPlayerBar
+        playlist={audioPlaylist}
+        activeIndex={audioActiveIndex}
+        isOpen={audioPlayerOpen}
+        onSelectIndex={setAudioActiveIndex}
+        onClose={() => setAudioPlayerOpen(false)}
       />
 
       <UtilityToolboxModal

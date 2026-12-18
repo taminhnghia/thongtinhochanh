@@ -11,6 +11,7 @@ import {
   Shield,
   ShieldCheck,
   Sparkles,
+  Volume2,
   X,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -40,6 +41,7 @@ interface HeroMastheadProps {
   onOpenSavedDrawer: () => void;
   newsItems: AdmissionNews[];
   onSelectNews: (news: AdmissionNews) => void;
+  onListenAllNews?: () => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   learnerLocation: LearnerLocation;
@@ -87,6 +89,7 @@ export default function HeroMasthead({
   onOpenSavedDrawer,
   newsItems,
   onSelectNews,
+  onListenAllNews,
   searchQuery,
   onSearchChange,
   learnerLocation,
@@ -623,13 +626,25 @@ export default function HeroMasthead({
 
           {/* Right Editorial News Desk: 3 Single-Line Bulletins (5 cols) */}
           <aside className="lg:col-span-5 editorial-panel rounded-xl px-4 py-3 flex flex-col justify-center">
-            <div className="flex items-baseline justify-between pb-1.5 border-b border-[#E5E7EB]">
+            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#E5E7EB]">
               <h2 className="font-serif text-sm sm:text-[15px] font-bold text-[#0F172A]">
-                Điểm tin Tuyển sinh
+                {lang === 'en' ? 'Admissions News Desk' : 'Điểm tin Tuyển sinh'}
               </h2>
-              <span className="text-[11px] text-[#94A3B8] tabular-nums">
-                18/12/2026
-              </span>
+              <div className="flex items-center gap-2.5 shrink-0">
+                {onListenAllNews && (
+                  <button
+                    type="button"
+                    onClick={onListenAllNews}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B3B8C] hover:text-[#DC2626] transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    {lang === 'en' ? 'Listen' : 'Nghe điểm tin'}
+                  </button>
+                )}
+                <span className="text-[11px] text-[#94A3B8] tabular-nums">
+                  18/12/2026
+                </span>
+              </div>
             </div>
 
             <ol className="divide-y divide-[#F1F5F9] mt-0.5">

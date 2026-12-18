@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v3.3.0';
+export const APP_VERSION = 'v3.4.0';
 export const APP_RELEASE_DATE = '18/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v3.4.0',
+    date: '18/12/2026',
+    summary: 'Ra mắt trọn bộ 6 tính năng báo chí giáo dục & tiện ích độc giả vượt trội: Trình phát Điểm tin Audio rảnh tay (tùy chỉnh tốc độ 1x–1.5x cho điểm tin, bài báo & số báo tuần); Báo chí Dữ liệu Điểm chuẩn 5 năm (2022–2026) kèm bộ giả lập quy đổi IELTS/ĐGNL & dự báo 2027; Bàn Kiểm chứng Tuyển sinh & công cụ rà soát pháp lý lời quảng cáo khóa học; Số báo Giáo dục Cá nhân hóa có thể nghe Audio, sao chép hoặc in PDF; Trắc nghiệm Holland (RIASEC) 12 câu với biểu đồ Radar & Chỉ số Kháng AI 2026–2030 nối trực tiếp tới Lộ trình & 108 khóa học; và Bộ 3 Máy tính nhanh (Quy đổi IELTS/TOEIC/VSTEP/CEFR, Tính GPA 10↔4.0 & Dự toán ngân sách trả góp).',
+  },
   {
     version: 'v3.3.0',
     date: '18/12/2026',
