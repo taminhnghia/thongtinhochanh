@@ -6,15 +6,16 @@ interface HeaderProps {
   appView: AppView;
   activeSection: ActiveSection;
   onNavigate: (section: ActiveSection) => void;
+  onOpenStorefront: () => void;
   onOpenCms: () => void;
   onOpenPostModal: () => void;
 }
 
-const NAV_ITEMS: { id: ActiveSection | 'cms'; label: string }[] = [
+const NAV_ITEMS: { id: ActiveSection | 'storefront' | 'cms'; label: string }[] = [
   { id: 'home', label: 'Tìm khóa học' },
   { id: 'events', label: 'Sự kiện & Live' },
   { id: 'career', label: 'Lộ trình & Lương' },
-  { id: 'knowledge', label: 'Kho kiến thức' },
+  { id: 'storefront', label: 'Gian hàng Trường' },
   { id: 'cms', label: 'Quản trị CMS' },
 ];
 
@@ -22,14 +23,17 @@ export default function Header({
   appView,
   activeSection,
   onNavigate,
+  onOpenStorefront,
   onOpenCms,
   onOpenPostModal,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const handleNavClick = (target: ActiveSection | 'cms') => {
+  const handleNavClick = (target: ActiveSection | 'storefront' | 'cms') => {
     if (target === 'cms') {
       onOpenCms();
+    } else if (target === 'storefront') {
+      onOpenStorefront();
     } else {
       onNavigate(target);
     }
@@ -70,6 +74,8 @@ export default function Header({
             const isActive =
               item.id === 'cms'
                 ? appView === 'cms'
+                : item.id === 'storefront'
+                ? appView === 'storefront'
                 : appView === 'portal' && activeSection === item.id;
             return (
               <button
@@ -121,6 +127,8 @@ export default function Header({
             const isActive =
               item.id === 'cms'
                 ? appView === 'cms'
+                : item.id === 'storefront'
+                ? appView === 'storefront'
                 : appView === 'portal' && activeSection === item.id;
             return (
               <button

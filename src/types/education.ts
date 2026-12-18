@@ -21,7 +21,7 @@ export type ActiveSection =
   | 'institutions'
   | 'guide';
 
-export type AppView = 'portal' | 'school' | 'cms';
+export type AppView = 'portal' | 'school' | 'storefront' | 'cms';
 
 export type AppRole = 'super_admin' | 'editor' | 'school_manager' | 'learner';
 
@@ -376,6 +376,30 @@ export interface AlumniOutcomeStats {
   alumniName: string;
   alumniRoleAfter: string;
 }
+
+export interface SchoolQuestionRecord {
+  id: string;
+  institutionId: string;
+  authorName: string;
+  question: string;
+  reply?: string;
+  repliedAt?: string;
+  createdAt: string;
+}
+
+export interface CampusVisitBooking {
+  id: string;
+  institutionId: string;
+  institutionName: string;
+  visitorName: string;
+  phone: string;
+  visitDate: string;
+  mode: 'Trực tiếp tại cơ sở' | 'Tư vấn Video Online 1-1';
+  note: string;
+  bookingCode: string;
+  createdAt: string;
+}
+
 
 
 

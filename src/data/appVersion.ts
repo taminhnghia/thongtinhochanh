@@ -4,10 +4,20 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v2.6.2';
+export const APP_VERSION = 'v2.7.0';
 export const APP_RELEASE_DATE = '17/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v2.7.0',
+    date: '17/12/2026',
+    summary: 'Ra mắt Cổng Gian hàng Trường (tự quản lý hồ sơ trường, đăng/sửa/nhân bản khóa học, phản hồi học viên, mã nhúng & QR) và nâng cấp tương tác Theo dõi trường, Đặt lịch tham quan 1-1, Hỏi đáp trực tiếp.',
+  },
+  {
+    version: 'v2.6.3',
+    date: '17/12/2026',
+    summary: 'Mở cấu hình allowedHosts trong Vite và thêm vercel.json để chạy ổn định trên Vercel Production & Preview.',
+  },
   {
     version: 'v2.6.2',
     date: '17/12/2026',

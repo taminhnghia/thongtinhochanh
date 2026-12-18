@@ -24,6 +24,7 @@ import MobileBottomNav from './components/MobileBottomNav';
 import OnlineEventsHub from './components/OnlineEventsHub';
 import ProximityRadar from './components/ProximityRadar';
 import ScheduleMatrix from './components/ScheduleMatrix';
+import SchoolStorefrontHub from './components/SchoolStorefrontHub';
 import SchoolSubpage from './components/SchoolSubpage';
 import UtilityToolboxModal from './components/UtilityToolboxModal';
 import {
@@ -43,16 +44,20 @@ import {
   cancelOwnRegistrationInFirestore,
   createCourseInFirestore,
   createRegistrationInFirestore,
+  deleteCourseInFirestore,
   ensureUserProfile,
   fetchEffectiveUserRole,
   loadPublicCatalog,
   loadRegistrationsFromFirestore,
+  saveInstitutionInFirestore,
   saveUserPreferences,
+  updateRegistrationInFirestore,
 } from './services/firestoreService';
 import {
   ActiveSection,
   AdmissionNews,
   AppView,
+  CampusVisitBooking,
   CertificateRecord,
   ClassifiedNotice,
   CourseProgram,
@@ -65,13 +70,21 @@ import {
   OnlineEventItem,
   PollData,
   ProgramType,
+  RegistrationStatus,
+  SchoolQuestionRecord,
   VoucherCampaign,
 } from './types/education';
 import { calculateDistanceKm } from './utils/distance';
 
 const STORAGE_KEYS = {
   userCourses: 'tthh_user_courses_v1',
+  customInstitutions: 'tthh_custom_institutions_v1',
+  courseOverrides: 'tthh_course_overrides_v1',
+  deletedCourseIds: 'tthh_deleted_course_ids_v1',
   savedIds: 'tthh_saved_course_ids_v1',
+  followedSchools: 'tthh_followed_schools_v1',
+  schoolQuestions: 'tthh_school_questions_v1',
+  visitBookings: 'tthh_visit_bookings_v1',
   registrations: 'tthh_registrations_v1',
   pollData: 'tthh_poll_data_v1',
   pollVote: 'tthh_poll_vote_v1',
@@ -80,6 +93,27 @@ const STORAGE_KEYS = {
   eventRegs: 'tthh_event_regs_v1',
   issuedCerts: 'tthh_issued_certs_v1',
 };
+
+const INITIAL_SCHOOL_QUESTIONS: SchoolQuestionRecord[] = [
+  {
+    id: 'sq-init-1',
+    institutionId: 'ueh',
+    authorName: 'Minh Khôi (Q.3)',
+    question: 'Khóa Phân tích Dữ liệu buổi tối có hỗ trợ bảo lưu nếu bận đi công tác 1 tuần không ạ?',
+    reply: 'Chào Khôi, học viên được hỗ trợ xem lại video bài giảng đầy đủ và học bù miễn phí cùng khóa kế tiếp trong vòng 6 tháng nhé!',
+    repliedAt: '16/12/2026',
+    createdAt: '16/12/2026',
+  },
+  {
+    id: 'sq-init-2',
+    institutionId: 'hcmus-csc',
+    authorName: 'Thảo Vy',
+    question: 'Chứng chỉ tốt nghiệp có mã QR xác thực để đính kèm vào CV LinkedIn không?',
+    reply: 'Có bạn nhé! Tất cả chứng chỉ của Trung tâm đều có mã tra cứu QR hợp lệ toàn quốc và hỗ trợ bản điện tử chuẩn LinkedIn.',
+    repliedAt: '17/12/2026',
+    createdAt: '17/12/2026',
+  },
+];
 
 function readStorage<T>(key: string, fallback: T): T {
   try {
@@ -95,6 +129,10 @@ function parseHashRoute(): { view: AppView; schoolId: string | null } {
   const hash = window.location.hash || '';
   if (hash.startsWith('#/cms')) {
     return { view: 'cms', schoolId: null };
+  }
+  if (hash.startsWith('#/gian-hang')) {
+    const sub = decodeURIComponent(hash.replace('#/gian-hang', '').replace(/^\//, '').split('?')[0]).trim();
+    return { view: 'storefront', schoolId: sub || null };
   }
   if (hash.startsWith('#/truong/')) {
     const schoolId = decodeURIComponent(hash.replace('#/truong/', '').split('?')[0]).trim();
@@ -135,8 +173,29 @@ export default function App() {
   const [localCourses, setLocalCourses] = useState<CourseProgram[]>(() =>
     readStorage<CourseProgram[]>(STORAGE_KEYS.userCourses, [])
   );
+  const [customInstitutions, setCustomInstitutions] = useState<Record<string, Institution>>(
+    () => readStorage<Record<string, Institution>>(STORAGE_KEYS.customInstitutions, {})
+  );
+  const [courseOverrides, setCourseOverrides] = useState<Record<string, CourseProgram>>(
+    () => readStorage<Record<string, CourseProgram>>(STORAGE_KEYS.courseOverrides, {})
+  );
+  const [deletedCourseIds, setDeletedCourseIds] = useState<string[]>(() =>
+    readStorage<string[]>(STORAGE_KEYS.deletedCourseIds, [])
+  );
   const [savedCourseIds, setSavedCourseIds] = useState<string[]>(() =>
     readStorage<string[]>(STORAGE_KEYS.savedIds, [])
+  );
+  const [followedSchoolIds, setFollowedSchoolIds] = useState<string[]>(() =>
+    readStorage<string[]>(STORAGE_KEYS.followedSchools, [])
+  );
+  const [schoolQuestions, setSchoolQuestions] = useState<SchoolQuestionRecord[]>(() =>
+    readStorage<SchoolQuestionRecord[]>(
+      STORAGE_KEYS.schoolQuestions,
+      INITIAL_SCHOOL_QUESTIONS
+    )
+  );
+  const [visitBookings, setVisitBookings] = useState<CampusVisitBooking[]>(() =>
+    readStorage<CampusVisitBooking[]>(STORAGE_KEYS.visitBookings, [])
   );
   const [registrations, setRegistrations] = useState<CourseRegistration[]>(() =>
     readStorage<CourseRegistration[]>(STORAGE_KEYS.registrations, [])
@@ -286,7 +345,31 @@ export default function App() {
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_KEYS.userCourses, JSON.stringify(localCourses));
+      window.localStorage.setItem(
+        STORAGE_KEYS.customInstitutions,
+        JSON.stringify(customInstitutions)
+      );
+      window.localStorage.setItem(
+        STORAGE_KEYS.courseOverrides,
+        JSON.stringify(courseOverrides)
+      );
+      window.localStorage.setItem(
+        STORAGE_KEYS.deletedCourseIds,
+        JSON.stringify(deletedCourseIds)
+      );
       window.localStorage.setItem(STORAGE_KEYS.savedIds, JSON.stringify(savedCourseIds));
+      window.localStorage.setItem(
+        STORAGE_KEYS.followedSchools,
+        JSON.stringify(followedSchoolIds)
+      );
+      window.localStorage.setItem(
+        STORAGE_KEYS.schoolQuestions,
+        JSON.stringify(schoolQuestions)
+      );
+      window.localStorage.setItem(
+        STORAGE_KEYS.visitBookings,
+        JSON.stringify(visitBookings)
+      );
       window.localStorage.setItem(STORAGE_KEYS.registrations, JSON.stringify(registrations));
       window.localStorage.setItem(STORAGE_KEYS.pollData, JSON.stringify(poll));
       window.localStorage.setItem(STORAGE_KEYS.pollVote, JSON.stringify(votedOptionId));
@@ -299,7 +382,13 @@ export default function App() {
     }
   }, [
     localCourses,
+    customInstitutions,
+    courseOverrides,
+    deletedCourseIds,
     savedCourseIds,
+    followedSchoolIds,
+    schoolQuestions,
+    visitBookings,
     registrations,
     poll,
     votedOptionId,
@@ -321,19 +410,42 @@ export default function App() {
     await signOut(auth);
   };
 
-  // Active merged catalog: Firestore takes precedence once seeded
+  // Active merged catalog: base (Firestore or seed) + live School Storefront updates
   const activeInstitutions: Institution[] = useMemo(() => {
-    return isFirestoreSeeded && firestoreInstitutions.length > 0
-      ? firestoreInstitutions
-      : INSTITUTIONS;
-  }, [isFirestoreSeeded, firestoreInstitutions]);
+    const base =
+      isFirestoreSeeded && firestoreInstitutions.length > 0
+        ? firestoreInstitutions
+        : INSTITUTIONS;
+    const mergedMap = new Map<string, Institution>();
+    base.forEach((inst) => mergedMap.set(inst.id, inst));
+    Object.values(customInstitutions).forEach((inst) => mergedMap.set(inst.id, inst));
+    return Array.from(mergedMap.values());
+  }, [isFirestoreSeeded, firestoreInstitutions, customInstitutions]);
 
   const allCourses: CourseProgram[] = useMemo(() => {
-    if (isFirestoreSeeded && firestoreCourses.length > 0) {
-      return firestoreCourses;
-    }
-    return [...localCourses, ...INITIAL_COURSES];
-  }, [isFirestoreSeeded, firestoreCourses, localCourses]);
+    const base =
+      isFirestoreSeeded && firestoreCourses.length > 0
+        ? firestoreCourses
+        : [...localCourses, ...INITIAL_COURSES];
+    const mergedMap = new Map<string, CourseProgram>();
+    base.forEach((c) => {
+      if (!deletedCourseIds.includes(c.id)) {
+        mergedMap.set(c.id, courseOverrides[c.id] || c);
+      }
+    });
+    Object.values(courseOverrides).forEach((c) => {
+      if (!deletedCourseIds.includes(c.id) && !mergedMap.has(c.id)) {
+        mergedMap.set(c.id, c);
+      }
+    });
+    return Array.from(mergedMap.values());
+  }, [
+    isFirestoreSeeded,
+    firestoreCourses,
+    localCourses,
+    courseOverrides,
+    deletedCourseIds,
+  ]);
 
   // Merge live Firestore editorial news & classifieds
   const activeNewsItems: AdmissionNews[] = useMemo(() => {
@@ -490,6 +602,15 @@ export default function App() {
     setActiveSchoolId(institutionId);
     setAppView('school');
     window.location.hash = `#/truong/${encodeURIComponent(institutionId)}`;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openStorefrontView = (institutionId?: string) => {
+    setActiveSchoolId(institutionId || null);
+    setAppView('storefront');
+    window.location.hash = institutionId
+      ? `#/gian-hang/${encodeURIComponent(institutionId)}`
+      : '#/gian-hang';
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -787,13 +908,136 @@ export default function App() {
       ? activeInstitutions.find((i) => i.id === activeSchoolId) || null
       : null;
 
-  const canManageActiveSchool =
-    Boolean(user) &&
-    Boolean(activeSchool) &&
-    (effectiveRole.role === 'super_admin' ||
+  const handleSaveStorefrontInstitution = async (
+    inst: Institution,
+    isNew: boolean
+  ) => {
+    setCustomInstitutions((prev) => ({ ...prev, [inst.id]: inst }));
+    const isStaff =
+      effectiveRole.role === 'super_admin' ||
       effectiveRole.role === 'editor' ||
-      (effectiveRole.role === 'school_manager' &&
-        effectiveRole.managedInstitutionId === activeSchool?.id));
+      effectiveRole.role === 'school_manager';
+    if (user && isStaff && isFirestoreSeeded) {
+      try {
+        await saveInstitutionInFirestore(inst, isNew, effectiveRole.role);
+        await refreshPublicCatalog();
+      } catch {
+        // Keep local update live if permission/offline
+      }
+    }
+  };
+
+  const handleUpsertStorefrontCourse = async (
+    course: CourseProgram,
+    isNew: boolean
+  ) => {
+    setDeletedCourseIds((prev) => prev.filter((id) => id !== course.id));
+    setCourseOverrides((prev) => ({ ...prev, [course.id]: course }));
+    if (isNew) {
+      setLocalCourses((prev) => [
+        course,
+        ...prev.filter((item) => item.id !== course.id),
+      ]);
+    }
+    const isStaff =
+      effectiveRole.role === 'super_admin' ||
+      effectiveRole.role === 'editor' ||
+      effectiveRole.role === 'school_manager';
+    if (user && isStaff && isFirestoreSeeded) {
+      try {
+        await createCourseInFirestore(course, user.uid, effectiveRole.role);
+        await refreshPublicCatalog();
+      } catch {
+        // Keep local storefront course live immediately
+      }
+    }
+  };
+
+  const handleDeleteStorefrontCourse = async (courseId: string) => {
+    setDeletedCourseIds((prev) => Array.from(new Set([...prev, courseId])));
+    setLocalCourses((prev) => prev.filter((c) => c.id !== courseId));
+    setCourseOverrides((prev) => {
+      const next = { ...prev };
+      delete next[courseId];
+      return next;
+    });
+    const isStaff =
+      effectiveRole.role === 'super_admin' ||
+      effectiveRole.role === 'editor' ||
+      effectiveRole.role === 'school_manager';
+    if (user && isStaff && isFirestoreSeeded) {
+      deleteCourseInFirestore(courseId).catch(() => {});
+    }
+  };
+
+  const handleUpdateStorefrontRegStatus = (
+    regId: string,
+    status: RegistrationStatus
+  ) => {
+    setRegistrations((prev) =>
+      prev.map((r) => (r.id === regId ? { ...r, status } : r))
+    );
+    if (user && isFirestoreSeeded) {
+      updateRegistrationInFirestore(regId, status, '').catch(() => {});
+    }
+  };
+
+  const handleToggleFollowSchool = (institutionId: string) => {
+    setFollowedSchoolIds((prev) =>
+      prev.includes(institutionId)
+        ? prev.filter((id) => id !== institutionId)
+        : [institutionId, ...prev]
+    );
+  };
+
+  const handleSubmitSchoolQuestion = (
+    institutionId: string,
+    authorName: string,
+    question: string
+  ) => {
+    const now = new Date();
+    const dateStr = `${String(now.getDate()).padStart(2, '0')}/${String(
+      now.getMonth() + 1
+    ).padStart(2, '0')}/${now.getFullYear()}`;
+    setSchoolQuestions((prev) => [
+      {
+        id: `sq-${Date.now()}`,
+        institutionId,
+        authorName,
+        question,
+        createdAt: dateStr,
+      },
+      ...prev,
+    ]);
+  };
+
+  const handleReplySchoolQuestion = (questionId: string, replyText: string) => {
+    const now = new Date();
+    const dateStr = `${String(now.getDate()).padStart(2, '0')}/${String(
+      now.getMonth() + 1
+    ).padStart(2, '0')}/${now.getFullYear()}`;
+    setSchoolQuestions((prev) =>
+      prev.map((q) =>
+        q.id === questionId ? { ...q, reply: replyText, repliedAt: dateStr } : q
+      )
+    );
+  };
+
+  const handleBookCampusVisit = (
+    booking: Omit<CampusVisitBooking, 'id' | 'bookingCode' | 'createdAt'>
+  ): CampusVisitBooking => {
+    const now = new Date();
+    const record: CampusVisitBooking = {
+      ...booking,
+      id: `visit-${Date.now()}`,
+      bookingCode: `TQ-2027-${Math.floor(1000 + Math.random() * 9000)}`,
+      createdAt: `${String(now.getDate()).padStart(2, '0')}/${String(
+        now.getMonth() + 1
+      ).padStart(2, '0')}/${now.getFullYear()}`,
+    };
+    setVisitBookings((prev) => [record, ...prev]);
+    return record;
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F9FC] text-[#0F172A] pb-16 lg:pb-0">
@@ -801,19 +1045,9 @@ export default function App() {
         appView={appView}
         activeSection={activeSection}
         onNavigate={handleNavigate}
+        onOpenStorefront={() => openStorefrontView()}
         onOpenCms={openCmsView}
-        onOpenPostModal={() => {
-          if (
-            user &&
-            (effectiveRole.role === 'super_admin' ||
-              effectiveRole.role === 'editor' ||
-              effectiveRole.role === 'school_manager')
-          ) {
-            openCmsView();
-          } else {
-            setPostModalOpen(true);
-          }
-        }}
+        onOpenPostModal={() => openStorefrontView()}
       />
 
       <main className="flex-1">
@@ -851,6 +1085,24 @@ export default function App() {
             onOpenSchoolSubpage={openSchoolSubpage}
             onRefreshPublicCatalog={refreshPublicCatalog}
           />
+        ) : appView === 'storefront' ? (
+          <SchoolStorefrontHub
+            institutions={activeInstitutions}
+            courses={allCourses}
+            registrations={registrations}
+            questions={schoolQuestions}
+            visitBookings={visitBookings}
+            followedSchoolIds={followedSchoolIds}
+            initialInstitutionId={activeSchoolId}
+            effectiveRole={effectiveRole}
+            onSaveInstitution={handleSaveStorefrontInstitution}
+            onUpsertCourse={handleUpsertStorefrontCourse}
+            onDeleteCourse={handleDeleteStorefrontCourse}
+            onUpdateRegistrationStatus={handleUpdateStorefrontRegStatus}
+            onReplyQuestion={handleReplySchoolQuestion}
+            onOpenSchoolSubpage={openSchoolSubpage}
+            onBackToPortal={() => returnToPortal()}
+          />
         ) : appView === 'school' && activeSchool ? (
           <SchoolSubpage
             institution={activeSchool}
@@ -861,13 +1113,19 @@ export default function App() {
             learnerLocation={learnerLocation}
             savedCourseIds={savedCourseIds}
             compareCourseIds={compareCourseIds}
-            canManageThisSchool={canManageActiveSchool}
+            isFollowed={followedSchoolIds.includes(activeSchool.id)}
+            schoolQuestions={schoolQuestions.filter(
+              (q) => q.institutionId === activeSchool.id
+            )}
+            onToggleFollow={handleToggleFollowSchool}
+            onSubmitQuestion={handleSubmitSchoolQuestion}
+            onBookVisit={handleBookCampusVisit}
             onBackToPortal={() => returnToPortal()}
             onSwitchSchool={openSchoolSubpage}
             onSelectCourse={(c) => setSelectedCourseId(c.id)}
             onToggleSave={handleToggleSave}
             onToggleCompare={handleToggleCompare}
-            onOpenSchoolCms={openCmsView}
+            onOpenSchoolStorefront={(id) => openStorefrontView(id)}
           />
         ) : (
           <>

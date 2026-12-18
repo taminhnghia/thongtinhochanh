@@ -1,20 +1,30 @@
 import {
   ArrowLeft,
   Award,
+  Bell,
+  BellRing,
   Bookmark,
   BookmarkCheck,
+  Calendar,
+  Check,
   ExternalLink,
   GitCompare,
   MapPin,
+  MessageSquare,
   Phone,
-  Settings,
+  Search,
+  Send,
+  Share2,
+  Store,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
 import { PROGRAM_TYPE_LABELS } from '../data/educationData';
 import {
+  CampusVisitBooking,
   Institution,
   LearnerLocation,
   ProgramType,
+  SchoolQuestionRecord,
 } from '../types/education';
 import {
   calculateDistanceKm,
@@ -32,13 +42,19 @@ interface SchoolSubpageProps {
   learnerLocation: LearnerLocation;
   savedCourseIds: string[];
   compareCourseIds: string[];
-  canManageThisSchool: boolean;
+  isFollowed: boolean;
+  schoolQuestions: SchoolQuestionRecord[];
+  onToggleFollow: (institutionId: string) => void;
+  onSubmitQuestion: (institutionId: string, authorName: string, question: string) => void;
+  onBookVisit: (
+    booking: Omit<CampusVisitBooking, 'id' | 'bookingCode' | 'createdAt'>
+  ) => CampusVisitBooking;
   onBackToPortal: () => void;
   onSwitchSchool: (institutionId: string) => void;
   onSelectCourse: (course: CourseWithDistance) => void;
   onToggleSave: (courseId: string) => void;
   onToggleCompare: (courseId: string) => void;
-  onOpenSchoolCms: () => void;
+  onOpenSchoolStorefront: (institutionId: string) => void;
 }
 
 const TABS: { id: 'all' | ProgramType; label: string }[] = [
@@ -56,15 +72,36 @@ export default function SchoolSubpage({
   learnerLocation,
   savedCourseIds,
   compareCourseIds,
-  canManageThisSchool,
+  isFollowed,
+  schoolQuestions,
+  onToggleFollow,
+  onSubmitQuestion,
+  onBookVisit,
   onBackToPortal,
   onSwitchSchool,
   onSelectCourse,
   onToggleSave,
   onToggleCompare,
-  onOpenSchoolCms,
+  onOpenSchoolStorefront,
 }: SchoolSubpageProps) {
   const [programFilter, setProgramFilter] = useState<'all' | ProgramType>('all');
+  const [courseSearch, setCourseSearch] = useState('');
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  // Interactive Campus Visit / 1-1 Consultation Booking
+  const [visitOpen, setVisitOpen] = useState(false);
+  const [visitorName, setVisitorName] = useState('');
+  const [visitorPhone, setVisitorPhone] = useState('');
+  const [visitDate, setVisitDate] = useState('2026-12-22');
+  const [visitMode, setVisitMode] = useState<CampusVisitBooking['mode']>(
+    'Trực tiếp tại cơ sở'
+  );
+  const [visitNote, setVisitNote] = useState('');
+  const [confirmedVisit, setConfirmedVisit] = useState<CampusVisitBooking | null>(null);
+
+  // Interactive School Q&A Wall
+  const [qaAuthor, setQaAuthor] = useState('');
+  const [qaQuestion, setQaQuestion] = useState('');
 
   const distanceKm = calculateDistanceKm(
     learnerLocation.lat,
@@ -74,10 +111,22 @@ export default function SchoolSubpage({
   );
 
   const filteredCourses = useMemo(() => {
+    const q = courseSearch.trim().toLowerCase();
     return schoolCourses
-      .filter((c) => (programFilter === 'all' ? true : c.programType === programFilter))
+      .filter((c) => {
+        if (programFilter !== 'all' && c.programType !== programFilter) return false;
+        if (
+          q &&
+          !`${c.title} ${c.code} ${c.subcategory} ${c.certificateName}`
+            .toLowerCase()
+            .includes(q)
+        ) {
+          return false;
+        }
+        return true;
+      })
       .sort((a, b) => a.startDate.localeCompare(b.startDate));
-  }, [schoolCourses, programFilter]);
+  }, [schoolCourses, programFilter, courseSearch]);
 
   const lowestTuition = useMemo(() => {
     const paid = schoolCourses.filter((c) => c.tuitionVnd > 0);
@@ -101,50 +150,119 @@ export default function SchoolSubpage({
       .slice(0, 6);
   }, [allInstitutions, institution.id, learnerLocation]);
 
+  const handleShareStorefront = () => {
+    const shareUrl = `${window.location.origin}/#/truong/${encodeURIComponent(
+      institution.id
+    )}`;
+    navigator.clipboard?.writeText(shareUrl).catch(() => {});
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2000);
+  };
+
+  const handleSubmitVisit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!visitorName.trim() || !visitorPhone.trim()) return;
+    const booked = onBookVisit({
+      institutionId: institution.id,
+      institutionName: institution.name,
+      visitorName: visitorName.trim(),
+      phone: visitorPhone.trim(),
+      visitDate,
+      mode: visitMode,
+      note: visitNote.trim(),
+    });
+    setConfirmedVisit(booked);
+    setVisitorName('');
+    setVisitorPhone('');
+    setVisitNote('');
+  };
+
+  const handleAskQuestion = (e: FormEvent) => {
+    e.preventDefault();
+    if (!qaQuestion.trim()) return;
+    onSubmitQuestion(
+      institution.id,
+      qaAuthor.trim() || 'Học viên quan tâm',
+      qaQuestion.trim()
+    );
+    setQaQuestion('');
+  };
+
   return (
-    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-8">
-      {/* Breadcrumb & Back Navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-3 border-b border-[#E4E1DA] text-xs text-[#57534E]">
+    <div className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-6">
+      {/* Breadcrumb & Storefront Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#E2E8F0] text-xs text-[#64748B]">
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={onBackToPortal}
-            className="inline-flex items-center gap-1.5 font-semibold text-[#18181B] hover:text-[#C8232C] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 font-semibold text-[#0F172A] hover:text-[#0B3B8C] transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Quay lại Chuyên trang
           </button>
           <span aria-hidden="true">/</span>
-          <span>Trường &amp; Trung tâm</span>
+          <span>Gian hàng Trường</span>
           <span aria-hidden="true">/</span>
-          <span className="text-[#18181B] font-medium truncate max-w-[260px]">
+          <span className="text-[#0F172A] font-medium truncate max-w-[220px]">
             {institution.shortName}
           </span>
         </div>
 
-        <div className="flex items-center gap-3">
-          <span className="font-mono text-[11px] text-[#78716C]">
-            Trang con: /truong/{institution.id}
-          </span>
-          {canManageThisSchool && (
-            <button
-              type="button"
-              onClick={onOpenSchoolCms}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0F4C81] hover:bg-[#18181B] rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Settings className="w-3.5 h-3.5" />
-              Quản trị trang trường này
-            </button>
-          )}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onToggleFollow(institution.id)}
+            className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+              isFollowed
+                ? 'border-[#DC2626] bg-[#FEF2F2] text-[#DC2626]'
+                : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#0B3B8C] hover:text-[#0B3B8C]'
+            }`}
+          >
+            {isFollowed ? (
+              <>
+                <BellRing className="w-3.5 h-3.5" /> Đang theo dõi trường
+              </>
+            ) : (
+              <>
+                <Bell className="w-3.5 h-3.5" /> Theo dõi gian hàng
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleShareStorefront}
+            className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#0F172A] bg-white hover:bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg transition-colors cursor-pointer"
+          >
+            {copiedLink ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-[#0B3B8C]" /> Đã chép link
+              </>
+            ) : (
+              <>
+                <Share2 className="w-3.5 h-3.5" /> Chia sẻ
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenSchoolStorefront(institution.id)}
+            className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#DC2626] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Store className="w-3.5 h-3.5" />
+            Quản lý Gian hàng này
+          </button>
         </div>
       </div>
 
-      {/* Broadsheet Institutional Masthead */}
-      <section className="bg-white border border-[#E4E1DA] border-t-4 border-t-[#18181B] p-6 sm:p-8">
-        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
-          <div className="flex items-start gap-5">
+      {/* Institutional Storefront Masthead */}
+      <section className="bg-white border border-[#E2E8F0] border-t-2 border-t-[#0B3B8C] rounded-xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
+          <div className="flex items-start gap-4 sm:gap-5">
             <div
-              className="w-16 h-16 sm:w-20 sm:h-20 border-2 flex items-center justify-center font-serif text-xl sm:text-2xl font-bold shrink-0 bg-[#FAF9F6]"
+              className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl border-2 flex items-center justify-center font-serif text-xl sm:text-2xl font-bold shrink-0 bg-[#F8FAFC]"
               style={{
                 borderColor: institution.emblemAccent,
                 color: institution.emblemAccent,
@@ -154,91 +272,191 @@ export default function SchoolSubpage({
             </div>
 
             <div className="min-w-0">
-              <p className="text-xs text-[#57534E]">
-                <span className="font-semibold text-[#0F4C81]">{institution.type}</span>
+              <p className="text-xs text-[#64748B]">
+                <span className="font-semibold text-[#0B3B8C]">{institution.type}</span>
                 <span aria-hidden="true"> · </span>
                 <span>{institution.accreditation}</span>
                 {institution.verified !== false && (
                   <>
                     <span aria-hidden="true"> · </span>
-                    <span className="font-semibold text-[#14532D]">
-                      Đơn vị tuyển sinh xác thực
+                    <span className="font-semibold text-[#15803D]">
+                      Gian hàng xác thực
                     </span>
                   </>
                 )}
               </p>
 
-              <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#18181B] mt-1.5 leading-tight">
+              <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#0F172A] mt-1 leading-tight text-balance">
                 {institution.name}
               </h1>
 
-              <p className="text-sm text-[#44403C] mt-3 leading-relaxed max-w-3xl">
+              <p className="text-sm text-[#475569] mt-2.5 leading-relaxed max-w-3xl">
                 {institution.description}
               </p>
 
-              <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#44403C]">
+              <div className="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#475569]">
                 <span className="inline-flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-[#C8232C] shrink-0" />
+                  <MapPin className="w-3.5 h-3.5 text-[#DC2626] shrink-0" />
                   {institution.address}, {institution.city}
                 </span>
                 <span className="inline-flex items-center gap-1.5 tabular-nums">
-                  <Phone className="w-3.5 h-3.5 text-[#0F4C81] shrink-0" />
-                  Hotline tuyển sinh: <strong>{institution.hotline}</strong>
+                  <Phone className="w-3.5 h-3.5 text-[#0B3B8C] shrink-0" />
+                  Hotline: <strong className="text-[#0F172A]">{institution.hotline}</strong>
                 </span>
                 {institution.website && (
                   <a
                     href={institution.website}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[#0F4C81] hover:underline"
+                    className="inline-flex items-center gap-1 text-[#0B3B8C] font-medium hover:underline"
                   >
-                    Cổng thông tin <ExternalLink className="w-3 h-3" />
+                    Website chính thức <ExternalLink className="w-3 h-3" />
                   </a>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Right Distance Summary Box */}
-          <div className="lg:w-64 shrink-0 bg-[#FAF9F6] border border-[#E4E1DA] p-4 tabular-nums">
-            <div className="text-xs text-[#78716C]">
-              Khoảng cách từ {learnerLocation.district}
-            </div>
-            <div className="font-mono text-2xl font-bold text-[#C8232C] mt-1">
-              {formatDistanceKm(distanceKm)}
-            </div>
-            <div className="text-xs text-[#44403C] mt-0.5">
-              {estimateCommuteText(distanceKm)}
-            </div>
-            <div className="mt-3 pt-3 border-t border-[#E4E1DA] text-xs text-[#57534E]">
-              <div>Các hệ đào tạo chính:</div>
-              <div className="font-medium text-[#18181B] mt-1 leading-relaxed">
-                {institution.systemsOffered.join(' · ')}
+          {/* Distance + Interactive Visit CTA Box */}
+          <div className="lg:w-72 shrink-0 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-4 tabular-nums space-y-3">
+            <div>
+              <div className="text-xs text-[#64748B]">
+                Khoảng cách từ {learnerLocation.district}
+              </div>
+              <div className="font-mono text-2xl font-bold text-[#DC2626] mt-0.5">
+                {formatDistanceKm(distanceKm)}
+              </div>
+              <div className="text-xs text-[#475569]">
+                {estimateCommuteText(distanceKm)}
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmedVisit(null);
+                setVisitOpen((prev) => !prev);
+              }}
+              className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg transition-colors cursor-pointer"
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              {visitOpen ? 'Ẩn form hẹn tham quan' : 'Đặt lịch tham quan / Tư vấn 1-1'}
+            </button>
           </div>
         </div>
 
+        {/* Interactive Campus Visit / 1-1 Consultation Booking Drawer */}
+        {visitOpen && (
+          <div className="mt-5 p-4 sm:p-5 bg-[#F8FAFC] border border-[#BFDBFE] rounded-xl">
+            {confirmedVisit ? (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold text-[#0B3B8C]">
+                    Đã xác nhận lịch hẹn với {institution.shortName} · Mã:{' '}
+                    <span className="font-mono text-[#DC2626]">
+                      {confirmedVisit.bookingCode}
+                    </span>
+                  </p>
+                  <p className="text-xs text-[#475569] mt-1">
+                    Ngày {confirmedVisit.visitDate} · Hình thức: {confirmedVisit.mode}. Lịch hẹn đã được chuyển thẳng về Cổng Quản lý Gian hàng Trường.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setConfirmedVisit(null)}
+                  className="text-xs font-semibold text-[#0B3B8C] hover:underline shrink-0 cursor-pointer"
+                >
+                  Đặt thêm lịch khác
+                </button>
+              </div>
+            ) : (
+              <form
+                onSubmit={handleSubmitVisit}
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
+              >
+                <div>
+                  <label className="block text-xs font-semibold text-[#334155] mb-1">
+                    Họ tên của bạn *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={visitorName}
+                    onChange={(e) => setVisitorName(e.target.value)}
+                    placeholder="Nguyễn Văn A"
+                    className="w-full h-10 px-3 text-xs bg-white border border-[#CBD5E1] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#334155] mb-1">
+                    Số điện thoại *
+                  </label>
+                  <input
+                    required
+                    type="tel"
+                    value={visitorPhone}
+                    onChange={(e) => setVisitorPhone(e.target.value)}
+                    placeholder="0909 xxx xxx"
+                    className="w-full h-10 px-3 text-xs bg-white border border-[#CBD5E1] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#334155] mb-1">
+                    Ngày hẹn
+                  </label>
+                  <input
+                    type="date"
+                    value={visitDate}
+                    onChange={(e) => setVisitDate(e.target.value)}
+                    className="w-full h-10 px-3 text-xs bg-white border border-[#CBD5E1] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#334155] mb-1">
+                    Hình thức tư vấn
+                  </label>
+                  <select
+                    value={visitMode}
+                    onChange={(e) =>
+                      setVisitMode(e.target.value as CampusVisitBooking['mode'])
+                    }
+                    className="w-full h-10 px-2.5 text-xs bg-white border border-[#CBD5E1] rounded-lg"
+                  >
+                    <option value="Trực tiếp tại cơ sở">Trực tiếp tại cơ sở</option>
+                    <option value="Tư vấn Video Online 1-1">Tư vấn Video Online 1-1</option>
+                  </select>
+                </div>
+                <button
+                  type="submit"
+                  className="h-10 px-4 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#DC2626] rounded-lg transition-colors cursor-pointer"
+                >
+                  Xác nhận lịch hẹn
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
         {/* Admission Banner & Scholarship Notice */}
         {(institution.admissionBanner || institution.scholarshipNote) && (
-          <div className="mt-6 pt-5 border-t border-[#E4E1DA] grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="mt-5 pt-4 border-t border-[#E2E8F0] grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {institution.admissionBanner && (
-              <div className="p-4 bg-[#FAF9F6] border border-[#E4E1DA]">
-                <p className="text-xs font-semibold text-[#C8232C]">
-                  Thông báo tuyển sinh mới nhất
+              <div className="p-3.5 bg-[#FEF2F2]/60 border border-[#FECACA] rounded-lg">
+                <p className="text-xs font-semibold text-[#DC2626]">
+                  Thông báo tuyển sinh nổi bật
                 </p>
-                <p className="text-sm font-medium text-[#18181B] mt-1 leading-snug">
+                <p className="text-sm font-medium text-[#0F172A] mt-1 leading-snug">
                   {institution.admissionBanner}
                 </p>
               </div>
             )}
             {institution.scholarshipNote && (
-              <div className="p-4 bg-[#FAF9F6] border border-[#E4E1DA]">
-                <p className="text-xs font-semibold text-[#0F4C81] inline-flex items-center gap-1.5">
+              <div className="p-3.5 bg-[#EEF4FF]/60 border border-[#BFDBFE] rounded-lg">
+                <p className="text-xs font-semibold text-[#0B3B8C] inline-flex items-center gap-1.5">
                   <Award className="w-3.5 h-3.5" />
-                  Chính sách học bổng &amp; ưu đãi học phí
+                  Chính sách học bổng &amp; ưu đãi
                 </p>
-                <p className="text-sm text-[#44403C] mt-1 leading-snug">
+                <p className="text-sm text-[#334155] mt-1 leading-snug">
                   {institution.scholarshipNote}
                 </p>
               </div>
@@ -246,85 +464,101 @@ export default function SchoolSubpage({
           </div>
         )}
 
-        {/* Full-Width Quantitative Operational Strip */}
-        <div className="mt-6 pt-5 border-t border-[#E4E1DA] grid grid-cols-2 sm:grid-cols-4 gap-4 tabular-nums">
+        {/* Quantitative Operational Strip */}
+        <div className="mt-5 pt-4 border-t border-[#E2E8F0] grid grid-cols-2 sm:grid-cols-4 gap-4 tabular-nums">
           <div>
-            <div className="text-xs text-[#78716C]">Khóa học đang tuyển sinh</div>
-            <div className="font-serif text-2xl font-bold text-[#18181B] mt-0.5">
+            <div className="text-xs text-[#64748B]">Khóa học đang mở</div>
+            <div className="font-serif text-xl sm:text-2xl font-bold text-[#0F172A] mt-0.5">
               {schoolCourses.length} lớp
             </div>
           </div>
           <div>
-            <div className="text-xs text-[#78716C]">Học phí tham khảo từ</div>
-            <div className="font-mono text-lg font-bold text-[#C8232C] mt-1">
+            <div className="text-xs text-[#64748B]">Học phí tham khảo từ</div>
+            <div className="font-mono text-lg font-bold text-[#DC2626] mt-1">
               {lowestTuition > 0 ? formatVnd(lowestTuition) : 'Liên hệ'}
             </div>
           </div>
           <div>
-            <div className="text-xs text-[#78716C]">Tổng chỉ tiêu còn nhận</div>
-            <div className="font-serif text-2xl font-bold text-[#0F4C81] mt-0.5">
+            <div className="text-xs text-[#64748B]">Tổng chỉ tiêu còn nhận</div>
+            <div className="font-serif text-xl sm:text-2xl font-bold text-[#0B3B8C] mt-0.5">
               {schoolCourses.reduce((acc, c) => acc + c.seatsLeft, 0)} suất
             </div>
           </div>
           <div>
-            <div className="text-xs text-[#78716C]">Khu vực cơ sở</div>
-            <div className="font-serif text-xl font-bold text-[#18181B] mt-1">
-              {institution.district}, {institution.city}
+            <div className="text-xs text-[#64748B]">Hệ đào tạo chính</div>
+            <div className="text-xs font-semibold text-[#0F172A] mt-1.5 leading-snug">
+              {institution.systemsOffered.slice(0, 3).join(' · ')}
             </div>
           </div>
         </div>
       </section>
 
-      {/* School Courses Directory & Schedule */}
+      {/* School Courses Directory & Inline Search */}
       <section>
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-4 border-b-2 border-[#18181B]">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 pb-3 border-b-2 border-[#0B3B8C]">
           <div>
-            <p className="text-xs font-medium text-[#0F4C81] mb-1">
-              Danh sách chương trình đang mở ghi danh
+            <p className="text-xs font-semibold text-[#DC2626] mb-0.5">
+              Lịch khai giảng tại gian hàng
             </p>
-            <h2 className="font-serif text-2xl font-bold text-[#18181B]">
-              Các khóa học &amp; Lịch khai giảng tại {institution.shortName}
+            <h2 className="font-serif text-xl sm:text-2xl font-bold text-[#0F172A]">
+              Các khóa học đang mở tại {institution.shortName}
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F3F1EC] rounded-md">
-            {TABS.map((tab) => {
-              const active = programFilter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setProgramFilter(tab.id)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    active
-                      ? 'bg-white text-[#18181B] font-semibold shadow-xs'
-                      : 'text-[#57534E] hover:text-[#18181B]'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[190px]">
+              <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={courseSearch}
+                onChange={(e) => setCourseSearch(e.target.value)}
+                placeholder="Tìm nhanh khóa trong trường..."
+                className="w-full h-9 pl-8 pr-3 text-xs bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#0B3B8C]"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F1F5F9] rounded-lg">
+              {TABS.map((tab) => {
+                const active = programFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setProgramFilter(tab.id)}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      active
+                        ? 'bg-white text-[#0B3B8C] font-semibold shadow-xs'
+                        : 'text-[#475569] hover:text-[#0F172A]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
         {filteredCourses.length === 0 ? (
-          <div className="mt-5 bg-white border border-[#E4E1DA] p-8 text-center">
-            <p className="text-sm text-[#57534E]">
-              Chưa có lớp khai giảng thuộc nhóm chương trình này tại {institution.shortName}.
+          <div className="mt-4 bg-white border border-[#E2E8F0] rounded-xl p-8 text-center">
+            <p className="text-sm text-[#475569]">
+              Chưa có lớp khai giảng phù hợp tại {institution.shortName}.
             </p>
-            {programFilter !== 'all' && (
+            {(programFilter !== 'all' || courseSearch) && (
               <button
                 type="button"
-                onClick={() => setProgramFilter('all')}
-                className="mt-3 text-xs font-semibold text-[#C8232C] hover:underline cursor-pointer"
+                onClick={() => {
+                  setProgramFilter('all');
+                  setCourseSearch('');
+                }}
+                className="mt-3 text-xs font-semibold text-[#DC2626] hover:underline cursor-pointer"
               >
-                Xem tất cả chương trình của trường
+                Xem tất cả khóa học của trường
               </button>
             )}
           </div>
         ) : (
-          <div className="mt-5 divide-y divide-[#E4E1DA] bg-white border border-[#E4E1DA]">
+          <div className="mt-4 divide-y divide-[#E2E8F0] bg-white border border-[#E2E8F0] rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             {filteredCourses.map((course) => {
               const dateParts = parseDateParts(course.startDate);
               const isSaved = savedCourseIds.includes(course.id);
@@ -333,17 +567,17 @@ export default function SchoolSubpage({
               return (
                 <article
                   key={course.id}
-                  className="p-5 sm:p-6 flex flex-col sm:flex-row gap-5 hover:bg-[#FAF9F6]/60 transition-colors"
+                  className="p-4 sm:p-5 flex flex-col sm:flex-row gap-4 hover:bg-[#F8FAFC] transition-colors"
                 >
-                  <div className="w-16 sm:w-[70px] border border-[#D6D2C9] bg-[#FAF9F6] text-center overflow-hidden shrink-0 self-start">
-                    <div className="bg-[#0F4C81] text-white text-[10px] font-medium py-0.5">
+                  <div className="w-16 sm:w-[68px] border border-[#CBD5E1] rounded-lg bg-[#F8FAFC] text-center overflow-hidden shrink-0 self-start">
+                    <div className="bg-[#0B3B8C] text-white text-[10px] font-semibold py-0.5">
                       Khai giảng
                     </div>
                     <div className="py-1.5 px-1">
-                      <div className="font-serif text-2xl font-bold leading-none text-[#18181B] tabular-nums">
+                      <div className="font-serif text-xl sm:text-2xl font-bold leading-none text-[#0F172A] tabular-nums">
                         {dateParts.day}
                       </div>
-                      <div className="font-mono text-[11px] text-[#57534E] mt-1 tabular-nums">
+                      <div className="font-mono text-[11px] text-[#475569] mt-0.5 tabular-nums">
                         {dateParts.monthYear}
                       </div>
                     </div>
@@ -352,8 +586,8 @@ export default function SchoolSubpage({
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <p className="text-xs text-[#57534E]">
-                          <span className="font-semibold text-[#0F4C81]">
+                        <p className="text-xs text-[#64748B]">
+                          <span className="font-semibold text-[#0B3B8C]">
                             {course.trainingSystem}
                           </span>
                           <span aria-hidden="true"> · </span>
@@ -361,11 +595,11 @@ export default function SchoolSubpage({
                           <span aria-hidden="true"> · </span>
                           <span>Mã lớp {course.code}</span>
                         </p>
-                        <h3 className="font-serif text-lg sm:text-xl font-bold text-[#18181B] mt-1">
+                        <h3 className="font-serif text-base sm:text-lg font-bold text-[#0F172A] mt-0.5">
                           <button
                             type="button"
                             onClick={() => onSelectCourse(course)}
-                            className="text-left hover:text-[#C8232C] transition-colors cursor-pointer"
+                            className="text-left hover:text-[#0B3B8C] transition-colors cursor-pointer"
                           >
                             {course.title}
                           </button>
@@ -376,23 +610,23 @@ export default function SchoolSubpage({
                         <button
                           type="button"
                           onClick={() => onToggleCompare(course.id)}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded border transition-colors cursor-pointer ${
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
                             isCompared
-                              ? 'border-[#0F4C81] bg-[#0F4C81] text-white'
-                              : 'border-[#E4E1DA] text-[#44403C] hover:border-[#18181B]'
+                              ? 'border-[#0B3B8C] bg-[#0B3B8C] text-white'
+                              : 'border-[#E2E8F0] text-[#475569] hover:border-[#0B3B8C]'
                           }`}
                         >
                           <GitCompare className="w-3.5 h-3.5" />
-                          {isCompared ? 'Đang so sánh' : 'So sánh'}
+                          {isCompared ? 'Đã chọn' : 'So sánh'}
                         </button>
                         <button
                           type="button"
                           onClick={() => onToggleSave(course.id)}
                           aria-label={isSaved ? 'Bỏ lưu' : 'Lưu khóa học'}
-                          className={`p-1.5 rounded border transition-colors cursor-pointer ${
+                          className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
                             isSaved
-                              ? 'border-[#C8232C]/40 text-[#C8232C] bg-[#C8232C]/8'
-                              : 'border-[#E4E1DA] text-[#78716C] hover:text-[#18181B]'
+                              ? 'border-[#FECACA] text-[#DC2626] bg-[#FEF2F2]'
+                              : 'border-[#E2E8F0] text-[#64748B] hover:text-[#0F172A]'
                           }`}
                         >
                           {isSaved ? (
@@ -404,27 +638,27 @@ export default function SchoolSubpage({
                       </div>
                     </div>
 
-                    <p className="text-sm text-[#44403C] mt-2 leading-relaxed">
+                    <p className="text-xs sm:text-sm text-[#475569] mt-1.5 leading-relaxed line-clamp-2">
                       {course.summary}
                     </p>
 
-                    <div className="mt-3.5 pt-3 border-t border-[#EAE6DD] flex flex-wrap items-center justify-between gap-4 text-xs">
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#44403C]">
+                    <div className="mt-3 pt-2.5 border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3 text-xs">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#475569]">
                         <span>
-                          Lịch học: <strong>{course.scheduleText}</strong> ({course.duration})
+                          Lịch học: <strong className="text-[#0F172A]">{course.scheduleText}</strong> ({course.duration})
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span>Chứng chỉ: {course.certificateName}</span>
+                        <span>Còn {course.seatsLeft} chỗ</span>
                       </div>
 
-                      <div className="flex items-center gap-4 shrink-0">
-                        <span className="font-mono text-sm font-bold text-[#C8232C] tabular-nums">
+                      <div className="flex items-center gap-3.5 shrink-0">
+                        <span className="font-mono text-sm font-bold text-[#DC2626] tabular-nums">
                           {formatVnd(course.tuitionVnd)}
                         </span>
                         <button
                           type="button"
                           onClick={() => onSelectCourse(course)}
-                          className="px-3.5 py-2 text-xs font-semibold text-white bg-[#C8232C] hover:bg-[#9E1B22] rounded transition-colors whitespace-nowrap cursor-pointer"
+                          className="px-3.5 py-2 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                         >
                           Đăng ký giữ chỗ
                         </button>
@@ -438,21 +672,83 @@ export default function SchoolSubpage({
         )}
       </section>
 
-      {/* Switch to Nearby Partner School Subpages */}
-      <section className="pt-6 border-t border-[#E4E1DA]">
-        <h2 className="font-serif text-xl font-bold text-[#18181B]">
-          Trang con các trường &amp; trung tâm gần bạn khác
+      {/* Interactive Two-Way Q&A Wall directly with the School */}
+      <section className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2.5 border-b border-[#E2E8F0]">
+          <div>
+            <h2 className="font-serif text-lg sm:text-xl font-bold text-[#0F172A] inline-flex items-center gap-2">
+              <MessageSquare className="w-4 h-4 text-[#0B3B8C]" />
+              Hỏi đáp trực tiếp với Phòng Tuyển sinh {institution.shortName}
+            </h2>
+            <p className="text-xs text-[#64748B] mt-0.5">
+              Câu hỏi của bạn sẽ được gửi thẳng về Cổng Gian hàng của trường để nhận phản hồi chính thức.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleAskQuestion} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+          <input
+            type="text"
+            value={qaAuthor}
+            onChange={(e) => setQaAuthor(e.target.value)}
+            placeholder="Tên của bạn (tùy chọn)"
+            className="sm:col-span-3 h-10 px-3 text-xs bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg"
+          />
+          <input
+            required
+            type="text"
+            value={qaQuestion}
+            onChange={(e) => setQaQuestion(e.target.value)}
+            placeholder={`Đặt câu hỏi về học phí, chứng chỉ, lịch học tại ${institution.shortName}...`}
+            className="sm:col-span-7 h-10 px-3 text-xs bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#0B3B8C] focus:bg-white"
+          />
+          <button
+            type="submit"
+            className="sm:col-span-2 h-10 px-4 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#DC2626] rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Send className="w-3.5 h-3.5" />
+            Gửi câu hỏi
+          </button>
+        </form>
+
+        {schoolQuestions.length > 0 && (
+          <div className="divide-y divide-[#E2E8F0] pt-1">
+            {schoolQuestions.map((q) => (
+              <div key={q.id} className="py-3 first:pt-1 last:pb-0 space-y-2">
+                <div>
+                  <span className="text-xs font-bold text-[#0F172A]">{q.authorName}</span>
+                  <span className="text-[11px] text-[#64748B] ml-2">{q.createdAt}</span>
+                  <p className="text-sm text-[#334155] mt-0.5">{q.question}</p>
+                </div>
+                {q.reply && (
+                  <div className="p-3 bg-[#EEF4FF]/70 border border-[#BFDBFE] rounded-lg text-xs text-[#0F172A]">
+                    <strong className="text-[#0B3B8C]">
+                      {institution.shortName} trả lời:
+                    </strong>{' '}
+                    {q.reply}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Switch to Nearby Partner School Storefronts */}
+      <section className="pt-4 border-t border-[#E2E8F0]">
+        <h2 className="font-serif text-lg sm:text-xl font-bold text-[#0F172A]">
+          Gian hàng các trường &amp; trung tâm gần bạn khác
         </h2>
-        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="mt-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {otherSchools.map((school) => (
             <button
               key={school.id}
               type="button"
               onClick={() => onSwitchSchool(school.id)}
-              className="group text-left p-4 bg-white border border-[#E4E1DA] hover:border-[#18181B] transition-colors flex items-center gap-3.5 cursor-pointer"
+              className="group text-left p-3.5 bg-white border border-[#E2E8F0] hover:border-[#0B3B8C] rounded-xl transition-colors flex items-center gap-3 cursor-pointer"
             >
               <div
-                className="w-11 h-11 border flex items-center justify-center font-serif text-xs font-bold shrink-0 bg-[#FAF9F6]"
+                className="w-10 h-10 rounded-lg border flex items-center justify-center font-serif text-xs font-bold shrink-0 bg-[#F8FAFC]"
                 style={{
                   borderColor: school.emblemAccent,
                   color: school.emblemAccent,
@@ -461,10 +757,10 @@ export default function SchoolSubpage({
                 {school.monogram}
               </div>
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-semibold text-[#18181B] group-hover:text-[#C8232C] truncate">
+                <div className="text-sm font-semibold text-[#0F172A] group-hover:text-[#0B3B8C] truncate">
                   {school.shortName}
                 </div>
-                <div className="text-xs text-[#57534E] truncate mt-0.5 tabular-nums">
+                <div className="text-xs text-[#64748B] truncate mt-0.5 tabular-nums">
                   {school.district}, {school.city} · {formatDistanceKm(school.distanceKm)}
                 </div>
               </div>
