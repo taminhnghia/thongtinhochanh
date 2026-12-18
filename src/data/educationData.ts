@@ -30,6 +30,12 @@ export const GENERATED_IMAGES = {
   architectureStudio: '/src/assets/images/campus_vietnam_architecture_studio_1797598814425.jpg',
   englishClass: '/src/assets/images/campus_vietnam_english_class_1797598812164.jpg',
   universityCourtyard: '/src/assets/images/campus_vietnam_university_courtyard_1797598812080.jpg',
+  logisticsPort: '/src/assets/images/campus_logistics_port_training_1797599801684.jpg',
+  lawMootCourt: '/src/assets/images/campus_law_moot_court_1797599803732.jpg',
+  aiRoboticsLab: '/src/assets/images/campus_ai_robotics_lab_1797599803014.jpg',
+  hospitalityHotel: '/src/assets/images/campus_hospitality_hotel_lab_1797599802493.jpg',
+  executiveBoardroom: '/src/assets/images/campus_executive_mba_boardroom_1797599803842.jpg',
+  dataAnalyticsStudio: '/src/assets/images/campus_data_analytics_studio_1797599805044.jpg',
 };
 
 export const PROGRAM_TYPE_LABELS: Record<ProgramType, string> = {

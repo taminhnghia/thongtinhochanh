@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v3.2.0';
+export const APP_VERSION = 'v3.3.0';
 export const APP_RELEASE_DATE = '18/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v3.3.0',
+    date: '18/12/2026',
+    summary: 'Đồng bộ linh hoạt Lộ trình chuyển nghề, Bảng lương theo khu vực & 16 tin tuyển dụng thực tế với toàn bộ 108+ khóa học đang tuyển sinh (tự tính học phí, thời lượng, tỷ lệ khớp kỹ năng & tháng hoàn vốn theo khóa người học chọn); bổ sung 6 ảnh khuôn viên/chuyên ngành mới (tổng 17 ảnh không trùng lặp); nâng cấp logo chính thức đa tầng tại Cổng Trường & toàn hệ thống; thêm bộ chuyển đổi song ngữ VI / EN.',
+  },
   {
     version: 'v3.2.0',
     date: '18/12/2026',

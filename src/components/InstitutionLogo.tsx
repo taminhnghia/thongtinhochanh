@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { GENERATED_IMAGES } from '../data/educationData';
 import { CourseProgram, Institution } from '../types/education';
 
@@ -46,6 +46,24 @@ export const OFFICIAL_SCHOOL_DOMAINS: Record<string, string> = {
   'ctu-ct': 'ctu.edu.vn',
 };
 
+// Verified official Wikimedia Commons / Institutional high-resolution crest URLs
+// Automatically falls back to high-res Google FaviconV2 & official domain icons on error
+const OFFICIAL_HIGHRES_LOGOS: Record<string, string> = {
+  ueh: 'https://commons.wikimedia.org/wiki/Special:FilePath/Logo_UEH_xanh.png?width=160',
+  hcmut: 'https://commons.wikimedia.org/wiki/Special:FilePath/HCMUT_official_logo.png?width=160',
+  'rmit-vn': 'https://commons.wikimedia.org/wiki/Special:FilePath/RMIT_University_Logo.svg?width=160',
+  'hust-hn': 'https://commons.wikimedia.org/wiki/Special:FilePath/Logo_Hust.png?width=160',
+  'neu-hn': 'https://commons.wikimedia.org/wiki/Special:FilePath/Logo_NEU.png?width=160',
+  'ftu-cs2': 'https://commons.wikimedia.org/wiki/Special:FilePath/Logo_FTU.png?width=160',
+  'uit-vnu': 'https://commons.wikimedia.org/wiki/Special:FilePath/Logo_UIT_updated.jpg?width=160',
+  'ctu-ct': 'https://commons.wikimedia.org/wiki/Special:FilePath/Can_Tho_University_Logo.png?width=160',
+  'tdtu-hcm': 'https://commons.wikimedia.org/wiki/Special:FilePath/Ton_Duc_Thang_University_logo.png?width=160',
+  'ptit-hn': 'https://commons.wikimedia.org/wiki/Special:FilePath/Logo_PTIT_University.png?width=160',
+  'bc-vn': 'https://commons.wikimedia.org/wiki/Special:FilePath/British_Council_logo.svg?width=160',
+  'fpt-skillking': 'https://commons.wikimedia.org/wiki/Special:FilePath/FPT_Education_logo.svg?width=160',
+  'fpt-aptech': 'https://commons.wikimedia.org/wiki/Special:FilePath/FPT_Education_logo.svg?width=160',
+};
+
 export function extractDomainFromUrl(url?: string): string | null {
   if (!url) return null;
   try {
@@ -56,56 +74,196 @@ export function extractDomainFromUrl(url?: string): string | null {
   }
 }
 
-export function getInstitutionLogoUrl(inst?: Institution): string | null {
-  if (!inst) return null;
-  if (inst.logoUrl) return inst.logoUrl;
+export function getInstitutionLogoCandidates(inst?: Institution): string[] {
+  if (!inst) return [];
+  const candidates: string[] = [];
+
+  // 1. Verified official Wikimedia Commons / Institutional crest (highest crispness)
+  if (OFFICIAL_HIGHRES_LOGOS[inst.id]) {
+    candidates.push(OFFICIAL_HIGHRES_LOGOS[inst.id]);
+  }
+
+  // 2. Explicit custom logoUrl provided in Institution profile (skip legacy s2/favicons if we can try FaviconV2 first)
+  const isLegacyFavicon = inst.logoUrl?.includes('google.com/s2/favicons');
+  if (inst.logoUrl && !isLegacyFavicon && !candidates.includes(inst.logoUrl)) {
+    candidates.unshift(inst.logoUrl);
+  }
+
   const domain =
     OFFICIAL_SCHOOL_DOMAINS[inst.id] || extractDomainFromUrl(inst.website);
-  if (!domain) return null;
-  return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`;
+
+  if (domain) {
+    // 3. Google High-Res FaviconV2 (extracts high-res apple-touch-icon / SVG / PNG directly from school site)
+    candidates.push(
+      `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(
+        `https://${domain}`
+      )}&size=128`
+    );
+    // 4. Google s2 high-res favicon
+    candidates.push(
+      `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`
+    );
+    // 5. DuckDuckGo official domain icon fallback
+    candidates.push(`https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico`);
+  }
+
+  return Array.from(new Set(candidates));
 }
 
+export function getInstitutionLogoUrl(inst?: Institution): string | null {
+  return getInstitutionLogoCandidates(inst)[0] || null;
+}
+
+// Deterministic hash so every course & institution picks a stable, distinct photo from its subject pool
+function stableHash(input: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return Math.abs(hash);
+}
+
+const ALL_CAMPUS_POOL = [
+  GENERATED_IMAGES.universityCourtyard,
+  GENERATED_IMAGES.executiveBoardroom,
+  GENERATED_IMAGES.financeHall,
+  GENERATED_IMAGES.dataAnalyticsStudio,
+  GENERATED_IMAGES.codingLab,
+  GENERATED_IMAGES.aiRoboticsLab,
+  GENERATED_IMAGES.architectureStudio,
+  GENERATED_IMAGES.designStudio,
+  GENERATED_IMAGES.englishClass,
+  GENERATED_IMAGES.languageSeminar,
+  GENERATED_IMAGES.logisticsPort,
+  GENERATED_IMAGES.lawMootCourt,
+  GENERATED_IMAGES.medicalLab,
+  GENERATED_IMAGES.hospitalityHotel,
+  GENERATED_IMAGES.culinary,
+  GENERATED_IMAGES.careerLibrary,
+  GENERATED_IMAGES.heroCampus,
+];
+
+const INSTITUTION_SPECIFIC_BANNERS: Record<string, string> = {
+  ueh: GENERATED_IMAGES.executiveBoardroom,
+  'csc-hcmus': GENERATED_IMAGES.dataAnalyticsStudio,
+  hcmut: GENERATED_IMAGES.aiRoboticsLab,
+  'vus-q1': GENERATED_IMAGES.englishClass,
+  hnau: GENERATED_IMAGES.culinary,
+  dongdu: GENERATED_IMAGES.languageSeminar,
+  'cd-mttt': GENERATED_IMAGES.designStudio,
+  iabm: GENERATED_IMAGES.financeHall,
+  'neu-hn': GENERATED_IMAGES.universityCourtyard,
+  'hust-hn': GENERATED_IMAGES.aiRoboticsLab,
+  'udn-dn': GENERATED_IMAGES.heroCampus,
+  'ussh-flc': GENERATED_IMAGES.careerLibrary,
+  'ftu-cs2': GENERATED_IMAGES.logisticsPort,
+  'hub-hcm': GENERATED_IMAGES.financeHall,
+  'ulaw-hcm': GENERATED_IMAGES.lawMootCourt,
+  hcmute: GENERATED_IMAGES.architectureStudio,
+  'hsu-hcm': GENERATED_IMAGES.hospitalityHotel,
+  'uit-vnu': GENERATED_IMAGES.codingLab,
+  'fpt-skillking': GENERATED_IMAGES.dataAnalyticsStudio,
+  'aof-hn': GENERATED_IMAGES.financeHall,
+  'rmit-vn': GENERATED_IMAGES.executiveBoardroom,
+  'tdtu-hcm': GENERATED_IMAGES.universityCourtyard,
+  'hutech-hcm': GENERATED_IMAGES.codingLab,
+  'vlu-hcm': GENERATED_IMAGES.architectureStudio,
+  'uef-hcm': GENERATED_IMAGES.executiveBoardroom,
+  'ou-hcm': GENERATED_IMAGES.careerLibrary,
+  'hcmue-hcm': GENERATED_IMAGES.heroCampus,
+  'ump-hcm': GENERATED_IMAGES.medicalLab,
+  'ptit-hn': GENERATED_IMAGES.aiRoboticsLab,
+  'bav-hn': GENERATED_IMAGES.dataAnalyticsStudio,
+  'ulis-hn': GENERATED_IMAGES.languageSeminar,
+  'tmu-hn': GENERATED_IMAGES.logisticsPort,
+  'hanu-hn': GENERATED_IMAGES.englishClass,
+  'pace-hcm': GENERATED_IMAGES.executiveBoardroom,
+  'arena-hcm': GENERATED_IMAGES.designStudio,
+  'fpt-aptech': GENERATED_IMAGES.codingLab,
+  'mindx-hcm': GENERATED_IMAGES.dataAnalyticsStudio,
+  'bc-vn': GENERATED_IMAGES.englishClass,
+  'ila-vn': GENERATED_IMAGES.languageSeminar,
+  'ctu-ct': GENERATED_IMAGES.universityCourtyard,
+};
+
 export function resolveInstitutionBanner(inst?: Institution): string {
-  if (inst?.campusImage) return inst.campusImage;
   if (!inst) return GENERATED_IMAGES.universityCourtyard;
-  const id = inst.id;
-  if (id === 'ump-hcm') return GENERATED_IMAGES.medicalLab;
-  if (['csc-hcmus', 'uit-vnu', 'hust-hn', 'ptit-hn', 'fpt-aptech', 'mindx-hcm'].includes(id)) {
-    return GENERATED_IMAGES.codingLab;
+  if (INSTITUTION_SPECIFIC_BANNERS[inst.id]) {
+    return INSTITUTION_SPECIFIC_BANNERS[inst.id];
   }
-  if (['arena-hcm', 'cd-mttt', 'vlu-hcm', 'hsu-hcm'].includes(id)) {
-    return GENERATED_IMAGES.architectureStudio;
+  if (inst.campusImage) return inst.campusImage;
+  return ALL_CAMPUS_POOL[stableHash(inst.id) % ALL_CAMPUS_POOL.length];
+}
+
+// Subject-tailored pools of multiple distinct local photographs so courses in the same category do NOT repeat identical thumbnails
+function getSubjectImagePool(course: CourseProgram): string[] {
+  const text = `${course.title} ${course.subcategory} ${course.certificateName}`.toLowerCase();
+
+  if (text.includes('luật') || text.includes('pháp chế') || text.includes('hợp đồng')) {
+    return [GENERATED_IMAGES.lawMootCourt, GENERATED_IMAGES.executiveBoardroom, GENERATED_IMAGES.careerLibrary];
   }
-  if (['vus-q1', 'ussh-flc', 'bc-vn', 'ila-vn', 'ulis-hn', 'hanu-hn', 'dongdu'].includes(id)) {
-    return GENERATED_IMAGES.englishClass;
+  if (text.includes('xuất nhập khẩu') || text.includes('logistics') || text.includes('chuỗi cung ứng') || text.includes('hải quan')) {
+    return [GENERATED_IMAGES.logisticsPort, GENERATED_IMAGES.executiveBoardroom, GENERATED_IMAGES.financeHall];
   }
-  if (['hnau'].includes(id)) return GENERATED_IMAGES.culinary;
-  if (['ueh', 'hub-hcm', 'aof-hn', 'bav-hn', 'neu-hn', 'pace-hcm', 'ftu-cs2', 'tmu-hn', 'uef-hcm', 'iabm'].includes(id)) {
-    return GENERATED_IMAGES.financeHall;
+  if (text.includes('y dược') || text.includes('bệnh viện') || text.includes('y học') || text.includes('dinh dưỡng') || course.categoryId === 'the-thao-y-hoc') {
+    return [GENERATED_IMAGES.medicalLab, GENERATED_IMAGES.universityCourtyard, GENERATED_IMAGES.careerLibrary];
   }
-  return GENERATED_IMAGES.universityCourtyard;
+  if (text.includes('khách sạn') || text.includes('du lịch') || text.includes('nhà hàng') || text.includes('pha chế') || text.includes('bếp') || course.categoryId === 'du-lich-nhks') {
+    return [GENERATED_IMAGES.hospitalityHotel, GENERATED_IMAGES.culinary, GENERATED_IMAGES.executiveBoardroom];
+  }
+  if (text.includes('ai') || text.includes('robot') || text.includes('tự động hóa') || text.includes('an toàn') || text.includes('bảo mật')) {
+    return [GENERATED_IMAGES.aiRoboticsLab, GENERATED_IMAGES.dataAnalyticsStudio, GENERATED_IMAGES.codingLab];
+  }
+  if (text.includes('data') || text.includes('power bi') || text.includes('python') || text.includes('fintech') || text.includes('phân tích dữ liệu')) {
+    return [GENERATED_IMAGES.dataAnalyticsStudio, GENERATED_IMAGES.codingLab, GENERATED_IMAGES.aiRoboticsLab];
+  }
+  if (text.includes('đồ họa') || text.includes('ui/ux') || text.includes('figma') || text.includes('kiến trúc') || text.includes('3d') || text.includes('multimedia') || course.categoryId === 'van-hoa-nghe-thuat') {
+    return [GENERATED_IMAGES.designStudio, GENERATED_IMAGES.architectureStudio, GENERATED_IMAGES.codingLab];
+  }
+  if (course.categoryId === 'cntt-do-hoa') {
+    return [GENERATED_IMAGES.codingLab, GENERATED_IMAGES.aiRoboticsLab, GENERATED_IMAGES.dataAnalyticsStudio, GENERATED_IMAGES.architectureStudio];
+  }
+  if (text.includes('mba') || text.includes('ceo') || text.includes('lãnh đạo') || text.includes('quản trị')) {
+    return [GENERATED_IMAGES.executiveBoardroom, GENERATED_IMAGES.universityCourtyard, GENERATED_IMAGES.financeHall];
+  }
+  if (course.categoryId === 'tai-chinh') {
+    return [GENERATED_IMAGES.financeHall, GENERATED_IMAGES.dataAnalyticsStudio, GENERATED_IMAGES.executiveBoardroom];
+  }
+  if (course.categoryId === 'kinh-doanh') {
+    return [GENERATED_IMAGES.executiveBoardroom, GENERATED_IMAGES.logisticsPort, GENERATED_IMAGES.financeHall, GENERATED_IMAGES.careerLibrary];
+  }
+  if (course.categoryId === 'tieng-anh') {
+    return [GENERATED_IMAGES.englishClass, GENERATED_IMAGES.languageSeminar, GENERATED_IMAGES.heroCampus, GENERATED_IMAGES.universityCourtyard];
+  }
+  if (course.categoryId === 'ngon-ngu') {
+    return [GENERATED_IMAGES.languageSeminar, GENERATED_IMAGES.englishClass, GENERATED_IMAGES.careerLibrary];
+  }
+  if (course.categoryId === 'ky-nang') {
+    return [GENERATED_IMAGES.careerLibrary, GENERATED_IMAGES.executiveBoardroom, GENERATED_IMAGES.heroCampus];
+  }
+  if (course.categoryId === 'dai-han') {
+    return [GENERATED_IMAGES.universityCourtyard, GENERATED_IMAGES.heroCampus, GENERATED_IMAGES.executiveBoardroom, GENERATED_IMAGES.lawMootCourt];
+  }
+  return ALL_CAMPUS_POOL;
 }
 
 export function resolveCourseImage(
   course: CourseProgram,
   inst?: Institution
 ): string {
-  if (course.image) return course.image;
-  const cat = course.categoryId;
-  if (cat === 'the-thao-y-hoc') return GENERATED_IMAGES.medicalLab;
-  if (cat === 'cntt-do-hoa') {
-    return course.subcategory.toLowerCase().includes('đồ họa')
-      ? GENERATED_IMAGES.architectureStudio
-      : GENERATED_IMAGES.codingLab;
+  // Preserve custom user-uploaded external/data URLs when schools publish custom photos
+  if (
+    course.image &&
+    !course.image.startsWith('/src/assets/images/')
+  ) {
+    return course.image;
   }
-  if (cat === 'tieng-anh') return GENERATED_IMAGES.englishClass;
-  if (cat === 'ngon-ngu') return GENERATED_IMAGES.languageSeminar;
-  if (cat === 'du-lich-nhks') return GENERATED_IMAGES.culinary;
-  if (cat === 'tai-chinh' || cat === 'kinh-doanh') return GENERATED_IMAGES.financeHall;
-  if (cat === 'van-hoa-nghe-thuat') return GENERATED_IMAGES.designStudio;
-  if (cat === 'ky-nang') return GENERATED_IMAGES.careerLibrary;
-  if (cat === 'nghe-pho-thong') return GENERATED_IMAGES.architectureStudio;
-  return resolveInstitutionBanner(inst);
+
+  const pool = getSubjectImagePool(course);
+  const hash = stableHash(`${course.id}-${course.code}-${course.institutionId}`);
+  const picked = pool[hash % pool.length];
+  return picked || resolveInstitutionBanner(inst);
 }
 
 interface InstitutionLogoProps {
@@ -128,12 +286,19 @@ export function InstitutionLogo({
   selected = false,
   className = '',
 }: InstitutionLogoProps) {
-  const [failed, setFailed] = useState(false);
-  const logoSrc = getInstitutionLogoUrl(institution);
+  const candidates = getInstitutionLogoCandidates(institution);
+  const candidateKey = `${institution?.id || ''}|${institution?.logoUrl || ''}|${institution?.website || ''}`;
+  const [attemptIndex, setAttemptIndex] = useState(0);
+
+  useEffect(() => {
+    setAttemptIndex(0);
+  }, [candidateKey]);
+
   const accent = institution?.emblemAccent || '#0B3B8C';
   const monogram = institution?.monogram || 'EDU';
+  const activeSrc = candidates[attemptIndex];
 
-  if (logoSrc && !failed) {
+  if (activeSrc) {
     return (
       <span
         className={`inline-flex items-center justify-center bg-white border overflow-hidden shrink-0 p-1 ${SIZE_CLASSES[size]} ${className}`}
@@ -142,11 +307,11 @@ export function InstitutionLogo({
         }}
       >
         <img
-          src={logoSrc}
+          src={activeSrc}
           alt={`Logo ${institution?.shortName || monogram}`}
           referrerPolicy="no-referrer"
           loading="lazy"
-          onError={() => setFailed(true)}
+          onError={() => setAttemptIndex((prev) => prev + 1)}
           className="w-full h-full object-contain"
         />
       </span>

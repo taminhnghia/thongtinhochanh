@@ -7,6 +7,7 @@ import AiSkillGapHub from './components/AiSkillGapHub';
 import B2BTrainingHub from './components/B2BTrainingHub';
 import BrandKitModal from './components/BrandKitModal';
 import CareerTransitionHub from './components/CareerTransitionHub';
+import { useLanguage } from './i18n/LanguageContext';
 import CategoryDirectory from './components/CategoryDirectory';
 import CompareBar from './components/CompareBar';
 import CourseAdvisorModal from './components/CourseAdvisorModal';
@@ -287,6 +288,8 @@ export default function App() {
   const [discoveryTab, setDiscoveryTab] = useState<DiscoveryTabId>('ai-skill-gap');
 
   // Firebase Auth & RBAC state
+  const { lang, t } = useLanguage();
+  const [focusedRoadmapId, setFocusedRoadmapId] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [effectiveRole, setEffectiveRole] = useState<EffectiveAuthRole>({
@@ -1861,6 +1864,7 @@ export default function App() {
                   <CareerTransitionHub
                     allCourses={allCoursesWithDistance}
                     learnerLocation={learnerLocation}
+                    initialRoadmapId={focusedRoadmapId}
                     onSelectCourse={(c) => setSelectedCourseId(c.id)}
                     onSaveCourseIds={handleSaveCourseIdsBatch}
                     onFilterByCategory={(catId) => handleSelectCategory(catId, '')}
@@ -1926,7 +1930,7 @@ export default function App() {
                   ThôngTin<span className="text-[#DC2626]">HọcHành</span>
                 </div>
                 <p className="text-xs text-[#64748B] max-w-md">
-                  Cổng thông tin khóa học, lịch thi chứng chỉ, lộ trình nghề nghiệp &amp; đối tác đào tạo.
+                  {t.footerTagline}
                 </p>
               </div>
             </div>
@@ -1937,7 +1941,7 @@ export default function App() {
                 onClick={() => handleNavigate('home')}
                 className="hover:text-[#0B3B8C] cursor-pointer"
               >
-                Tìm khóa học
+                {t.navFindCourses}
               </button>
               <button
                 type="button"
@@ -1993,10 +1997,12 @@ export default function App() {
 
           <div className="pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#64748B]">
             <span>
-              © 2026 ThôngTinHọcHành ({APP_VERSION}). Chuyên trang tổng hợp giáo dục, nghề nghiệp &amp; tuyển sinh.
+              {t.footerCopyright} ({APP_VERSION})
             </span>
             <span>
-              Dữ liệu tài khoản, trường đào tạo và hồ sơ tuyển sinh được bảo vệ bằng Firestore Security Rules.
+              {lang === 'en'
+                ? 'Account, institution & admissions records protected by Firestore Security Rules.'
+                : 'Dữ liệu tài khoản, trường đào tạo và hồ sơ tuyển sinh được bảo vệ bằng Firestore Security Rules.'}
             </span>
           </div>
         </div>
@@ -2024,6 +2030,10 @@ export default function App() {
         onSignIn={handleSignIn}
         onToggleSave={handleToggleSave}
         onOpenSchoolSubpage={openSchoolSubpage}
+        onOpenCareerRoadmap={(roadmapId) => {
+          if (roadmapId) setFocusedRoadmapId(roadmapId);
+          handleJumpToDiscoveryTab('career');
+        }}
         onRegister={handleRegisterCourse}
         vouchers={vouchers}
         onClose={() => setSelectedCourseId(null)}

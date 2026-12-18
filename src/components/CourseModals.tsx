@@ -24,6 +24,15 @@ import {
   PROGRAM_TYPE_LABELS,
 } from '../data/educationData';
 import { InstitutionLogo, resolveCourseImage } from './InstitutionLogo';
+import {
+  CAREER_ROADMAPS,
+  LIVE_JOB_OPENINGS,
+  MARKET_SALARY_BENCHMARKS,
+} from '../data/careerMarketData';
+import {
+  computeCourseCareerImpact,
+  formatSalaryRangeM,
+} from '../utils/careerSyncEngine';
 import { getAlumniOutcomeForCourse } from '../data/onlineEventsData';
 import {
   createCourseReviewInFirestore,
@@ -64,6 +73,7 @@ interface CourseDetailModalProps {
   onSignIn: () => void;
   onToggleSave: (courseId: string) => void;
   onOpenSchoolSubpage: (institutionId: string) => void;
+  onOpenCareerRoadmap?: (roadmapId?: string) => void;
   onRegister: (
     reg: Omit<CourseRegistration, 'id' | 'createdAt' | 'status' | 'staffNote'>
   ) => Promise<void> | void;
@@ -83,6 +93,7 @@ export function CourseDetailModal({
   onSignIn,
   onToggleSave,
   onOpenSchoolSubpage,
+  onOpenCareerRoadmap,
   onRegister,
   vouchers = [],
   onClose,
@@ -451,6 +462,109 @@ export function CourseDetailModal({
               )}
             </div>
           </dl>
+
+          {/* Dynamic Career Roadmap, City-Adjusted Salary & Live Hiring Impact */}
+          {(() => {
+            const careerImpact = computeCourseCareerImpact(
+              course,
+              MARKET_SALARY_BENCHMARKS,
+              LIVE_JOB_OPENINGS,
+              CAREER_ROADMAPS
+            );
+            return (
+              <div className="p-4 bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0]">
+                  <div>
+                    <p className="text-[11px] font-semibold text-[#0B3B8C]">
+                      Lộ trình Nghề nghiệp &amp; Mặt bằng Lương tại {careerImpact.cityKey}
+                    </p>
+                    <h3 className="font-serif text-sm sm:text-base font-bold text-[#0F172A] mt-0.5">
+                      {careerImpact.matchedRole.roleTitle}
+                    </h3>
+                  </div>
+                  {onOpenCareerRoadmap && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenCareerRoadmap(careerImpact.matchedRoadmap?.id);
+                      }}
+                      className="text-xs font-semibold text-[#DC2626] hover:underline whitespace-nowrap cursor-pointer"
+                    >
+                      Mở Lộ trình &amp; Bảng lương &rarr;
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs tabular-nums">
+                  <div className="bg-white p-2.5 border border-[#E2E8F0] rounded">
+                    <div className="text-[11px] text-[#64748B]">Junior (0–2 năm)</div>
+                    <div className="font-mono font-semibold text-[#0F172A] mt-0.5">
+                      {formatSalaryRangeM(
+                        careerImpact.juniorRangeM[0],
+                        careerImpact.juniorRangeM[1],
+                        'tr'
+                      )}
+                    </div>
+                  </div>
+                  <div className="bg-white p-2.5 border border-[#E2E8F0] rounded">
+                    <div className="text-[11px] text-[#64748B]">Mid (3–5 năm)</div>
+                    <div className="font-mono font-semibold text-[#0B3B8C] mt-0.5">
+                      {formatSalaryRangeM(
+                        careerImpact.midRangeM[0],
+                        careerImpact.midRangeM[1],
+                        'tr'
+                      )}
+                    </div>
+                  </div>
+                  <div className="bg-white p-2.5 border border-[#E2E8F0] rounded">
+                    <div className="text-[11px] text-[#64748B]">Trưởng phòng / QL</div>
+                    <div className="font-mono font-bold text-[#DC2626] mt-0.5">
+                      {formatSalaryRangeM(
+                        careerImpact.managerRangeM[0],
+                        careerImpact.managerRangeM[1],
+                        'tr'
+                      )}
+                    </div>
+                  </div>
+                  <div className="bg-white p-2.5 border border-[#E2E8F0] rounded">
+                    <div className="text-[11px] text-[#64748B]">Hoàn vốn học phí</div>
+                    <div className="font-mono font-bold text-[#15803D] mt-0.5">
+                      ~{careerImpact.estimatedPaybackMonths} tháng
+                    </div>
+                  </div>
+                </div>
+
+                {careerImpact.matchingJobs.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <p className="text-[11px] font-semibold text-[#475569]">
+                      Tuyển dụng đang mở khớp kỹ năng khóa này ({careerImpact.totalOpenSlots} vị trí):
+                    </p>
+                    <div className="divide-y divide-[#E2E8F0] bg-white border border-[#E2E8F0] rounded">
+                      {careerImpact.matchingJobs.slice(0, 2).map((job) => (
+                        <div
+                          key={job.id}
+                          className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-[#0F172A] truncate">
+                              {job.title}
+                            </div>
+                            <div className="text-[11px] text-[#64748B] truncate">
+                              {job.company} · {job.city} · Tuyển {job.openSlots} nhân sự
+                            </div>
+                          </div>
+                          <span className="font-mono font-bold text-[#DC2626] shrink-0 tabular-nums">
+                            {formatSalaryRangeM(job.salaryMinM, job.salaryMaxM, 'tr')}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Interactive Tuition Estimator (Discount & Installment Calculator) */}
           {course.tuitionVnd > 0 && (

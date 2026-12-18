@@ -1,5 +1,6 @@
 import { Menu, X } from 'lucide-react';
 import { useState } from 'react';
+import { useLanguage } from '../i18n/LanguageContext';
 import { ActiveSection, AppView } from '../types/education';
 
 interface HeaderProps {
@@ -11,14 +12,6 @@ interface HeaderProps {
   onOpenPostModal: () => void;
 }
 
-const NAV_ITEMS: { id: ActiveSection | 'storefront' | 'cms'; label: string }[] = [
-  { id: 'home', label: 'Tìm khóa học' },
-  { id: 'events', label: 'Sự kiện & Live' },
-  { id: 'career', label: 'Lộ trình & Lương' },
-  { id: 'storefront', label: 'Cổng Trường' },
-  { id: 'cms', label: 'Quản trị CMS' },
-];
-
 export default function Header({
   appView,
   activeSection,
@@ -27,7 +20,16 @@ export default function Header({
   onOpenCms,
   onOpenPostModal,
 }: HeaderProps) {
+  const { t } = useLanguage();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const navItems: { id: ActiveSection | 'storefront' | 'cms'; label: string }[] = [
+    { id: 'home', label: t.navFindCourses },
+    { id: 'events', label: t.navEvents },
+    { id: 'career', label: t.navCareer },
+    { id: 'storefront', label: t.navStorefront },
+    { id: 'cms', label: t.navCms },
+  ];
 
   const handleNavClick = (target: ActiveSection | 'storefront' | 'cms') => {
     if (target === 'cms') {
@@ -70,7 +72,7 @@ export default function Header({
           aria-label="Điều hướng chính"
           className="hidden lg:flex items-center gap-7 text-[13.5px] font-medium text-[#475569]"
         >
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const isActive =
               item.id === 'cms'
                 ? appView === 'cms'
@@ -101,8 +103,8 @@ export default function Header({
             onClick={onOpenPostModal}
             className="min-h-[38px] px-3.5 sm:px-4 py-1.5 text-xs sm:text-[13px] font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DC2626]"
           >
-            <span className="sm:hidden">Đăng tin</span>
-            <span className="hidden sm:inline">Đăng tin tuyển sinh</span>
+            <span className="sm:hidden">{t.ctaPostShort}</span>
+            <span className="hidden sm:inline">{t.ctaPostFull}</span>
           </button>
 
           <button
@@ -123,7 +125,7 @@ export default function Header({
           aria-label="Điều hướng di động"
           className="lg:hidden border-t border-[#E5E7EB] bg-white px-4 py-2.5 flex flex-col gap-1"
         >
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const isActive =
               item.id === 'cms'
                 ? appView === 'cms'

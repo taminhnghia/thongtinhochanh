@@ -18,8 +18,8 @@ import { APP_VERSION } from '../data/appVersion';
 import {
   GENERATED_IMAGES,
   LEARNER_LOCATIONS,
-  PROGRAM_TYPE_LABELS,
 } from '../data/educationData';
+import { useLanguage } from '../i18n/LanguageContext';
 import {
   AdmissionNews,
   EffectiveAuthRole,
@@ -72,14 +72,6 @@ interface HeroMastheadProps {
   onResetFilters: () => void;
 }
 
-const PROGRAM_TABS: { id: ProgramType | 'all'; label: string }[] = [
-  { id: 'all', label: 'Tất cả' },
-  { id: 'chung-chi', label: PROGRAM_TYPE_LABELS['chung-chi'] },
-  { id: 'chuyen-de', label: PROGRAM_TYPE_LABELS['chuyen-de'] },
-  { id: 'he-dao-tao', label: 'Hệ dài hạn' },
-  { id: 'ky-nang', label: 'Kỹ năng & Thi' },
-];
-
 const QUICK_SEARCH_KEYWORDS = [
   'Python & Power BI',
   'IELTS 6.5+',
@@ -126,8 +118,17 @@ export default function HeroMasthead({
   isSearchMode,
   onResetFilters,
 }: HeroMastheadProps) {
+  const { lang, setLang, t } = useLanguage();
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  const programTabs: { id: ProgramType | 'all'; label: string }[] = [
+    { id: 'all', label: t.tabAllPrograms },
+    { id: 'chung-chi', label: t.tabCert },
+    { id: 'chuyen-de', label: t.tabSpecialty },
+    { id: 'he-dao-tao', label: t.tabDegree },
+    { id: 'ky-nang', label: t.tabSkills },
+  ];
 
   const extraFilterCount =
     (radiusFilter !== 'all' ? 1 : 0) + (selectedInstitutionId !== 'all' ? 1 : 0);
@@ -143,20 +144,56 @@ export default function HeroMasthead({
       <div className="flex flex-wrap items-center justify-between gap-2 py-1.5 border-b border-[#E5E7EB] text-xs text-[#64748B]">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className="font-semibold text-[#0B3B8C]">
-            Tuyển sinh 2026–2027
+            {t.admissionsSeason}
           </span>
           <span aria-hidden="true" className="hidden sm:inline text-[#CBD5E1]">
             ·
           </span>
           <span className="hidden sm:inline tabular-nums">
             <strong className="font-semibold text-[#0F172A]">
-              {(30980 + totalCoursesCount).toLocaleString('vi-VN')}
+              {(30980 + totalCoursesCount).toLocaleString(lang === 'en' ? 'en-US' : 'vi-VN')}
             </strong>{' '}
-            khóa học tại {totalInstitutionsCount} trường &amp; trung tâm uy tín
+            {t.coursesAcrossPrefix} {totalInstitutionsCount} {t.coursesAcrossSuffix}
           </span>
         </div>
 
-        <div className="flex items-center gap-x-3">
+        <div className="flex items-center gap-x-2.5 sm:gap-x-3">
+          {/* Clean VI / EN Language Switcher */}
+          <div
+            role="group"
+            aria-label="Language switcher VI / EN"
+            className="inline-flex items-center p-0.5 bg-[#F1F5F9] border border-[#E2E8F0] rounded-md text-[11px] font-semibold"
+          >
+            <button
+              type="button"
+              onClick={() => setLang('vi')}
+              aria-pressed={lang === 'vi'}
+              className={`px-1.5 py-0.5 rounded transition-colors cursor-pointer whitespace-nowrap ${
+                lang === 'vi'
+                  ? 'bg-white text-[#0B3B8C] shadow-2xs'
+                  : 'text-[#64748B] hover:text-[#0F172A]'
+              }`}
+            >
+              VI
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang('en')}
+              aria-pressed={lang === 'en'}
+              className={`px-1.5 py-0.5 rounded transition-colors cursor-pointer whitespace-nowrap ${
+                lang === 'en'
+                  ? 'bg-white text-[#0B3B8C] shadow-2xs'
+                  : 'text-[#64748B] hover:text-[#0F172A]'
+              }`}
+            >
+              EN
+            </button>
+          </div>
+
+          <span aria-hidden="true" className="hidden sm:inline text-[#CBD5E1]">
+            |
+          </span>
+
           <button
             type="button"
             onClick={onOpenSavedDrawer}
@@ -164,7 +201,7 @@ export default function HeroMasthead({
           >
             <Bookmark className="w-3.5 h-3.5 text-[#0B3B8C]" />
             <span className="tabular-nums">
-              Hồ sơ ({savedCount + registrationsCount})
+              {t.savedProfile} ({savedCount + registrationsCount})
             </span>
           </button>
 
@@ -201,7 +238,7 @@ export default function HeroMasthead({
                   )
                 </span>
                 <span className="font-mono text-[10px] font-normal text-[#64748B] tabular-nums">
-                  Phiên bản {APP_VERSION}
+                  {t.versionLabel} {APP_VERSION}
                 </span>
               </span>
             </button>
@@ -212,8 +249,8 @@ export default function HeroMasthead({
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B8C] hover:text-[#DC2626] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <LogIn className="w-3.5 h-3.5" />
-              <span className="sm:hidden">Đăng nhập</span>
-              <span className="hidden sm:inline">Đăng nhập Google</span>
+              <span className="sm:hidden">{t.signIn}</span>
+              <span className="hidden sm:inline">{lang === 'en' ? 'Sign in with Google' : 'Đăng nhập Google'}</span>
             </button>
           )}
         </div>
@@ -228,9 +265,13 @@ export default function HeroMasthead({
           <h1 className="font-serif text-lg sm:text-[22px] font-bold text-[#0F172A] leading-snug text-balance">
             {isSearchMode
               ? searchQuery.trim()
-                ? `Kết quả cho “${searchQuery.trim()}”`
+                ? lang === 'en'
+                  ? `Results for “${searchQuery.trim()}”`
+                  : `Kết quả cho “${searchQuery.trim()}”`
+                : lang === 'en'
+                ? 'Filtered course results'
                 : 'Kết quả lọc khóa học phù hợp'
-              : 'Tìm khóa học, chứng chỉ uy tín gần bạn nhất'}
+              : t.heroTitle}
           </h1>
 
           <div className="flex flex-wrap items-center gap-2.5 text-xs text-[#64748B] tabular-nums shrink-0">
@@ -238,7 +279,7 @@ export default function HeroMasthead({
               <strong className="font-semibold text-[#0B3B8C]">
                 {matchingCount}
               </strong>{' '}
-              khóa phù hợp
+              {t.matchingCourses}
             </span>
             <span aria-hidden="true" className="text-[#CBD5E1]">
               ·
@@ -253,7 +294,7 @@ export default function HeroMasthead({
                 className="inline-flex items-center gap-1 text-xs font-semibold text-[#DC2626] hover:underline cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
-                Xóa lọc
+                {t.resetFilters}
               </button>
             )}
           </div>
@@ -268,8 +309,8 @@ export default function HeroMasthead({
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Tìm khóa học, chứng chỉ, kỹ năng..."
-              aria-label="Tìm kiếm khóa học"
+              placeholder={t.searchPlaceholder}
+              aria-label={t.searchPlaceholder}
               className="w-full h-11 pl-10 pr-8 text-[13.5px] bg-transparent text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none"
             />
             {searchQuery && (
@@ -304,7 +345,7 @@ export default function HeroMasthead({
                 )}
                 {LEARNER_LOCATIONS.map((loc) => (
                   <option key={loc.id} value={loc.id}>
-                    Gần {loc.label}
+                    {t.nearPrefix} {loc.label}
                   </option>
                 ))}
               </select>
@@ -355,12 +396,12 @@ export default function HeroMasthead({
               onChange={(e) => onRadiusChange(e.target.value)}
               className="w-full h-11 px-3 text-[13px] bg-transparent text-[#334155] focus:outline-none cursor-pointer"
             >
-              <option value="all">Mọi khoảng cách</option>
-              <option value="2">Trong vòng 2 km</option>
-              <option value="5">Trong vòng 5 km</option>
-              <option value="10">Trong vòng 10 km</option>
-              <option value="20">Trong vòng 20 km</option>
-              <option value="online">Chỉ lớp trực tuyến</option>
+              <option value="all">{t.allDistances}</option>
+              <option value="2">{lang === 'en' ? 'Within 2 km' : 'Trong vòng 2 km'}</option>
+              <option value="5">{lang === 'en' ? 'Within 5 km' : 'Trong vòng 5 km'}</option>
+              <option value="10">{lang === 'en' ? 'Within 10 km' : 'Trong vòng 10 km'}</option>
+              <option value="20">{lang === 'en' ? 'Within 20 km' : 'Trong vòng 20 km'}</option>
+              <option value="online">{lang === 'en' ? 'Online classes only' : 'Chỉ lớp trực tuyến'}</option>
             </select>
           </div>
 
@@ -376,7 +417,7 @@ export default function HeroMasthead({
               onChange={(e) => onSelectInstitutionId(e.target.value)}
               className="w-full h-11 px-3 text-[13px] bg-transparent text-[#334155] focus:outline-none cursor-pointer truncate"
             >
-              <option value="all">Tất cả trường</option>
+              <option value="all">{t.allSchools}</option>
               {institutions.map((inst) => (
                 <option key={inst.id} value={inst.id}>
                   {inst.shortName} ({inst.district})
@@ -393,7 +434,7 @@ export default function HeroMasthead({
               className="w-full lg:w-auto min-h-[36px] px-4 py-1.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#092C6B] rounded-md transition-colors whitespace-nowrap cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              Gợi ý khóa 30s
+              {t.advisor30s}
             </button>
           </div>
         </div>
@@ -416,7 +457,7 @@ export default function HeroMasthead({
             aria-label="Phân loại chương trình đào tạo"
             className="flex items-center gap-4 sm:gap-5 overflow-x-auto no-scrollbar"
           >
-            {PROGRAM_TABS.map((tab) => {
+            {programTabs.map((tab) => {
               const active = selectedProgramType === tab.id;
               return (
                 <button
@@ -450,7 +491,13 @@ export default function HeroMasthead({
                 }`}
               >
                 <Compass className="w-3.5 h-3.5" />
-                {showRadar ? 'Ẩn bản đồ' : 'Bản đồ'}
+                {showRadar
+                  ? lang === 'en'
+                    ? 'Hide Map'
+                    : 'Ẩn bản đồ'
+                  : lang === 'en'
+                  ? 'Map'
+                  : 'Bản đồ'}
               </button>
 
               <span aria-hidden="true" className="text-[#E2E8F0]">
@@ -476,13 +523,13 @@ export default function HeroMasthead({
                 className="inline-flex items-center gap-1 font-medium text-[#475569] hover:text-[#0B3B8C] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               >
                 <GraduationCap className="w-3.5 h-3.5 text-[#0B3B8C]" />
-                Công cụ học viên
+                {t.learnerTools}
               </button>
             </div>
 
             <div className="flex items-center gap-1.5 pl-2 lg:border-l lg:border-[#E2E8F0] shrink-0">
               <label htmlFor="sort-mode" className="text-[#94A3B8] whitespace-nowrap">
-                Xếp theo:
+                {t.sortLabel}
               </label>
               <select
                 id="sort-mode"
@@ -490,10 +537,10 @@ export default function HeroMasthead({
                 onChange={(e) => onSortModeChange(e.target.value as SortMode)}
                 className="py-0.5 pr-1 text-xs font-semibold bg-transparent text-[#0F172A] cursor-pointer focus:outline-none"
               >
-                <option value="distance">Gần bạn nhất</option>
-                <option value="date">Sắp khai giảng</option>
-                <option value="tuition">Học phí thấp</option>
-                <option value="views">Xem nhiều nhất</option>
+                <option value="distance">{t.sortDistance}</option>
+                <option value="date">{t.sortDate}</option>
+                <option value="tuition">{t.sortTuition}</option>
+                <option value="views">{t.sortViews}</option>
               </select>
             </div>
           </div>

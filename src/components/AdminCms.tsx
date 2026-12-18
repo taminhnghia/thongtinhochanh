@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import SchoolGrowthTools from './SchoolGrowthTools';
+import { InstitutionLogo } from './InstitutionLogo';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CATEGORY_GROUPS,
@@ -1688,15 +1689,7 @@ export default function AdminCms({
                     className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#FAF9F6]"
                   >
                     <div className="flex items-center gap-3.5 min-w-0">
-                      <div
-                        className="w-11 h-11 border flex items-center justify-center font-serif text-xs font-bold shrink-0 bg-white"
-                        style={{
-                          borderColor: inst.emblemAccent,
-                          color: inst.emblemAccent,
-                        }}
-                      >
-                        {inst.monogram}
-                      </div>
+                      <InstitutionLogo institution={inst} size="md" />
                       <div className="min-w-0">
                         <div className="text-sm font-semibold text-[#18181B] truncate">
                           {inst.name}

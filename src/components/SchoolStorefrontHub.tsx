@@ -40,6 +40,8 @@ import {
   TrainingSystem,
 } from '../types/education';
 import { formatVnd, parseDateParts } from '../utils/distance';
+import { useLanguage } from '../i18n/LanguageContext';
+import { InstitutionLogo } from './InstitutionLogo';
 
 type StorefrontTab = 'courses' | 'profile' | 'inbox' | 'marketing';
 
@@ -123,6 +125,7 @@ export default function SchoolStorefrontHub({
       institutions[0]?.id ||
       'ueh'
   );
+  const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<StorefrontTab>('courses');
   const [toast, setToast] = useState<string | null>(null);
 
@@ -521,14 +524,14 @@ export default function SchoolStorefrontHub({
             className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0F172A] bg-white hover:bg-[#EEF4FF] hover:text-[#0B3B8C] border border-[#CBD5E1] rounded-lg transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Về trang chủ
+            {t.storefrontBack}
           </button>
           <div>
             <p className="text-[11px] font-semibold text-[#DC2626] uppercase tracking-wider">
-              Cổng Đối tác Đào tạo · School Partner Hub
+              {t.storefrontKicker}
             </p>
             <h1 className="font-serif text-xl sm:text-2xl font-bold text-[#0F172A]">
-              Quản lý Hồ sơ Trường &amp; Đăng Khóa học
+              {t.storefrontTitle}
             </h1>
           </div>
         </div>
@@ -546,7 +549,7 @@ export default function SchoolStorefrontHub({
             >
               {institutions.map((inst) => (
                 <option key={inst.id} value={inst.id}>
-                  Đơn vị: {inst.shortName} ({inst.district})
+                  {t.storefrontSelectLabel}: {inst.shortName} ({inst.district})
                 </option>
               ))}
             </select>
@@ -559,7 +562,7 @@ export default function SchoolStorefrontHub({
               className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#0B3B8C] bg-[#EEF4FF] hover:bg-[#DCE8FF] border border-[#BFDBFE] rounded-lg transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              Thêm Trường / Trung tâm
+              {t.storefrontAddSchool}
             </button>
           )}
 
@@ -569,10 +572,38 @@ export default function SchoolStorefrontHub({
             className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#DC2626] rounded-lg transition-colors cursor-pointer"
           >
             <ExternalLink className="w-3.5 h-3.5" />
-            Xem trang Hồ sơ Trường
+            {t.storefrontViewPublic}
           </button>
         </div>
       </div>
+
+      {/* Quick Visual Partner Logo Strip for Multi-School Switching */}
+      {!isLockedToManagedSchool && institutions.length > 1 && (
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {institutions.slice(0, 24).map((inst) => {
+            const active = inst.id === selectedSchool.id;
+            return (
+              <button
+                key={inst.id}
+                type="button"
+                onClick={() => {
+                  setCreatingNewSchool(false);
+                  setSelectedSchoolId(inst.id);
+                }}
+                title={inst.name}
+                className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs transition-colors shrink-0 cursor-pointer ${
+                  active
+                    ? 'bg-[#EEF4FF] border-[#0B3B8C] text-[#0B3B8C] font-semibold'
+                    : 'bg-white border-[#E2E8F0] text-[#475569] hover:border-[#0B3B8C]'
+                }`}
+              >
+                <InstitutionLogo institution={inst} size="xs" selected={active} />
+                <span className="max-w-[130px] truncate">{inst.shortName}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {toast && (
         <div className="p-3 rounded-xl bg-[#EEF4FF] border border-[#BFDBFE] text-xs font-semibold text-[#0B3B8C] flex items-center justify-between gap-3">
@@ -594,15 +625,12 @@ export default function SchoolStorefrontHub({
       <div className="bg-white border border-[#E2E8F0] border-t-2 border-t-[#0B3B8C] rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-[#E2E8F0]">
           <div className="flex items-center gap-3.5 min-w-0">
-            <div
-              className="w-12 h-12 rounded-lg border-2 flex items-center justify-center font-serif text-sm font-bold shrink-0 bg-[#F8FAFC]"
-              style={{
-                borderColor: selectedSchool.emblemAccent,
-                color: selectedSchool.emblemAccent,
-              }}
-            >
-              {selectedSchool.monogram}
-            </div>
+            <InstitutionLogo
+              institution={selectedSchool}
+              size="lg"
+              selected
+              className="shadow-xs"
+            />
             <div className="min-w-0">
               <div className="text-xs text-[#64748B]">
                 <span className="font-semibold text-[#0B3B8C]">{selectedSchool.type}</span> ·{' '}

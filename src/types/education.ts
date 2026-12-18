@@ -233,9 +233,11 @@ export interface CareerRoadmapStage {
   stageNumber: number;
   title: string;
   duration: string;
+  durationMonths?: number;
   objective: string;
   skillsGained: string[];
   courseIds: string[];
+  matchKeywords?: string[];
   fallbackCategoryId: string;
 }
 
@@ -248,12 +250,18 @@ export interface CareerRoadmap {
   summary: string;
   currentSalaryM: string;
   targetSalaryM: string;
+  baseCurrentMinM?: number;
+  baseCurrentMaxM?: number;
+  baseTargetMinM?: number;
+  baseTargetMaxM?: number;
   salaryJumpPercent: string;
   marketDemandTag: string;
   hiringVolumeNote: string;
   estimatedMonths: string;
   estimatedBudgetVnd: number;
   roiPaybackNote: string;
+  matchKeywords?: string[];
+  recommendedCategoryIds?: string[];
   transferableSkills: string[];
   missingSkills: { name: string; priority: 'Bắt buộc' | 'Tăng lợi thế' }[];
   stages: CareerRoadmapStage[];
@@ -266,11 +274,38 @@ export interface MarketSalaryRole {
   juniorSalaryM: string;
   midSalaryM: string;
   managerSalaryM: string;
+  juniorRangeM?: [number, number];
+  midRangeM?: [number, number];
+  managerRangeM?: [number, number];
   demandGrowth: string;
   demandLevel: 'Rất cao' | 'Cao' | 'Ổn định';
   openJobsEstimate: string;
+  openJobsCount?: number;
   topSkills: string[];
+  matchKeywords?: string[];
   recommendedCategoryId: string;
+  relatedRoadmapId?: string;
+}
+
+export interface LiveJobOpening {
+  id: string;
+  title: string;
+  company: string;
+  companySector: string;
+  industry: string;
+  city: 'TP.HCM' | 'Hà Nội' | 'Đà Nẵng' | 'Cần Thơ' | 'Remote';
+  workMode: 'Tại văn phòng' | 'Hybrid' | 'Remote';
+  level: 'Junior (0–2 năm)' | 'Mid (2–5 năm)' | 'Senior / Quản lý';
+  salaryMinM: number;
+  salaryMaxM: number;
+  openSlots: number;
+  postedDaysAgo: number;
+  urgent?: boolean;
+  requiredSkills: string[];
+  preferredCertificates: string[];
+  matchKeywords: string[];
+  recommendedCategoryIds: string[];
+  relatedRoadmapId?: string;
 }
 
 export interface KnowledgeGuide {
