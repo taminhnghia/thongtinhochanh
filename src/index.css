@@ -97,3 +97,12 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+@media print {
+  header, footer, nav, [role="region"] {
+    display: none !important;
+  }
+  body {
+    background: #FFFFFF !important;
+  }
+}

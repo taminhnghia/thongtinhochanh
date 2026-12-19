@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v3.4.0';
-export const APP_RELEASE_DATE = '18/12/2026';
+export const APP_VERSION = 'v3.5.0';
+export const APP_RELEASE_DATE = '19/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v3.5.0',
+    date: '19/12/2026',
+    summary: 'Ra mắt Kho Thư viện Sách Giáo dục & Trình đọc PDF Cá nhân: 12 đầu sách & giáo trình đa chương (4 bìa minh họa nghệ thuật tuyển chọn + 8 đầu sách bìa vải biên tập) thuộc 5 chuyên đề (AI & Dữ liệu, Kinh doanh, IELTS/VSTEP, Tài chính & Pháp chế, Tuyển sinh & Kỹ năng); trình đọc E-book với 4 nền giấy (Giấy kem / Sáng / Sepia / Ban đêm), chỉnh cỡ chữ, mục lục chương, nghe sách nói Audio, ghi chú lề lưu tự động, tải bản Markdown (.md) và in/xuất PDF; hỗ trợ kéo-thả tệp PDF từ máy tính hoặc gắn liên kết PDF trực tuyến vào Tủ PDF cá nhân.',
+  },
   {
     version: 'v3.4.0',
     date: '18/12/2026',

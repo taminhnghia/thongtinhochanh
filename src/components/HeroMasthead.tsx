@@ -68,6 +68,7 @@ interface HeroMastheadProps {
   onOpenAdvisor: () => void;
   onJumpToCareer: () => void;
   onJumpToFlashSeats?: () => void;
+  onJumpToLibrary?: () => void;
   onOpenUtility: (tab: UtilityTab) => void;
   onOpenLearnerTool: (tab: LearnerToolTab) => void;
   isSearchMode: boolean;
@@ -116,6 +117,7 @@ export default function HeroMasthead({
   onOpenAdvisor,
   onJumpToCareer,
   onJumpToFlashSeats,
+  onJumpToLibrary,
   onOpenUtility,
   onOpenLearnerTool,
   isSearchMode,
@@ -602,7 +604,16 @@ export default function HeroMasthead({
                     Lịch khai giảng minh bạch, cơ sở gần nhà &amp; lộ trình tăng thu nhập thực tế
                   </h2>
                 </div>
-                <div className="flex items-center gap-3 shrink-0 text-xs font-semibold">
+                <div className="flex flex-wrap items-center gap-3 shrink-0 text-xs font-semibold">
+                  {onJumpToLibrary && (
+                    <button
+                      type="button"
+                      onClick={onJumpToLibrary}
+                      className="text-white hover:text-amber-300 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      {lang === 'en' ? 'Book & PDF Library →' : 'Thư viện Sách & PDF →'}
+                    </button>
+                  )}
                   {onJumpToFlashSeats && (
                     <button
                       type="button"

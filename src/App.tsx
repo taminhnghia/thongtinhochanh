@@ -5,6 +5,7 @@ import AffiliatePortalHub from './components/AffiliatePortalHub';
 import AiMockInterviewHub from './components/AiMockInterviewHub';
 import AiSkillGapHub from './components/AiSkillGapHub';
 import B2BTrainingHub from './components/B2BTrainingHub';
+import BookLibraryHub from './components/BookLibraryHub';
 import BrandKitModal from './components/BrandKitModal';
 import CareerTransitionHub from './components/CareerTransitionHub';
 import { useLanguage } from './i18n/LanguageContext';
@@ -155,6 +156,7 @@ const STORAGE_KEYS = {
 };
 
 type DiscoveryTabId =
+  | 'library'
   | 'data-journalism'
   | 'holland-calc'
   | 'ai-skill-gap'
@@ -190,6 +192,7 @@ const DISCOVERY_GROUPS: {
     id: 'pro-tools',
     label: 'Công cụ Vượt trội',
     tabs: [
+      { id: 'library', label: 'Thư viện Sách & PDF', highlight: true },
       { id: 'data-journalism', label: 'Điểm chuẩn 5 năm & Kiểm chứng', highlight: true },
       { id: 'holland-calc', label: 'Holland Kháng AI & Quy đổi', highlight: true },
       { id: 'ai-skill-gap', label: 'AI Đọc CV & Kỹ năng', highlight: true },
@@ -1541,6 +1544,7 @@ export default function App() {
               onOpenAdvisor={() => setAdvisorOpen(true)}
               onJumpToCareer={() => handleNavigate('career')}
               onJumpToFlashSeats={() => handleJumpToDiscoveryTab('flash')}
+              onJumpToLibrary={() => handleJumpToDiscoveryTab('library')}
               onOpenUtility={(tab) => setUtilityModal({ open: true, tab })}
               onOpenLearnerTool={(tab) => setLearnerToolModal({ open: true, tab })}
               onListenAllNews={() =>
@@ -1925,6 +1929,17 @@ export default function App() {
                   </div>
                 )}
 
+                {discoveryTab === 'library' && (
+                  <div className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 pt-2 pb-4">
+                    <BookLibraryHub
+                      onPlayAudio={handlePlayAudio}
+                      onFilterCoursesByCategory={(catId) =>
+                        handleSelectCategory(catId, '')
+                      }
+                    />
+                  </div>
+                )}
+
                 {discoveryTab === 'career' && (
                   <CareerTransitionHub
                     allCourses={allCoursesWithDistance}
@@ -2007,6 +2022,13 @@ export default function App() {
                 className="hover:text-[#0B3B8C] cursor-pointer"
               >
                 {t.navFindCourses}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleJumpToDiscoveryTab('library')}
+                className="font-semibold text-[#DC2626] hover:text-[#0B3B8C] cursor-pointer"
+              >
+                Thư viện Sách &amp; PDF
               </button>
               <button
                 type="button"
