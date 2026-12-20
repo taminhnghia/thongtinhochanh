@@ -44,6 +44,37 @@ export const OFFICIAL_SCHOOL_DOMAINS: Record<string, string> = {
   'bc-vn': 'britishcouncil.vn',
   'ila-vn': 'ila.edu.vn',
   'ctu-ct': 'ctu.edu.vn',
+  // 30 new real institutions (v4.1.0)
+  'kindy-city': 'kindycity.edu.vn',
+  'sakura-montessori': 'sakuramontessori.edu.vn',
+  vinschool: 'vinschool.edu.vn',
+  wellspring: 'wellspring.edu.vn',
+  'olympia-schools': 'theolympiaschools.edu.vn',
+  'nguyen-sieu': 'nguyensieu.edu.vn',
+  'fpt-schools': 'fschool.fpt.edu.vn',
+  'sthc-hcm': 'saigontourist.edu.vn',
+  'fpt-poly': 'caodang.fpt.edu.vn',
+  'caothang-edu': 'caothang.edu.vn',
+  'hce-hcm': 'kthcm.edu.vn',
+  'cd-dulich-sg': 'dulichsaigon.edu.vn',
+  'cd-yte-hn': 'yhn.edu.vn',
+  'vaa-hcm': 'vaa.edu.vn',
+  'uah-hcm': 'uah.edu.vn',
+  'iuh-hcm': 'iuh.edu.vn',
+  'hou-hn': 'hou.edu.vn',
+  'tlu-hn': 'tlu.edu.vn',
+  'ajc-hn': 'ajc.edu.vn',
+  'vimaru-hp': 'vimaru.edu.vn',
+  'ntu-nt': 'ntu.edu.vn',
+  'hueuni-hue': 'hueuni.edu.vn',
+  'ump-vnu': 'ump.vnu.edu.vn',
+  'hcmcons-vn': 'hcmcons.vn',
+  'idp-vn': 'idp.com',
+  'ats-vn': 'ats.org.vn',
+  'pti-vn': 'pti.edu.vn',
+  'dalecarnegie-vn': 'dalecarnegie.com.vn',
+  'apollo-vn': 'apollo.edu.vn',
+  'nttu-hcm': 'ntt.edu.vn',
 };
 
 // Verified official Wikimedia Commons / Institutional high-resolution crest URLs
@@ -62,6 +93,11 @@ const OFFICIAL_HIGHRES_LOGOS: Record<string, string> = {
   'bc-vn': 'https://commons.wikimedia.org/wiki/Special:FilePath/British_Council_logo.svg?width=160',
   'fpt-skillking': 'https://commons.wikimedia.org/wiki/Special:FilePath/FPT_Education_logo.svg?width=160',
   'fpt-aptech': 'https://commons.wikimedia.org/wiki/Special:FilePath/FPT_Education_logo.svg?width=160',
+  'fpt-schools': 'https://commons.wikimedia.org/wiki/Special:FilePath/FPT_Education_logo.svg?width=160',
+  'fpt-poly': 'https://commons.wikimedia.org/wiki/Special:FilePath/FPT_Education_logo.svg?width=160',
+  'iuh-hcm': 'https://commons.wikimedia.org/wiki/Special:FilePath/Logo_IUH.png?width=160',
+  'tlu-hn': 'https://commons.wikimedia.org/wiki/Special:FilePath/Logo_Thuyloi_University.png?width=160',
+  'uah-hcm': 'https://commons.wikimedia.org/wiki/Special:FilePath/Logo_UAH.png?width=160',
 };
 
 export function extractDomainFromUrl(url?: string): string | null {
@@ -142,6 +178,22 @@ const ALL_CAMPUS_POOL = [
   GENERATED_IMAGES.culinary,
   GENERATED_IMAGES.careerLibrary,
   GENERATED_IMAGES.heroCampus,
+  GENERATED_IMAGES.preschoolMontessori,
+  GENERATED_IMAGES.primaryStem,
+  GENERATED_IMAGES.secondaryScience,
+  GENERATED_IMAGES.highschoolSeminar,
+  GENERATED_IMAGES.vocationalWorkshop,
+  GENERATED_IMAGES.studyAbroad,
+  GENERATED_IMAGES.corporateTraining,
+  GENERATED_IMAGES.collegeCampus,
+  GENERATED_IMAGES.pharmacyBiotech,
+  GENERATED_IMAGES.digitalMarketing,
+  GENERATED_IMAGES.cybersecurityLab,
+  GENERATED_IMAGES.musicConservatory,
+  GENERATED_IMAGES.nursingDental,
+  GENERATED_IMAGES.aviationTourism,
+  GENERATED_IMAGES.interiorDesign,
+  GENERATED_IMAGES.baristaBakery,
 ];
 
 const INSTITUTION_SPECIFIC_BANNERS: Record<string, string> = {
@@ -185,6 +237,37 @@ const INSTITUTION_SPECIFIC_BANNERS: Record<string, string> = {
   'bc-vn': GENERATED_IMAGES.englishClass,
   'ila-vn': GENERATED_IMAGES.languageSeminar,
   'ctu-ct': GENERATED_IMAGES.universityCourtyard,
+  // 30 new real institutions (v4.1.0)
+  'kindy-city': GENERATED_IMAGES.preschoolMontessori,
+  'sakura-montessori': GENERATED_IMAGES.preschoolMontessori,
+  vinschool: GENERATED_IMAGES.primaryStem,
+  wellspring: GENERATED_IMAGES.secondaryScience,
+  'olympia-schools': GENERATED_IMAGES.highschoolSeminar,
+  'nguyen-sieu': GENERATED_IMAGES.secondaryScience,
+  'fpt-schools': GENERATED_IMAGES.primaryStem,
+  'sthc-hcm': GENERATED_IMAGES.baristaBakery,
+  'fpt-poly': GENERATED_IMAGES.collegeCampus,
+  'caothang-edu': GENERATED_IMAGES.vocationalWorkshop,
+  'hce-hcm': GENERATED_IMAGES.collegeCampus,
+  'cd-dulich-sg': GENERATED_IMAGES.hospitalityHotel,
+  'cd-yte-hn': GENERATED_IMAGES.nursingDental,
+  'vaa-hcm': GENERATED_IMAGES.aviationTourism,
+  'uah-hcm': GENERATED_IMAGES.interiorDesign,
+  'iuh-hcm': GENERATED_IMAGES.cybersecurityLab,
+  'hou-hn': GENERATED_IMAGES.heroCampus,
+  'tlu-hn': GENERATED_IMAGES.cybersecurityLab,
+  'ajc-hn': GENERATED_IMAGES.digitalMarketing,
+  'vimaru-hp': GENERATED_IMAGES.logisticsPort,
+  'ntu-nt': GENERATED_IMAGES.pharmacyBiotech,
+  'hueuni-hue': GENERATED_IMAGES.universityCourtyard,
+  'ump-vnu': GENERATED_IMAGES.pharmacyBiotech,
+  'hcmcons-vn': GENERATED_IMAGES.musicConservatory,
+  'idp-vn': GENERATED_IMAGES.studyAbroad,
+  'ats-vn': GENERATED_IMAGES.studyAbroad,
+  'pti-vn': GENERATED_IMAGES.corporateTraining,
+  'dalecarnegie-vn': GENERATED_IMAGES.corporateTraining,
+  'apollo-vn': GENERATED_IMAGES.englishClass,
+  'nttu-hcm': GENERATED_IMAGES.nursingDental,
 };
 
 export function resolveInstitutionBanner(inst?: Institution): string {
@@ -200,6 +283,51 @@ export function resolveInstitutionBanner(inst?: Institution): string {
 function getSubjectImagePool(course: CourseProgram): string[] {
   const text = `${course.title} ${course.subcategory} ${course.certificateName}`.toLowerCase();
 
+  if (course.educationLevel === 'mam-non' || text.includes('mầm non') || text.includes('montessori') || text.includes('tiền tiểu học')) {
+    return [GENERATED_IMAGES.preschoolMontessori, GENERATED_IMAGES.primaryStem];
+  }
+  if (course.educationLevel === 'tieu-hoc' || text.includes('tiểu học')) {
+    return [GENERATED_IMAGES.primaryStem, GENERATED_IMAGES.musicConservatory, GENERATED_IMAGES.englishClass];
+  }
+  if (course.educationLevel === 'thcs') {
+    return [GENERATED_IMAGES.secondaryScience, GENERATED_IMAGES.primaryStem, GENERATED_IMAGES.languageSeminar];
+  }
+  if (course.educationLevel === 'thpt') {
+    return [GENERATED_IMAGES.highschoolSeminar, GENERATED_IMAGES.secondaryScience, GENERATED_IMAGES.aiRoboticsLab];
+  }
+  if (course.educationLevel === 'du-hoc' || text.includes('du học')) {
+    return [GENERATED_IMAGES.studyAbroad, GENERATED_IMAGES.heroCampus, GENERATED_IMAGES.collegeCampus];
+  }
+  if (course.educationLevel === 'doanh-nghiep' || text.includes('ceo') || text.includes('chro') || text.includes('okr') || text.includes('in-house')) {
+    return [GENERATED_IMAGES.corporateTraining, GENERATED_IMAGES.executiveBoardroom, GENERATED_IMAGES.financeHall];
+  }
+  if (text.includes('hàng không') || text.includes('tiếp viên') || text.includes('hoạt động bay')) {
+    return [GENERATED_IMAGES.aviationTourism, GENERATED_IMAGES.hospitalityHotel, GENERATED_IMAGES.logisticsPort];
+  }
+  if (text.includes('barista') || text.includes('làm bánh') || text.includes('pastry') || text.includes('cà phê')) {
+    return [GENERATED_IMAGES.baristaBakery, GENERATED_IMAGES.culinary, GENERATED_IMAGES.hospitalityHotel];
+  }
+  if (text.includes('nhạc') || text.includes('piano') || text.includes('thanh nhạc') || text.includes('guitar')) {
+    return [GENERATED_IMAGES.musicConservatory, GENERATED_IMAGES.designStudio];
+  }
+  if (text.includes('nội thất') || text.includes('revit') || text.includes('bim')) {
+    return [GENERATED_IMAGES.interiorDesign, GENERATED_IMAGES.architectureStudio, GENERATED_IMAGES.designStudio];
+  }
+  if (text.includes('an ninh mạng') || text.includes('an toàn thông tin') || text.includes('soc') || text.includes('cyber')) {
+    return [GENERATED_IMAGES.cybersecurityLab, GENERATED_IMAGES.codingLab, GENERATED_IMAGES.dataAnalyticsStudio];
+  }
+  if (text.includes('điều dưỡng') || text.includes('y sĩ') || text.includes('nha khoa') || text.includes('y khoa')) {
+    return [GENERATED_IMAGES.nursingDental, GENERATED_IMAGES.medicalLab, GENERATED_IMAGES.pharmacyBiotech];
+  }
+  if (text.includes('dược') || text.includes('sinh học') || text.includes('thực phẩm')) {
+    return [GENERATED_IMAGES.pharmacyBiotech, GENERATED_IMAGES.medicalLab, GENERATED_IMAGES.nursingDental];
+  }
+  if (text.includes('cnc') || text.includes('cơ khí') || text.includes('ô tô') || text.includes('plc') || text.includes('điện công nghiệp')) {
+    return [GENERATED_IMAGES.vocationalWorkshop, GENERATED_IMAGES.aiRoboticsLab, GENERATED_IMAGES.collegeCampus];
+  }
+  if (text.includes('tiktok') || text.includes('livestream') || text.includes('truyền thông') || text.includes('pr') || text.includes('marketing')) {
+    return [GENERATED_IMAGES.digitalMarketing, GENERATED_IMAGES.executiveBoardroom, GENERATED_IMAGES.designStudio];
+  }
   if (text.includes('luật') || text.includes('pháp chế') || text.includes('hợp đồng')) {
     return [GENERATED_IMAGES.lawMootCourt, GENERATED_IMAGES.executiveBoardroom, GENERATED_IMAGES.careerLibrary];
   }
@@ -207,25 +335,25 @@ function getSubjectImagePool(course: CourseProgram): string[] {
     return [GENERATED_IMAGES.logisticsPort, GENERATED_IMAGES.executiveBoardroom, GENERATED_IMAGES.financeHall];
   }
   if (text.includes('y dược') || text.includes('bệnh viện') || text.includes('y học') || text.includes('dinh dưỡng') || course.categoryId === 'the-thao-y-hoc') {
-    return [GENERATED_IMAGES.medicalLab, GENERATED_IMAGES.universityCourtyard, GENERATED_IMAGES.careerLibrary];
+    return [GENERATED_IMAGES.medicalLab, GENERATED_IMAGES.nursingDental, GENERATED_IMAGES.pharmacyBiotech];
   }
   if (text.includes('khách sạn') || text.includes('du lịch') || text.includes('nhà hàng') || text.includes('pha chế') || text.includes('bếp') || course.categoryId === 'du-lich-nhks') {
-    return [GENERATED_IMAGES.hospitalityHotel, GENERATED_IMAGES.culinary, GENERATED_IMAGES.executiveBoardroom];
+    return [GENERATED_IMAGES.hospitalityHotel, GENERATED_IMAGES.culinary, GENERATED_IMAGES.baristaBakery];
   }
   if (text.includes('ai') || text.includes('robot') || text.includes('tự động hóa') || text.includes('an toàn') || text.includes('bảo mật')) {
-    return [GENERATED_IMAGES.aiRoboticsLab, GENERATED_IMAGES.dataAnalyticsStudio, GENERATED_IMAGES.codingLab];
+    return [GENERATED_IMAGES.aiRoboticsLab, GENERATED_IMAGES.cybersecurityLab, GENERATED_IMAGES.dataAnalyticsStudio];
   }
   if (text.includes('data') || text.includes('power bi') || text.includes('python') || text.includes('fintech') || text.includes('phân tích dữ liệu')) {
     return [GENERATED_IMAGES.dataAnalyticsStudio, GENERATED_IMAGES.codingLab, GENERATED_IMAGES.aiRoboticsLab];
   }
   if (text.includes('đồ họa') || text.includes('ui/ux') || text.includes('figma') || text.includes('kiến trúc') || text.includes('3d') || text.includes('multimedia') || course.categoryId === 'van-hoa-nghe-thuat') {
-    return [GENERATED_IMAGES.designStudio, GENERATED_IMAGES.architectureStudio, GENERATED_IMAGES.codingLab];
+    return [GENERATED_IMAGES.designStudio, GENERATED_IMAGES.interiorDesign, GENERATED_IMAGES.architectureStudio];
   }
   if (course.categoryId === 'cntt-do-hoa') {
-    return [GENERATED_IMAGES.codingLab, GENERATED_IMAGES.aiRoboticsLab, GENERATED_IMAGES.dataAnalyticsStudio, GENERATED_IMAGES.architectureStudio];
+    return [GENERATED_IMAGES.codingLab, GENERATED_IMAGES.cybersecurityLab, GENERATED_IMAGES.dataAnalyticsStudio, GENERATED_IMAGES.collegeCampus];
   }
   if (text.includes('mba') || text.includes('ceo') || text.includes('lãnh đạo') || text.includes('quản trị')) {
-    return [GENERATED_IMAGES.executiveBoardroom, GENERATED_IMAGES.universityCourtyard, GENERATED_IMAGES.financeHall];
+    return [GENERATED_IMAGES.executiveBoardroom, GENERATED_IMAGES.corporateTraining, GENERATED_IMAGES.financeHall];
   }
   if (course.categoryId === 'tai-chinh') {
     return [GENERATED_IMAGES.financeHall, GENERATED_IMAGES.dataAnalyticsStudio, GENERATED_IMAGES.executiveBoardroom];

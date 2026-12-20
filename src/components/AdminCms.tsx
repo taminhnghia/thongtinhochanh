@@ -23,6 +23,7 @@ import ReconciliationPanel from './ReconciliationPanel';
 import { InstitutionLogo } from './InstitutionLogo';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ADMISSION_NEWS,
   CATEGORY_GROUPS,
   LEARNER_LOCATIONS,
   PROGRAM_TYPE_LABELS,
@@ -40,6 +41,7 @@ import {
   publishEditorialPostInFirestore,
   saveInstitutionInFirestore,
   seedInitialCatalog,
+  syncDailyBulletinsToFirestore,
   updateRegistrationInFirestore,
 } from '../services/firestoreService';
 import {
@@ -495,7 +497,7 @@ export default function AdminCms({
           deadline: edDeadline.trim() || undefined,
           venue: edVenue.trim() || undefined,
           highlightMetric: edMetric.trim() || undefined,
-          date: '17/12/2026',
+          date: '19/12/2026',
         },
         user.uid
       );
@@ -1769,13 +1771,48 @@ export default function AdminCms({
           {activeTab === 'editorial' &&
             (effectiveRole.role === 'super_admin' || effectiveRole.role === 'editor') && (
               <div className="bg-white border border-[#E4E1DA] p-5 space-y-5">
-                <div className="pb-3 border-b border-[#E4E1DA]">
-                  <h2 className="font-serif text-xl font-bold text-[#18181B]">
-                    Xuất bản Tin tức &amp; Chuyên trang Quảng cáo Tuyển sinh
-                  </h2>
-                  <p className="text-xs text-[#57534E] mt-0.5">
-                    Cập nhật mục Tin tức Tuyển sinh trên trang nhất và các khung thông báo học bổng / dã ngoại.
-                  </p>
+                <div className="pb-3 border-b border-[#E4E1DA] flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-serif text-xl font-bold text-[#18181B]">
+                      Xuất bản Tin tức &amp; Điểm tin Tuyển sinh Hàng ngày
+                    </h2>
+                    <p className="text-xs text-[#57534E] mt-0.5">
+                      Toàn bộ điểm tin ngày 19/12/2026, thông báo học bổng và chuyên trang được lưu trữ tập trung trong Firestore / Admin CMS.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={loading || !user}
+                    onClick={async () => {
+                      if (!user) return;
+                      setLoading(true);
+                      try {
+                        const daily = ADMISSION_NEWS.filter(
+                          (n) => n.category === 'Điểm tin hàng ngày'
+                        );
+                        const res = await syncDailyBulletinsToFirestore(user, daily);
+                        await onRefreshPublicCatalog();
+                        setActionMessage({
+                          type: 'success',
+                          text: `Đã đồng bộ ${res.syncedCount} điểm tin tuyển sinh hàng ngày (19/12/2026) vào Firestore / Admin CMS.`,
+                        });
+                      } catch (err) {
+                        setActionMessage({
+                          type: 'error',
+                          text:
+                            err instanceof Error
+                              ? err.message.slice(0, 140)
+                              : 'Không thể đồng bộ điểm tin hàng ngày.',
+                        });
+                      } finally {
+                        setLoading(false);
+                      }
+                    }}
+                    className="h-9 px-3.5 text-xs font-semibold text-white bg-[#0F4C81] hover:bg-[#0B3B8C] rounded flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Đồng bộ Điểm tin 19/12/2026
+                  </button>
                 </div>
 
                 <form

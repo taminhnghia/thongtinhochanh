@@ -117,6 +117,7 @@ import {
   LmsEnrollmentState,
   OnlineEventItem,
   PollData,
+  EducationLevel,
   ProgramType,
   RegistrationStatus,
   SchoolQuestionRecord,
@@ -131,6 +132,8 @@ import {
 } from './utils/appRouting';
 import {
   computeCatalogMetrics,
+  EDUCATION_LEVEL_LABELS,
+  inferEducationLevel,
   matchesCatalogFilter,
 } from './utils/catalogCounting';
 import { calculateDistanceKm } from './utils/distance';
@@ -462,6 +465,9 @@ export default function App() {
   const [selectedSubcategory, setSelectedSubcategory] = useState<string>(
     initialFilters.sub || ''
   );
+  const [selectedEducationLevel, setSelectedEducationLevel] = useState<
+    EducationLevel | 'all'
+  >(initialFilters.level || 'all');
   const [sortMode, setSortMode] = useState<SortMode>(
     (initialFilters.sort as SortMode) || 'date'
   );
@@ -531,6 +537,7 @@ export default function App() {
       inst: selectedInstitutionId,
       cat: selectedCategoryId,
       sub: selectedSubcategory,
+      level: selectedEducationLevel,
       radius: radiusFilter,
       sort: sortMode,
       loc: hasUserSelectedLocation ? learnerLocation.id : '',
@@ -546,6 +553,7 @@ export default function App() {
     selectedInstitutionId,
     selectedCategoryId,
     selectedSubcategory,
+    selectedEducationLevel,
     radiusFilter,
     sortMode,
     hasUserSelectedLocation,
@@ -896,6 +904,7 @@ export default function App() {
         selectedInstitutionId,
         selectedCategoryId,
         selectedSubcategory,
+        selectedEducationLevel,
         radiusFilter,
         hasUserSelectedLocation,
       })
@@ -923,10 +932,20 @@ export default function App() {
     selectedInstitutionId,
     selectedCategoryId,
     selectedSubcategory,
+    selectedEducationLevel,
     radiusFilter,
     hasUserSelectedLocation,
     sortMode,
   ]);
+
+  const educationLevelCounts = useMemo(() => {
+    const counts: Partial<Record<EducationLevel, number>> = {};
+    for (const c of allCoursesWithDistance) {
+      const lvl = inferEducationLevel(c);
+      counts[lvl] = (counts[lvl] || 0) + 1;
+    }
+    return counts;
+  }, [allCoursesWithDistance]);
 
   const hasActiveFilters =
     searchQuery.trim().length > 0 ||
@@ -934,6 +953,7 @@ export default function App() {
     selectedInstitutionId !== 'all' ||
     selectedProgramType !== 'all' ||
     selectedCategoryId !== 'all' ||
+    selectedEducationLevel !== 'all' ||
     selectedSubcategory.length > 0;
 
   const handleResetFilters = () => {
@@ -942,6 +962,7 @@ export default function App() {
     setSelectedInstitutionId('all');
     setSelectedProgramType('all');
     setSelectedCategoryId('all');
+    setSelectedEducationLevel('all');
     setSelectedSubcategory('');
     setSortMode('distance');
   };
@@ -1698,6 +1719,46 @@ export default function App() {
                 onClose={() => setShowRadar(false)}
               />
             )}
+
+            <nav
+              aria-label="Lọc theo cấp giáo dục"
+              className="border-b border-[#E4E1DA] bg-[#FAF9F6]"
+            >
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto py-2.5">
+                <span className="text-[11px] font-semibold text-[#57534E] uppercase tracking-wider shrink-0 mr-2">
+                  Cấp học:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedEducationLevel('all')}
+                  className={`px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border-b-2 transition-colors tabular-nums ${
+                    selectedEducationLevel === 'all'
+                      ? 'border-[#0F4C81] text-[#0F4C81] font-semibold'
+                      : 'border-transparent text-[#57534E] hover:text-[#18181B]'
+                  }`}
+                >
+                  Tất cả ({allCoursesWithDistance.length})
+                </button>
+                {(Object.keys(EDUCATION_LEVEL_LABELS) as EducationLevel[]).map((lvl) => {
+                  const count = educationLevelCounts[lvl] || 0;
+                  const active = selectedEducationLevel === lvl;
+                  return (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => setSelectedEducationLevel(active ? 'all' : lvl)}
+                      className={`px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border-b-2 transition-colors tabular-nums ${
+                        active
+                          ? 'border-[#0F4C81] text-[#0F4C81] font-semibold'
+                          : 'border-transparent text-[#57534E] hover:text-[#18181B]'
+                      }`}
+                    >
+                      {EDUCATION_LEVEL_LABELS[lvl]} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+            </nav>
 
             <CourseBoard
               courses={filteredCourses}

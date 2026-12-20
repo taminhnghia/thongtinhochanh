@@ -294,6 +294,52 @@ export async function loadPublicCatalog(): Promise<PublicCatalogResult> {
   }
 }
 
+const FIRESTORE_BATCH_LIMIT = 180;
+
+async function commitInChunks(
+  ops: Array<(batch: ReturnType<typeof writeBatch>) => void>
+): Promise<void> {
+  for (let i = 0; i < ops.length; i += FIRESTORE_BATCH_LIMIT) {
+    const batch = writeBatch(db);
+    const slice = ops.slice(i, i + FIRESTORE_BATCH_LIMIT);
+    slice.forEach((apply) => apply(batch));
+    await batch.commit();
+  }
+}
+
+export async function syncDailyBulletinsToFirestore(
+  adminUser: User,
+  bulletins = ADMISSION_NEWS.filter((n) => n.category === 'Điểm tin hàng ngày')
+): Promise<{ syncedCount: number }> {
+  try {
+    const ops = bulletins.map((news) => (batch: ReturnType<typeof writeBatch>) => {
+      batch.set(
+        doc(db, 'editorialPosts', news.id),
+        {
+          id: news.id,
+          kind: 'news',
+          title: clip(news.title, 200),
+          category: clip(news.category, 80),
+          summary: clip(news.summary, 400),
+          body: news.body.slice(0, 15).map((p) => clip(p, 1000)),
+          ...(news.relatedCategoryId
+            ? { relatedCategoryId: clip(news.relatedCategoryId, 40) }
+            : {}),
+          date: clip(news.date, 24),
+          createdBy: adminUser.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    });
+    await commitInChunks(ops);
+    return { syncedCount: bulletins.length };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'editorialPosts');
+  }
+}
+
 export async function seedInitialCatalog(adminUser: User): Promise<{
   institutionsCount: number;
   coursesCount: number;
@@ -301,10 +347,9 @@ export async function seedInitialCatalog(adminUser: User): Promise<{
 }> {
   // Batch 1: Institutions MUST be committed before courses due to exists() parent invariant
   try {
-    const instBatch = writeBatch(db);
-    for (const inst of INSTITUTIONS) {
+    const instOps = INSTITUTIONS.map((inst) => (batch: ReturnType<typeof writeBatch>) => {
       const ref = doc(db, 'institutions', inst.id);
-      instBatch.set(ref, {
+      batch.set(ref, {
         id: inst.id,
         name: clip(inst.name, 180),
         shortName: clip(inst.shortName, 80),
@@ -327,117 +372,143 @@ export async function seedInitialCatalog(adminUser: User): Promise<{
         ),
         scholarshipNote: clip(
           inst.scholarshipNote ||
-            'Giảm 10% học phí khi đăng ký nhóm hoặc ghi danh trước ngày khai giảng 07 ngày.',
+            'Liên hệ trực tiếp hotline cơ sở đào tạo để xác nhận ưu đãi và học bổng theo từng đợt.',
           400
         ),
         website: clip(inst.website || `https://thongtinhochanh.vn/truong/${inst.id}`, 200),
-        verified: true,
+        verified: Boolean(inst.verified),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-    }
-    await instBatch.commit();
+    });
+    await commitInChunks(instOps);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'institutions');
   }
 
-  // Batch 2: Courses & Editorial Posts & Super Admin role document
+  // Batch 2: Courses & Editorial Posts & Super Admin role document (chunked safely <= 180 ops/batch)
   try {
-    const batch = writeBatch(db);
+    const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+
     for (const c of INITIAL_COURSES) {
-      const ref = doc(db, 'courses', c.id);
-      batch.set(ref, {
-        id: c.id,
-        title: clip(c.title, 200),
-        code: clip(c.code, 32),
-        institutionId: c.institutionId,
-        categoryId: clip(c.categoryId, 40),
-        subcategory: clip(c.subcategory, 80),
-        programType: c.programType,
-        trainingSystem: c.trainingSystem,
-        certificateName: clip(c.certificateName, 200),
-        startDate: clip(c.startDate, 20),
-        scheduleText: clip(c.scheduleText, 140),
-        timeSlot: c.timeSlot,
-        duration: clip(c.duration, 80),
-        tuitionVnd: Number(c.tuitionVnd) || 0,
-        ...(c.tuitionNote ? { tuitionNote: clip(c.tuitionNote, 240) } : {}),
-        targetAudience: clip(c.targetAudience, 260),
-        summary: clip(c.summary, 800),
-        modules: c.modules.slice(0, 12).map((m) => clip(m, 220)),
-        campusName: clip(c.campusName, 140),
-        address: clip(c.address, 240),
-        district: clip(c.district, 60),
-        city: clip(c.city, 60),
-        lat: Number(c.lat),
-        lng: Number(c.lng),
-        isOnline: Boolean(c.isOnline),
-        featured: Boolean(c.featured),
-        mostViewed: Boolean(c.mostViewed),
-        views: Number(c.views) || 0,
-        rating: Number(c.rating) || 4.8,
-        seatsLeft: Number(c.seatsLeft) || 10,
-        ...(c.image ? { image: clip(c.image, 240) } : {}),
-        postedDate: clip(c.postedDate, 20),
-        approvalStatus: 'approved',
-        createdBy: adminUser.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      ops.push((batch) => {
+        const ref = doc(db, 'courses', c.id);
+        batch.set(ref, {
+          id: c.id,
+          title: clip(c.title, 200),
+          code: clip(c.code, 32),
+          institutionId: c.institutionId,
+          categoryId: clip(c.categoryId, 40),
+          subcategory: clip(c.subcategory, 80),
+          programType: c.programType,
+          trainingSystem: c.trainingSystem,
+          certificateName: clip(c.certificateName, 200),
+          startDate: clip(c.startDate, 20),
+          scheduleText: clip(c.scheduleText, 140),
+          timeSlot: c.timeSlot,
+          duration: clip(c.duration, 80),
+          tuitionVnd: Number(c.tuitionVnd) || 0,
+          ...(c.tuitionNote ? { tuitionNote: clip(c.tuitionNote, 240) } : {}),
+          targetAudience: clip(c.targetAudience, 260),
+          summary: clip(c.summary, 800),
+          modules: c.modules.slice(0, 12).map((m) => clip(m, 220)),
+          campusName: clip(c.campusName, 140),
+          address: clip(c.address, 240),
+          district: clip(c.district, 60),
+          city: clip(c.city, 60),
+          lat: Number(c.lat),
+          lng: Number(c.lng),
+          isOnline: Boolean(c.isOnline),
+          featured: Boolean(c.featured),
+          mostViewed: Boolean(c.mostViewed),
+          views: Number(c.views) || 0,
+          rating: Number(c.rating) || 0,
+          seatsLeft: Number(c.seatsLeft) || 0,
+          ...(c.image ? { image: clip(c.image, 240) } : {}),
+          ...(c.programId ? { programId: clip(c.programId, 128) } : {}),
+          ...(c.cohortId ? { cohortId: clip(c.cohortId, 128) } : {}),
+          ...(c.branchId ? { branchId: clip(c.branchId, 128) } : {}),
+          ...(typeof c.classCount === 'number' ? { classCount: c.classCount } : {}),
+          ...(c.educationLevel ? { educationLevel: clip(c.educationLevel, 32) } : {}),
+          ...(c.openAt ? { openAt: clip(c.openAt, 40) } : {}),
+          ...(c.closeAt ? { closeAt: clip(c.closeAt, 40) } : {}),
+          ...(typeof c.isContinuous === 'boolean' ? { isContinuous: c.isContinuous } : {}),
+          ...(typeof c.isPaused === 'boolean' ? { isPaused: c.isPaused } : {}),
+          ...(typeof c.isHidden === 'boolean' ? { isHidden: c.isHidden } : {}),
+          ...(typeof c.isDeleted === 'boolean' ? { isDeleted: c.isDeleted } : {}),
+          ...(typeof c.isDemo === 'boolean' ? { isDemo: c.isDemo } : {}),
+          ...(c.capacity !== undefined ? { capacity: c.capacity } : {}),
+          ...(typeof c.tuitionKnown === 'boolean' ? { tuitionKnown: c.tuitionKnown } : {}),
+          ...(typeof c.feeConfirmed === 'boolean' ? { feeConfirmed: c.feeConfirmed } : {}),
+          dataSource: c.dataSource || 'editorial_seed',
+          verificationStatus: c.verificationStatus || 'pending',
+          postedDate: clip(c.postedDate, 20),
+          approvalStatus: 'approved',
+          createdBy: adminUser.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
       });
     }
 
     for (const news of ADMISSION_NEWS) {
-      batch.set(doc(db, 'editorialPosts', news.id), {
-        id: news.id,
-        kind: 'news',
-        title: clip(news.title, 200),
-        category: clip(news.category, 80),
-        summary: clip(news.summary, 400),
-        body: news.body.slice(0, 15).map((p) => clip(p, 1000)),
-        ...(news.relatedCategoryId
-          ? { relatedCategoryId: clip(news.relatedCategoryId, 40) }
-          : {}),
-        date: clip(news.date, 24),
-        createdBy: adminUser.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      ops.push((batch) => {
+        batch.set(doc(db, 'editorialPosts', news.id), {
+          id: news.id,
+          kind: 'news',
+          title: clip(news.title, 200),
+          category: clip(news.category, 80),
+          summary: clip(news.summary, 400),
+          body: news.body.slice(0, 15).map((p) => clip(p, 1000)),
+          ...(news.relatedCategoryId
+            ? { relatedCategoryId: clip(news.relatedCategoryId, 40) }
+            : {}),
+          date: clip(news.date, 24),
+          createdBy: adminUser.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
       });
     }
 
     for (const ad of CLASSIFIED_NOTICES) {
-      batch.set(doc(db, 'editorialPosts', ad.id), {
-        id: ad.id,
-        kind: 'classified',
-        title: clip(ad.headline, 200),
-        category: clip(ad.kicker, 80),
-        summary: clip(ad.subline, 400),
-        body: ad.details.slice(0, 15).map((p) => clip(p, 1000)),
-        organizer: clip(ad.organizer, 160),
-        deadline: clip(ad.deadline, 80),
-        venue: clip(ad.venue, 180),
-        highlightMetric: clip(ad.highlightMetric, 80),
-        ...(ad.filterCategoryId
-          ? { relatedCategoryId: clip(ad.filterCategoryId, 40) }
-          : {}),
-        date: '16/12/2026',
-        createdBy: adminUser.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      ops.push((batch) => {
+        batch.set(doc(db, 'editorialPosts', ad.id), {
+          id: ad.id,
+          kind: 'classified',
+          title: clip(ad.headline, 200),
+          category: clip(ad.kicker, 80),
+          summary: clip(ad.subline, 400),
+          body: ad.details.slice(0, 15).map((p) => clip(p, 1000)),
+          organizer: clip(ad.organizer, 160),
+          deadline: clip(ad.deadline, 80),
+          venue: clip(ad.venue, 180),
+          highlightMetric: clip(ad.highlightMetric, 80),
+          ...(ad.filterCategoryId
+            ? { relatedCategoryId: clip(ad.filterCategoryId, 40) }
+            : {}),
+          date: '19/12/2026',
+          createdBy: adminUser.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
       });
     }
 
-    batch.set(doc(db, 'userRoles', adminUser.uid), {
-      uid: adminUser.uid,
-      email: clip(adminUser.email || PRIMARY_SUPER_ADMIN_EMAIL, 180),
-      displayName: clip(adminUser.displayName || 'Quản trị viên Hệ thống', 120),
-      role: 'super_admin',
-      managedInstitutionId: '',
-      status: 'active',
-      updatedBy: adminUser.uid,
-      updatedAt: serverTimestamp(),
+    ops.push((batch) => {
+      batch.set(doc(db, 'userRoles', adminUser.uid), {
+        uid: adminUser.uid,
+        email: clip(adminUser.email || PRIMARY_SUPER_ADMIN_EMAIL, 180),
+        displayName: clip(adminUser.displayName || 'Quản trị viên Hệ thống', 120),
+        role: 'super_admin',
+        managedInstitutionId: '',
+        status: 'active',
+        updatedBy: adminUser.uid,
+        updatedAt: serverTimestamp(),
+      });
     });
 
-    await batch.commit();
+    await commitInChunks(ops);
     return {
       institutionsCount: INSTITUTIONS.length,
       coursesCount: INITIAL_COURSES.length,

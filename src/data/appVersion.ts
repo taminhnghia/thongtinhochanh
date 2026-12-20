@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v4.0.0';
+export const APP_VERSION = 'v4.1.0';
 export const APP_RELEASE_DATE = '19/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v4.1.0',
+    date: '19/12/2026',
+    summary: 'Mở rộng thực tế lên 70 cơ sở đào tạo & 229 khóa học (bổ sung 30 trường/trung tâm thực tế và 100 khóa tuyển sinh 2026–2027) phủ trọn 12 cấp học: Mầm non, Tiểu học, THCS, THPT, Trung cấp, Cao đẳng, Đại học, Sau đại học, Khóa ngắn hạn, Chứng chỉ, Du học và Đào tạo doanh nghiệp; tạo mới 16 ảnh lớp học – khuôn viên chuyên biệt (tổng 33 ảnh nền không lặp đơn điệu); gắn logo chính thức & tên miền xác thực cho toàn bộ 30 cơ sở mới; thêm thanh lọc 12 cấp học đồng bộ URL (?level=) và bổ sung 6 điểm tin tuyển sinh hàng ngày (19/12/2026) có nút đồng bộ trực tiếp vào Firestore / Admin CMS.',
+  },
   {
     version: 'v4.0.0',
     date: '19/12/2026',

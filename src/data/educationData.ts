@@ -17,6 +17,10 @@ import {
   EXTRA_REAL_COURSES_2,
   EXTRA_REAL_INSTITUTIONS_2,
 } from './realCoursesExpansion2';
+import {
+  EXTRA_REAL_COURSES_3,
+  EXTRA_REAL_INSTITUTIONS_3,
+} from './realCoursesExpansion3';
 
 export const GENERATED_IMAGES = {
   heroCampus: '/src/assets/images/hero_campus_graduates_1797484250663.jpg',
@@ -36,6 +40,22 @@ export const GENERATED_IMAGES = {
   hospitalityHotel: '/src/assets/images/campus_hospitality_hotel_lab_1797599802493.jpg',
   executiveBoardroom: '/src/assets/images/campus_executive_mba_boardroom_1797599803842.jpg',
   dataAnalyticsStudio: '/src/assets/images/campus_data_analytics_studio_1797599805044.jpg',
+  preschoolMontessori: '/src/assets/images/level_preschool_montessori_1797749507582.jpg',
+  primaryStem: '/src/assets/images/level_primary_stem_1797749506131.jpg',
+  secondaryScience: '/src/assets/images/level_secondary_science_1797749505190.jpg',
+  highschoolSeminar: '/src/assets/images/level_highschool_seminar_1797749507053.jpg',
+  vocationalWorkshop: '/src/assets/images/level_vocational_workshop_1797749508400.jpg',
+  studyAbroad: '/src/assets/images/level_study_abroad_1797749509708.jpg',
+  corporateTraining: '/src/assets/images/level_corporate_training_1797749527742.jpg',
+  collegeCampus: '/src/assets/images/level_college_campus_1797749528001.jpg',
+  pharmacyBiotech: '/src/assets/images/level_pharmacy_biotech_1797749527709.jpg',
+  digitalMarketing: '/src/assets/images/level_digital_marketing_1797749531064.jpg',
+  cybersecurityLab: '/src/assets/images/level_cybersecurity_lab_1797749528782.jpg',
+  musicConservatory: '/src/assets/images/level_music_conservatory_1797749529238.jpg',
+  nursingDental: '/src/assets/images/level_nursing_dental_1797749548995.jpg',
+  aviationTourism: '/src/assets/images/level_aviation_tourism_1797749549516.jpg',
+  interiorDesign: '/src/assets/images/level_interior_design_1797749551815.jpg',
+  baristaBakery: '/src/assets/images/level_barista_bakery_1797749546845.jpg',
 };
 
 export const PROGRAM_TYPE_LABELS: Record<ProgramType, string> = {
@@ -327,6 +347,7 @@ export const INSTITUTIONS: Institution[] = [
   },
   ...EXTRA_REAL_INSTITUTIONS,
   ...EXTRA_REAL_INSTITUTIONS_2,
+  ...EXTRA_REAL_INSTITUTIONS_3,
 ];
 
 export const INITIAL_COURSES: CourseProgram[] = [
@@ -960,12 +981,91 @@ export const INITIAL_COURSES: CourseProgram[] = [
   },
   ...EXTRA_REAL_COURSES,
   ...EXTRA_REAL_COURSES_2,
+  ...EXTRA_REAL_COURSES_3,
 ];
 
 export const ADMISSION_NEWS: AdmissionNews[] = [
   {
-    id: 'news-1',
+    id: 'daily-20261219-01',
     index: '01',
+    title: 'Điểm tin 19/12: Loạt trường Mầm non & Phổ thông Liên cấp mở đăng ký năm học 2026–2027',
+    date: '19/12/2026',
+    category: 'Điểm tin hàng ngày',
+    summary: 'Kindy City, Sakura Montessori, Vinschool, Wellspring, Olympia, Nguyễn Siêu và FPT Schools công bố lịch xét tuyển và tham quan cơ sở.',
+    relatedCategoryId: 'dai-han',
+    body: [
+      'Tính đến ngày 19/12/2026, nhiều hệ thống Mầm non và Phổ thông liên cấp song ngữ/quốc tế tại TP.HCM và Hà Nội đã mở cổng đăng ký tham quan trường (School Tour) và đánh giá năng lực đầu vào cho năm học 2026–2027.',
+      'Phụ huynh quan tâm bậc Mầm non có thể tham khảo chương trình Creative Curriculum (Kindy City) hoặc Montessori chuẩn AMS (Sakura Montessori). Ở bậc Tiểu học – THPT, các lộ trình Cambridge, IBDP và AP tiếp tục được ưu tiên lựa chọn.',
+      'Lưu ý: Mức học phí hiển thị trên cổng là học phí tham khảo theo đợt công bố; phụ huynh nên liên hệ trực tiếp hotline tuyển sinh từng cơ sở để xác nhận biểu phí chính thức và chính sách ưu đãi anh/chị/em.',
+    ],
+  },
+  {
+    id: 'daily-20261219-02',
+    index: '02',
+    title: 'Điểm tin 19/12: Cao đẳng FPT Polytechnic, Cao Thắng, HCE & Saigontourist tuyển sinh thực hành',
+    date: '19/12/2026',
+    category: 'Điểm tin hàng ngày',
+    summary: 'Nhóm trường Trung cấp & Cao đẳng nghề trọng điểm mở rộng chỉ tiêu khối CNTT, Cơ khí – CNC, Ô tô điện, Điều dưỡng và Nhà hàng – Khách sạn.',
+    relatedCategoryId: 'nghe-pho-thong',
+    body: [
+      'Khối giáo dục nghề nghiệp tiếp tục duy trì tỷ trọng 70%–75% thực hành tại xưởng và bệnh viện/khách sạn đối tác. Trường CĐ Kỹ thuật Cao Thắng (Quận 1), CĐ FPT Polytechnic, CĐ Kinh tế TP.HCM (HCE), CĐ Du lịch Sài Gòn, CĐ Y tế Hà Nội và Trung cấp Du lịch Khách sạn Saigontourist (STHC) đang tiếp nhận hồ sơ đợt đầu năm 2027.',
+      'Riêng thí sinh tốt nghiệp THCS có thể cân nhắc hệ phân luồng Trung cấp nghề / 9+ để rút ngắn thời gian tiếp cận nghề nghiệp và hưởng chính sách hỗ trợ học phí theo quy định hiện hành.',
+    ],
+  },
+  {
+    id: 'daily-20261219-03',
+    index: '03',
+    title: 'Điểm tin 19/12: Học viện Hàng không, ĐH Kiến trúc, IUH & Thủy lợi cập nhật lịch xét tuyển',
+    date: '19/12/2026',
+    category: 'Điểm tin hàng ngày',
+    summary: 'Thêm nhiều chỉ tiêu cho các ngành Điều hành bay, Thiết kế nội thất, An toàn thông tin (SOC), AI & Khoa học dữ liệu và Logistics hàng hải.',
+    relatedCategoryId: 'cntt-do-hoa',
+    body: [
+      'Nhóm trường đại học công lập chuyên ngành gồm Học viện Hàng không Việt Nam (VAA), ĐH Kiến trúc TP.HCM (UAH), ĐH Công nghiệp TP.HCM (IUH), ĐH Thủy lợi (TLU), HV Báo chí & Tuyên truyền (AJC), ĐH Hàng hải VN (VMU), ĐH Nha Trang (NTU), ĐH Huế và ĐH Y Dược — ĐHQG Hà Nội vừa được bổ sung dữ liệu tuyển sinh tham khảo cho kỳ 2026–2027.',
+      'Ứng viên cần bằng đại học linh hoạt (văn bằng 2 hoặc vừa làm vừa học) có thể xem thêm các ngành Luật Kinh tế và CNTT đào tạo từ xa E-Learning của ĐH Mở Hà Nội (HOU).',
+    ],
+  },
+  {
+    id: 'daily-20261219-04',
+    index: '04',
+    title: 'Điểm tin 19/12: IDP & ATS mở lịch tư vấn du học Úc, Anh, Canada, Mỹ, New Zealand kỳ 2027',
+    date: '19/12/2026',
+    category: 'Điểm tin hàng ngày',
+    summary: 'Tư vấn 1-1 lộ trình săn học bổng Cử nhân/Thạc sĩ, du học hè 2027 và thi thử IELTS trên máy tính chuẩn khảo thí.',
+    relatedCategoryId: 'tieng-anh',
+    body: [
+      'Các văn phòng tư vấn du học chính thức gồm IDP Education Việt Nam (hotline 1900 6955) và ATS Du học ((028) 3933 4266) đang tiếp nhận lịch hẹn tư vấn miễn phí cho kỳ nhập học tháng 02, 05 và 09/2027.',
+      'Học sinh THCS/THPT muốn rèn trải nghiệm quốc tế sớm có thể theo dõi các chương trình trại hè tiếng Anh – STEM tại Úc, Anh và Singapore dự kiến khởi hành tháng 06/2027.',
+    ],
+  },
+  {
+    id: 'daily-20261219-05',
+    index: '05',
+    title: 'Điểm tin 19/12: Khối Đào tạo Doanh nghiệp PTI, Dale Carnegie & PACE khai giảng lớp Q1/2027',
+    date: '19/12/2026',
+    category: 'Điểm tin hàng ngày',
+    summary: 'Các chuyên đề CEO, CHRO, CCO, Lãnh đạo tạo ảnh hưởng và OKR thực thi ưu tiên học cuối tuần hoặc thiết kế riêng in-house.',
+    relatedCategoryId: 'kinh-doanh',
+    body: [
+      'Đáp ứng kế hoạch phát triển đội ngũ năm 2027 của doanh nghiệp Việt, Học viện Doanh nhân PTI, Dale Carnegie Việt Nam và Học viện Quản lý PACE đồng loạt công bố lịch khai giảng tháng 01–02/2027 cho các lớp quản trị cấp cao và kỹ năng thuyết trình – lãnh đạo.',
+    ],
+  },
+  {
+    id: 'daily-20261219-06',
+    index: '06',
+    title: 'Điểm tin 19/12: Chuẩn hóa dữ liệu 70 cơ sở đào tạo & 229 khóa học trên toàn bộ 12 cấp học',
+    date: '19/12/2026',
+    category: 'Điểm tin hàng ngày',
+    summary: 'Toàn bộ bản ghi mới được gắn nhãn nguồn dữ liệu rõ ràng, lưu trữ & quản trị tập trung trong Admin CMS.',
+    relatedCategoryId: 'dai-han',
+    body: [
+      'Từ bản cập nhật này, cổng ThôngTinHọcHành hỗ trợ lọc xuyên suốt 12 cấp học: Mầm non, Tiểu học, THCS, THPT, Trung cấp, Cao đẳng, Đại học, Sau đại học, Khóa ngắn hạn, Chứng chỉ, Du học và Đào tạo doanh nghiệp.',
+      'Quản trị viên và Biên tập viên có thể vào Admin CMS → tab Tin tức & Quảng cáo để đồng bộ bản tin hàng ngày vào Firestore, chỉnh sửa nội dung, và đối soát số lượng thật theo từng cấp bậc.',
+    ],
+  },
+  {
+    id: 'news-1',
+    index: '07',
     title: 'ĐH Kinh tế TP.HCM công bố lịch xét tuyển Thạc sĩ & Văn bằng 2 đợt đầu năm 2027',
     date: '16/12/2026',
     category: 'Tuyển sinh Sau ĐH',
