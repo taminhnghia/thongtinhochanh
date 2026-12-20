@@ -350,13 +350,15 @@ export function matchesCatalogFilter(
     filter.hasUserSelectedLocation !== false
   ) {
     const maxKm = Number(filter.radiusFilter);
-    if (
-      Number.isFinite(maxKm) &&
-      !course.isOnline &&
-      typeof course.distanceKm === 'number' &&
-      course.distanceKm > maxKm
-    ) {
-      return false;
+    if (Number.isFinite(maxKm) && maxKm > 0) {
+      if (
+        course.isOnline ||
+        typeof course.distanceKm !== 'number' ||
+        !Number.isFinite(course.distanceKm) ||
+        course.distanceKm > maxKm
+      ) {
+        return false;
+      }
     }
   }
   if (filter.searchQuery && filter.searchQuery.trim()) {

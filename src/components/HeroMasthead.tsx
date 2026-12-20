@@ -322,22 +322,63 @@ export default function HeroMasthead({
           </h1>
 
           <div className="flex flex-wrap items-center gap-2.5 text-xs text-[#64748B] tabular-nums shrink-0">
-            <span>
-              <strong className="font-semibold text-[#0B3B8C]">
-                {matchingCount}
-              </strong>{' '}
-              {t.matchingCourses}
-            </span>
-            <span aria-hidden="true" className="text-[#CBD5E1]">
-              ·
-            </span>
-            <span className="font-medium text-[#0F172A]">
-              {hasUserSelectedLocation
-                ? learnerLocation.district
-                : lang === 'en'
-                ? 'All areas'
-                : 'Chưa chọn vị trí'}
-            </span>
+            {radiusFilter === 'online' ? (
+              <span>
+                <strong className="font-semibold text-[#0B3B8C]">
+                  {matchingCount}
+                </strong>{' '}
+                {lang === 'en' ? 'online courses' : 'khóa trực tuyến'}
+              </span>
+            ) : hasUserSelectedLocation && radiusFilter !== 'all' ? (
+              <>
+                <span>
+                  <strong className="font-semibold text-[#0B3B8C]">
+                    {matchingCount}
+                  </strong>{' '}
+                  {lang === 'en'
+                    ? `courses within ${radiusFilter} km`
+                    : `khóa trong ${radiusFilter} km`}
+                </span>
+                <span aria-hidden="true" className="text-[#CBD5E1]">
+                  ·
+                </span>
+                <span className="font-medium text-[#0F172A]">
+                  {learnerLocation.district}
+                </span>
+              </>
+            ) : hasUserSelectedLocation ? (
+              <>
+                <span>
+                  <strong className="font-semibold text-[#0B3B8C]">
+                    {matchingCount}
+                  </strong>{' '}
+                  {lang === 'en' ? 'courses (all areas)' : 'khóa (mọi khu vực)'}
+                </span>
+                <span aria-hidden="true" className="text-[#CBD5E1]">
+                  ·
+                </span>
+                <span className="font-medium text-[#0F172A]">
+                  {lang === 'en'
+                    ? `nearest ${learnerLocation.district}`
+                    : `xếp gần ${learnerLocation.district}`}
+                </span>
+              </>
+            ) : (
+              <>
+                <span>
+                  <strong className="font-semibold text-[#0B3B8C]">
+                    {matchingCount}
+                  </strong>{' '}
+                  {t.matchingCourses}
+                </span>
+                <span aria-hidden="true" className="text-[#CBD5E1]">
+                  ·
+                </span>
+                <span className="font-medium text-[#0F172A]">
+                  {lang === 'en' ? 'All areas' : 'Chưa chọn vị trí'}
+                </span>
+              </>
+            )}
             {isSearchMode && (
               <button
                 type="button"

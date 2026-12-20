@@ -13,6 +13,7 @@ import {
   formatTuitionDisplay,
   getRemainingSeats,
   getVerifiedOutcomeIfPublishable,
+  matchesCatalogFilter,
   normalizeVietnameseText,
 } from '../src/utils/catalogCounting';
 import {
@@ -323,4 +324,36 @@ test('Shareable URLs, legacy hash compatibility, and URL filter serialization', 
   assert.equal(parsed.inst, 'ueh');
   assert.equal(parsed.radius, '5');
   assert.equal(parsed.sort, 'tuition');
+});
+
+test('Location radius filter excludes online & out-of-range courses and differentiates locations', () => {
+  const onlineCourse = { ...makeCourse({ id: 'online-1', isOnline: true }), distanceKm: 0 };
+  const tanBinhCourse = { ...makeCourse({ id: 'tb-1', district: 'Tân Bình' }), distanceKm: 2.4 };
+  const district1Course = { ...makeCourse({ id: 'q1-1', district: 'Quận 1' }), distanceKm: 8.6 };
+  const missingDistCourse = makeCourse({ id: 'nodist-1' });
+  const catalog = [onlineCourse, tanBinhCourse, district1Course, missingDistCourse];
+
+  // Strict 5 km radius keeps only in-person courses within 5 km
+  const within5km = catalog.filter((c) =>
+    matchesCatalogFilter(c, { radiusFilter: '5', hasUserSelectedLocation: true })
+  );
+  assert.deepEqual(within5km.map((c) => c.id), ['tb-1']);
+
+  // Online-only filter keeps only online courses
+  const onlineOnly = catalog.filter((c) =>
+    matchesCatalogFilter(c, { radiusFilter: 'online', hasUserSelectedLocation: true })
+  );
+  assert.deepEqual(onlineOnly.map((c) => c.id), ['online-1']);
+
+  // Nationwide ('all') returns all courses regardless of distance
+  const allAreas = catalog.filter((c) =>
+    matchesCatalogFilter(c, { radiusFilter: 'all', hasUserSelectedLocation: true })
+  );
+  assert.equal(allAreas.length, 4);
+
+  // If user has NOT selected a location yet, numeric radius does not unexpectedly drop courses
+  const beforeSelect = catalog.filter((c) =>
+    matchesCatalogFilter(c, { radiusFilter: '5', hasUserSelectedLocation: false })
+  );
+  assert.equal(beforeSelect.length, 4);
 });

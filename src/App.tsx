@@ -441,9 +441,13 @@ export default function App() {
   const [compareCourseIds, setCompareCourseIds] = useState<string[]>([]);
 
   // Proximity & filtering state (do NOT assume Quận 1 until user selects a location)
-  const [learnerLocation, setLearnerLocation] = useState<LearnerLocation>(
-    LEARNER_LOCATIONS[0]
-  );
+  const [learnerLocation, setLearnerLocation] = useState<LearnerLocation>(() => {
+    if (initialFilters.loc) {
+      const matched = LEARNER_LOCATIONS.find((l) => l.id === initialFilters.loc);
+      if (matched) return { ...matched, isUserSelected: true };
+    }
+    return LEARNER_LOCATIONS[0];
+  });
   const [hasUserSelectedLocation, setHasUserSelectedLocation] = useState<boolean>(
     Boolean(initialFilters.loc)
   );
@@ -938,14 +942,38 @@ export default function App() {
     sortMode,
   ]);
 
-  const educationLevelCounts = useMemo(() => {
+  const { educationLevelCounts, totalForEducationLevels } = useMemo(() => {
     const counts: Partial<Record<EducationLevel, number>> = {};
+    let total = 0;
     for (const c of allCoursesWithDistance) {
+      if (
+        !matchesCatalogFilter(c, {
+          searchQuery,
+          selectedProgramType,
+          selectedInstitutionId,
+          selectedCategoryId,
+          selectedSubcategory,
+          radiusFilter,
+          hasUserSelectedLocation,
+        })
+      ) {
+        continue;
+      }
       const lvl = inferEducationLevel(c);
       counts[lvl] = (counts[lvl] || 0) + 1;
+      total += 1;
     }
-    return counts;
-  }, [allCoursesWithDistance]);
+    return { educationLevelCounts: counts, totalForEducationLevels: total };
+  }, [
+    allCoursesWithDistance,
+    searchQuery,
+    selectedProgramType,
+    selectedInstitutionId,
+    selectedCategoryId,
+    selectedSubcategory,
+    radiusFilter,
+    hasUserSelectedLocation,
+  ]);
 
   const hasActiveFilters =
     searchQuery.trim().length > 0 ||
@@ -1185,6 +1213,7 @@ export default function App() {
   const handleSelectLocation = (loc: LearnerLocation) => {
     setLearnerLocation({ ...loc, isUserSelected: true });
     setHasUserSelectedLocation(true);
+    setRadiusFilter((prev) => (prev === 'all' ? '5' : prev));
     setGpsStatus('idle');
     setGpsMessage('');
     setSortMode('distance');
@@ -1236,10 +1265,11 @@ export default function App() {
           isUserSelected: true,
         });
         setHasUserSelectedLocation(true);
+        setRadiusFilter((prev) => (prev === 'all' ? '5' : prev));
         setSortMode('distance');
         setGpsStatus('active');
         setGpsMessage(
-          'Đã cập nhật vị trí GPS thành công — danh sách khóa học đang tự động xếp theo khoảng cách gần bạn nhất.'
+          'Đã cập nhật vị trí GPS thành công — danh sách khóa học đang lọc gần bạn nhất.'
         );
       },
       () => {
@@ -1669,7 +1699,12 @@ export default function App() {
               gpsStatus={gpsStatus}
               gpsMessage={gpsMessage}
               radiusFilter={radiusFilter}
-              onRadiusChange={setRadiusFilter}
+              onRadiusChange={(r) => {
+                setRadiusFilter(r);
+                if (r !== 'all' && r !== 'online') {
+                  setHasUserSelectedLocation(true);
+                }
+              }}
               selectedInstitutionId={selectedInstitutionId}
               onSelectInstitutionId={setSelectedInstitutionId}
               institutions={activeInstitutions}
@@ -1737,7 +1772,7 @@ export default function App() {
                       : 'border-transparent text-[#57534E] hover:text-[#18181B]'
                   }`}
                 >
-                  Tất cả ({allCoursesWithDistance.length})
+                  Tất cả ({totalForEducationLevels})
                 </button>
                 {(Object.keys(EDUCATION_LEVEL_LABELS) as EducationLevel[]).map((lvl) => {
                   const count = educationLevelCounts[lvl] || 0;
