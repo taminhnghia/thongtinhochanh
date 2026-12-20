@@ -623,6 +623,35 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "RegistrationInternalNote": {
+      "title": "RegistrationInternalNote",
+      "description": "Staff-only internal CRM notes segregated from learner-readable registration documents.",
+      "type": "object",
+      "properties": {
+        "registrationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "institutionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffNote": { "type": "string", "maxLength": 1000 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["registrationId", "institutionId", "staffNote", "updatedBy", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only moderation and status change audit trail.",
+      "type": "object",
+      "properties": {
+        "entityType": { "type": "string", "enum": ["course", "institution", "registration", "role", "editorial"] },
+        "entityId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "maxLength": 80 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorRole": { "type": "string", "enum": ["super_admin", "editor", "school_manager", "learner"] },
+        "institutionId": { "type": "string", "maxLength": 64 },
+        "reason": { "type": "string", "maxLength": 400 },
+        "createdAtIso": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["entityType", "entityId", "action", "actorUid", "actorRole", "createdAtIso"]
     }
   },
   "firestore": {
@@ -640,11 +669,19 @@
     },
     "/courses/{courseId}": {
       "schema": { "$ref": "#/entities/Course" },
-      "description": "Courses, certificates, workshops, and degree programs with moderation workflow."
+      "description": "Courses, certificates, workshops, and degree programs with moderation workflow and optional hierarchy fields."
     },
     "/registrations/{registrationId}": {
       "schema": { "$ref": "#/entities/Registration" },
-      "description": "PII-isolated learner enrollment and consultation leads."
+      "description": "PII-isolated learner enrollment and consultation leads without internal staff notes."
+    },
+    "/registrationInternalNotes/{registrationId}": {
+      "schema": { "$ref": "#/entities/RegistrationInternalNote" },
+      "description": "Staff-only internal CRM notes unreadable by learners."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only moderation and status change audit logs."
     },
     "/editorialPosts/{postId}": {
       "schema": { "$ref": "#/entities/EditorialPost" },

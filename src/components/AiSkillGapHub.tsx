@@ -70,6 +70,7 @@ export default function AiSkillGapHub({
   const [profileText, setProfileText] = useState(PRESET_PROFILES[0].text);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [consentChecked, setConsentChecked] = useState(false);
   const [result, setResult] = useState<SkillGapAnalysisResult | null>(null);
 
   const handleAnalyze = async (e: React.FormEvent) => {
@@ -78,9 +79,17 @@ export default function AiSkillGapHub({
       setErrorMsg('Vui lòng nhập mô tả CV hoặc JD ít nhất 20 ký tự để AI phân tích.');
       return;
     }
+    if (!consentChecked) {
+      setErrorMsg(
+        'Vui lòng tick xác nhận đồng ý trước khi gửi nội dung CV/JD lên máy chủ để AI phân tích (không nên dán CCCD, địa chỉ nhà riêng hay số tài khoản).'
+      );
+      return;
+    }
 
     setLoading(true);
     setErrorMsg('');
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 30000);
 
     try {
       const catalogSummary = courses.slice(0, 45).map((c) => ({
@@ -97,7 +106,9 @@ export default function AiSkillGapHub({
       const resp = await fetch('/api/ai/skill-gap', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
+          consentGiven: true,
           profileText: profileText.trim(),
           targetRole: targetRole.trim(),
           city: learnerCity,
@@ -105,6 +116,13 @@ export default function AiSkillGapHub({
           catalogSummary,
         }),
       });
+
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error(
+          'Máy chủ triển khai hiện chưa phục vụ API backend (/api/ai/skill-gap). Hãy kiểm tra cấu hình server.'
+        );
+      }
 
       const payload = await resp.json().catch(() => ({}));
       if (!resp.ok) {
@@ -115,12 +133,17 @@ export default function AiSkillGapHub({
 
       setResult(payload as SkillGapAnalysisResult);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Có lỗi xảy ra khi gọi dịch vụ AI phân tích kỹ năng.'
-      );
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setErrorMsg('Yêu cầu phân tích AI quá 30 giây. Vui lòng thử lại.');
+      } else {
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : 'Có lỗi xảy ra khi gọi dịch vụ AI phân tích kỹ năng.'
+        );
+      }
     } finally {
+      window.clearTimeout(timer);
       setLoading(false);
     }
   };
@@ -209,6 +232,18 @@ export default function AiSkillGapHub({
                 className="w-full p-3 text-sm leading-relaxed border border-[#CBD5E1] rounded-md bg-white focus:outline-none focus:border-[#0B3B8C] resize-y"
               />
             </div>
+
+            <label className="flex items-start gap-2 text-[11px] text-[#475569] leading-relaxed cursor-pointer">
+              <input
+                type="checkbox"
+                checked={consentChecked}
+                onChange={(e) => setConsentChecked(e.target.checked)}
+                className="mt-0.5 rounded border-[#CBD5E1]"
+              />
+              <span>
+                Tôi đồng ý gửi tóm tắt CV/JD tới máy chủ để AI phân tích kỹ năng (hệ thống không lưu nội dung CV; vui lòng xóa thông tin nhạy cảm trước khi gửi).
+              </span>
+            </label>
 
             {errorMsg && (
               <div className="p-3 bg-[#FEF2F2] border border-[#FECACA] rounded-md flex items-start gap-2 text-xs text-[#991B1B]">

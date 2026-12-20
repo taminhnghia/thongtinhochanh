@@ -1,0 +1,160 @@
+import type { AppView, EducationLevel, ProgramType } from '../types/education';
+
+export interface ParsedAppRoute {
+  view: AppView;
+  entityId: string | null;
+  schoolId: string | null;
+  programId: string | null;
+  cohortId: string | null;
+  legacyHash: boolean;
+}
+
+export interface UrlFilterState {
+  q?: string;
+  type?: ProgramType | 'all';
+  inst?: string;
+  cat?: string;
+  sub?: string;
+  level?: EducationLevel | 'all';
+  radius?: string;
+  sort?: string;
+  loc?: string;
+}
+
+/** Parse either clean shareable path URLs (/truong/:id, /chuong-trinh/:id, /dot/:id) or legacy #/ hash URLs. */
+export function parseAppRoute(
+  pathname = typeof window !== 'undefined' ? window.location.pathname : '/',
+  hash = typeof window !== 'undefined' ? window.location.hash : ''
+): ParsedAppRoute {
+  const fromPath = (raw: string, legacyHash: boolean): ParsedAppRoute | null => {
+    const clean = raw.replace(/^#/, '').split('?')[0].replace(/\/+$/, '') || '/';
+    if (clean === '/cms') {
+      return { view: 'cms', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
+    }
+    if (clean === '/cong-truong' || clean === '/gian-hang') {
+      return { view: 'storefront', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
+    }
+    const storefrontMatch = clean.match(/^\/(?:cong-truong|gian-hang)\/([^/]+)$/);
+    if (storefrontMatch) {
+      const id = decodeURIComponent(storefrontMatch[1]).trim();
+      return { view: 'storefront', entityId: id, schoolId: id, programId: null, cohortId: null, legacyHash };
+    }
+    const schoolMatch = clean.match(/^\/truong\/([^/]+)$/);
+    if (schoolMatch) {
+      const id = decodeURIComponent(schoolMatch[1]).trim();
+      return { view: 'school', entityId: id, schoolId: id, programId: null, cohortId: null, legacyHash };
+    }
+    const programMatch = clean.match(/^\/chuong-trinh\/([^/]+)$/);
+    if (programMatch) {
+      const id = decodeURIComponent(programMatch[1]).trim();
+      return { view: 'program', entityId: id, schoolId: null, programId: id, cohortId: null, legacyHash };
+    }
+    const cohortMatch = clean.match(/^\/dot\/([^/]+)$/);
+    if (cohortMatch) {
+      const id = decodeURIComponent(cohortMatch[1]).trim();
+      return { view: 'cohort', entityId: id, schoolId: null, programId: null, cohortId: id, legacyHash };
+    }
+    return null;
+  };
+
+  if (hash && hash.startsWith('#/')) {
+    const matched = fromPath(hash, true);
+    if (matched) return matched;
+  }
+
+  const matchedPath = fromPath(pathname, false);
+  if (matchedPath) return matchedPath;
+
+  return {
+    view: 'portal',
+    entityId: null,
+    schoolId: null,
+    programId: null,
+    cohortId: null,
+    legacyHash: false,
+  };
+}
+
+export function buildShareablePath(view: AppView, entityId?: string | null): string {
+  const safeId = entityId ? encodeURIComponent(entityId.trim()) : '';
+  switch (view) {
+    case 'cms':
+      return '/cms';
+    case 'storefront':
+      return safeId ? `/cong-truong/${safeId}` : '/cong-truong';
+    case 'school':
+      return safeId ? `/truong/${safeId}` : '/';
+    case 'program':
+      return safeId ? `/chuong-trinh/${safeId}` : '/';
+    case 'cohort':
+      return safeId ? `/dot/${safeId}` : '/';
+    default:
+      return '/';
+  }
+}
+
+export function readFiltersFromSearch(
+  search = typeof window !== 'undefined' ? window.location.search : ''
+): UrlFilterState {
+  const params = new URLSearchParams(search);
+  return {
+    q: params.get('q') || '',
+    type: (params.get('type') as ProgramType | 'all') || 'all',
+    inst: params.get('inst') || 'all',
+    cat: params.get('cat') || 'all',
+    sub: params.get('sub') || '',
+    level: (params.get('level') as EducationLevel | 'all') || 'all',
+    radius: params.get('radius') || 'all',
+    sort: params.get('sort') || 'date',
+    loc: params.get('loc') || '',
+  };
+}
+
+export function serializeFiltersToSearch(filters: UrlFilterState): string {
+  const params = new URLSearchParams();
+  if (filters.q?.trim()) params.set('q', filters.q.trim());
+  if (filters.type && filters.type !== 'all') params.set('type', filters.type);
+  if (filters.inst && filters.inst !== 'all') params.set('inst', filters.inst);
+  if (filters.cat && filters.cat !== 'all') params.set('cat', filters.cat);
+  if (filters.sub?.trim()) params.set('sub', filters.sub.trim());
+  if (filters.level && filters.level !== 'all') params.set('level', filters.level);
+  if (filters.radius && filters.radius !== 'all') params.set('radius', filters.radius);
+  if (filters.sort && filters.sort !== 'date') params.set('sort', filters.sort);
+  if (filters.loc?.trim()) params.set('loc', filters.loc.trim());
+  const qs = params.toString();
+  return qs ? `?${qs}` : '';
+}
+
+export function updateDocumentMeta(meta: {
+  title: string;
+  description: string;
+  canonicalPath?: string;
+}): void {
+  if (typeof document === 'undefined') return;
+  document.title = meta.title;
+
+  const setMeta = (selector: string, attr: 'name' | 'property', key: string, content: string) => {
+    let el = document.querySelector(selector) as HTMLMetaElement | null;
+    if (!el) {
+      el = document.createElement('meta');
+      el.setAttribute(attr, key);
+      document.head.appendChild(el);
+    }
+    el.setAttribute('content', content);
+  };
+
+  setMeta('meta[name="description"]', 'name', 'description', meta.description);
+  setMeta('meta[property="og:title"]', 'property', 'og:title', meta.title);
+  setMeta('meta[property="og:description"]', 'property', 'og:description', meta.description);
+
+  if (meta.canonicalPath && typeof window !== 'undefined') {
+    const canonicalUrl = `${window.location.origin}${meta.canonicalPath}`;
+    let link = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    if (!link) {
+      link = document.createElement('link');
+      link.setAttribute('rel', 'canonical');
+      document.head.appendChild(link);
+    }
+    link.setAttribute('href', canonicalUrl);
+  }
+}

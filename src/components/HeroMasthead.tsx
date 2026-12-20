@@ -23,6 +23,7 @@ import {
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   AdmissionNews,
+  CatalogLoadState,
   EffectiveAuthRole,
   Institution,
   LearnerLocation,
@@ -36,6 +37,12 @@ export type UtilityTab = 'certificate' | 'roi' | 'alerts';
 interface HeroMastheadProps {
   totalCoursesCount: number;
   totalInstitutionsCount: number;
+  loadedCoursesCount?: number;
+  catalogLoadState?: CatalogLoadState;
+  catalogError?: string;
+  onRetryCatalog?: () => void;
+  hasUserSelectedLocation?: boolean;
+  isSeedCatalog?: boolean;
   savedCount: number;
   registrationsCount: number;
   onOpenSavedDrawer: () => void;
@@ -85,6 +92,12 @@ const QUICK_SEARCH_KEYWORDS = [
 export default function HeroMasthead({
   totalCoursesCount,
   totalInstitutionsCount,
+  loadedCoursesCount,
+  catalogLoadState = 'ready',
+  catalogError,
+  onRetryCatalog,
+  hasUserSelectedLocation = false,
+  isSeedCatalog = false,
   savedCount,
   registrationsCount,
   onOpenSavedDrawer,
@@ -155,10 +168,39 @@ export default function HeroMasthead({
             ·
           </span>
           <span className="hidden sm:inline tabular-nums">
-            <strong className="font-semibold text-[#0F172A]">
-              {(30980 + totalCoursesCount).toLocaleString(lang === 'en' ? 'en-US' : 'vi-VN')}
-            </strong>{' '}
-            {t.coursesAcrossPrefix} {totalInstitutionsCount} {t.coursesAcrossSuffix}
+            {catalogLoadState === 'loading' ? (
+              <span>{lang === 'en' ? 'Loading catalog counts…' : 'Đang tải số liệu thật…'}</span>
+            ) : catalogLoadState === 'error' ? (
+              <span className="inline-flex items-center gap-1.5 text-[#DC2626] font-medium">
+                {lang === 'en' ? 'Unable to load live counts' : 'Không tải được số liệu'}
+                {onRetryCatalog && (
+                  <button
+                    type="button"
+                    onClick={onRetryCatalog}
+                    className="underline font-semibold cursor-pointer"
+                  >
+                    {lang === 'en' ? 'Retry' : 'Thử lại'}
+                  </button>
+                )}
+              </span>
+            ) : (
+              <>
+                <strong className="font-semibold text-[#0F172A]">
+                  {totalCoursesCount.toLocaleString(lang === 'en' ? 'en-US' : 'vi-VN')}
+                </strong>{' '}
+                {t.coursesAcrossPrefix} {totalInstitutionsCount.toLocaleString(lang === 'en' ? 'en-US' : 'vi-VN')} {t.coursesAcrossSuffix}
+                {typeof loadedCoursesCount === 'number' && loadedCoursesCount !== totalCoursesCount ? (
+                  <span className="text-[#64748B]">
+                    {' '}({lang === 'en' ? `Loaded ${loadedCoursesCount}` : `Đã tải ${loadedCoursesCount}`})
+                  </span>
+                ) : null}
+                {isSeedCatalog ? (
+                  <span className="text-[#94A3B8]">
+                    {' '}· {lang === 'en' ? 'Curated catalog' : 'Danh mục biên tập'}
+                  </span>
+                ) : null}
+              </>
+            )}
           </span>
         </div>
 
@@ -290,7 +332,11 @@ export default function HeroMasthead({
               ·
             </span>
             <span className="font-medium text-[#0F172A]">
-              {learnerLocation.district}
+              {hasUserSelectedLocation
+                ? learnerLocation.district
+                : lang === 'en'
+                ? 'All areas'
+                : 'Chưa chọn vị trí'}
             </span>
             {isSearchMode && (
               <button

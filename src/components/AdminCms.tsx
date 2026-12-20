@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import SchoolGrowthTools from './SchoolGrowthTools';
+import ReconciliationPanel from './ReconciliationPanel';
 import { InstitutionLogo } from './InstitutionLogo';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -33,6 +34,7 @@ import {
   deleteEditorialPostInFirestore,
   loadAdminUsersAndRoles,
   loadCmsCourses,
+  loadRegistrationInternalNotes,
   loadRegistrationsFromFirestore,
   moderateCourseInFirestore,
   publishEditorialPostInFirestore,
@@ -43,6 +45,7 @@ import {
 import {
   AppRole,
   ApprovalStatus,
+  CatalogLoadState,
   CertificateRecord,
   CourseProgram,
   CourseRegistration,
@@ -63,6 +66,7 @@ import { exportRegistrationsCsv } from '../utils/exportTools';
 
 type CmsTab =
   | 'overview'
+  | 'reconciliation'
   | 'growth'
   | 'courses'
   | 'registrations'
@@ -75,6 +79,8 @@ interface AdminCmsProps {
   authReady: boolean;
   effectiveRole: EffectiveAuthRole;
   isFirestoreSeeded: boolean;
+  catalogLoadState?: CatalogLoadState;
+  hasMoreCourses?: boolean;
   institutions: Institution[];
   editorialPosts: EditorialPostRecord[];
   portalCourses: CourseProgram[];
@@ -107,6 +113,9 @@ const APPROVAL_LABELS: Record<ApprovalStatus, string> = {
   approved: 'Đã duyệt',
   pending: 'Chờ duyệt',
   rejected: 'Từ chối',
+  draft: 'Bản nháp',
+  expired: 'Hết hạn',
+  flagged: 'Gắn cờ kiểm tra',
 };
 
 const REG_STATUS_LABELS: Record<RegistrationStatus, string> = {
@@ -121,6 +130,8 @@ export default function AdminCms({
   authReady,
   effectiveRole,
   isFirestoreSeeded,
+  catalogLoadState = 'ready',
+  hasMoreCourses = false,
   institutions,
   editorialPosts,
   portalCourses,
@@ -222,7 +233,7 @@ export default function AdminCms({
     setActionMessage(null);
     try {
       await auth.currentUser.getIdToken();
-      const [regs, courses] = await Promise.all([
+      const [regs, courses, internalNotes] = await Promise.all([
         loadRegistrationsFromFirestore(
           effectiveRole.role,
           user.uid,
@@ -231,13 +242,19 @@ export default function AdminCms({
         isStaff
           ? loadCmsCourses(effectiveRole.role, effectiveRole.managedInstitutionId)
           : Promise.resolve([]),
+        isStaff
+          ? loadRegistrationInternalNotes(
+              effectiveRole.role,
+              effectiveRole.managedInstitutionId
+            ).catch(() => ({} as Record<string, { staffNote: string }>))
+          : Promise.resolve({} as Record<string, { staffNote: string }>),
       ]);
       setRegistrations(regs);
       setCmsCourses(courses);
 
       const noteMap: Record<string, string> = {};
       regs.forEach((r) => {
-        noteMap[r.id] = r.staffNote || '';
+        noteMap[r.id] = internalNotes[r.id]?.staffNote ?? r.staffNote ?? '';
       });
       setStaffNotes(noteMap);
 
@@ -613,6 +630,12 @@ export default function AdminCms({
   const sidebarItems: { id: CmsTab; label: string; icon: typeof Shield; visible: boolean }[] = [
     { id: 'overview', label: 'Tổng quan', icon: Database, visible: true },
     {
+      id: 'reconciliation',
+      label: 'Đối soát số liệu',
+      icon: Shield,
+      visible: isStaff,
+    },
+    {
       id: 'growth',
       label: 'Kanban CRM · CSV · QR',
       icon: Sparkles,
@@ -775,7 +798,7 @@ export default function AdminCms({
                     <p className="text-xs text-[#57534E] mt-1 max-w-2xl">
                       {isFirestoreSeeded
                         ? 'Toàn bộ trường đào tạo, khóa học, tin tuyển sinh và phân quyền tài khoản đang lưu trực tiếp trên Firestore. Bạn có thể đồng bộ lại danh mục mẫu nếu cần.'
-                        : 'Nhấn nút bên phải để ghi toàn bộ 11 trường đào tạo, 18 khóa học và tin tuyển sinh lên Firestore để bắt đầu quản trị, duyệt tin và nhận hồ sơ đăng ký trực tiếp.'}
+                        : `Nhấn nút bên phải để ghi toàn bộ ${institutions.length} đơn vị đào tạo, ${portalCourses.length} khóa học trong danh mục biên tập và tin tuyển sinh lên Firestore để bắt đầu quản trị, duyệt tin và nhận hồ sơ đăng ký trực tiếp.`}
                     </p>
                   </div>
                   <button
@@ -859,6 +882,21 @@ export default function AdminCms({
                 </div>
               </div>
             </div>
+          )}
+
+          {activeTab === 'reconciliation' && isStaff && (
+            <ReconciliationPanel
+              source={isFirestoreSeeded ? 'firestore' : 'editorial_seed'}
+              catalogLoadState={catalogLoadState}
+              courses={cmsCourses.length > 0 ? cmsCourses : portalCourses}
+              institutions={institutions}
+              loadedCount={cmsCourses.length > 0 ? cmsCourses.length : portalCourses.length}
+              hasMoreCourses={hasMoreCourses}
+              onRefresh={() => {
+                loadWorkspaceData();
+                onRefreshPublicCatalog();
+              }}
+            />
           )}
 
           {/* ================================================================

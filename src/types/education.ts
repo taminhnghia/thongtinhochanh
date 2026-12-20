@@ -21,13 +21,126 @@ export type ActiveSection =
   | 'institutions'
   | 'guide';
 
-export type AppView = 'portal' | 'school' | 'storefront' | 'cms';
+export type AppView = 'portal' | 'school' | 'storefront' | 'cms' | 'program' | 'cohort';
 
 export type AppRole = 'super_admin' | 'editor' | 'school_manager' | 'learner';
 
-export type ApprovalStatus = 'approved' | 'pending' | 'rejected';
+export type ApprovalStatus = 'approved' | 'pending' | 'rejected' | 'draft' | 'expired' | 'flagged';
 
 export type RegistrationStatus = 'new' | 'contacted' | 'enrolled' | 'cancelled';
+
+export type RegistrationIntent = 'enroll' | 'trial' | 'callback';
+
+export type EducationLevel =
+  | 'mam-non'
+  | 'tieu-hoc'
+  | 'thcs'
+  | 'thpt'
+  | 'trung-cap'
+  | 'cao-dang'
+  | 'dai-hoc'
+  | 'sau-dai-hoc'
+  | 'ngan-han'
+  | 'chung-chi'
+  | 'du-hoc'
+  | 'doanh-nghiep';
+
+export type DataSource =
+  | 'firestore'
+  | 'editorial_seed'
+  | 'partner_import'
+  | 'demo';
+
+export type VerificationStatus = 'verified' | 'pending' | 'unverified' | 'expired';
+
+export type CatalogLoadState = 'idle' | 'loading' | 'ready' | 'error';
+
+export interface VerifiedOutcomeMetadata {
+  source: string;
+  sampleSize: number;
+  period: string;
+  method: string;
+  publishConsent: boolean;
+  completionRate: number;
+  instructorRating: number;
+  facilityRating: number;
+  salaryBeforeM: number;
+  salaryAfterM: number;
+  highlightQuote?: string;
+  alumniName?: string;
+  alumniRoleAfter?: string;
+}
+
+export interface InstitutionBranch {
+  id: string;
+  institutionId: string;
+  name: string;
+  address: string;
+  district: string;
+  city: string;
+  lat: number;
+  lng: number;
+  isActive: boolean;
+}
+
+export interface ProgramDefinition {
+  id: string;
+  institutionId: string;
+  title: string;
+  code: string;
+  educationLevel: EducationLevel;
+  programType: ProgramType;
+  trainingSystem: TrainingSystem;
+  categoryId: string;
+  subcategory: string;
+  certificateName: string;
+  summary: string;
+  approvalStatus: ApprovalStatus;
+  isDemo?: boolean;
+  isDeleted?: boolean;
+}
+
+export interface CohortRecord {
+  id: string;
+  programId: string;
+  institutionId: string;
+  branchId?: string;
+  legacyCourseId?: string;
+  label: string;
+  startDate: string; // YYYY-MM-DD (Asia/Ho_Chi_Minh)
+  openAt?: string; // UTC ISO
+  closeAt?: string; // UTC ISO
+  isContinuous?: boolean;
+  isPaused?: boolean;
+  isHidden?: boolean;
+  isDeleted?: boolean;
+  isDemo?: boolean;
+  waitlistEnabled?: boolean;
+  capacity?: number | null;
+  activeHoldCount?: number;
+  confirmedCount?: number;
+  approvalStatus: ApprovalStatus;
+}
+
+export interface ClassSessionRecord {
+  id: string;
+  cohortId: string;
+  programId: string;
+  institutionId: string;
+  branchId?: string;
+  scheduleText: string;
+  timeSlot: TimeSlot;
+  isOnline?: boolean;
+  isActive: boolean;
+}
+
+export interface LearnerChildProfile {
+  id: string;
+  displayName: string;
+  educationLevel: EducationLevel;
+  preferredDistrict?: string;
+  note?: string;
+}
 
 export interface UserProfileRecord {
   uid: string;
@@ -36,6 +149,7 @@ export interface UserProfileRecord {
   photoURL?: string;
   savedCourseIds: string[];
   preferredLocationId: string;
+  childrenProfiles?: LearnerChildProfile[];
 }
 
 export interface UserRoleRecord {
@@ -63,6 +177,7 @@ export interface LearnerLocation {
   city: string;
   lat: number;
   lng: number;
+  isUserSelected?: boolean;
 }
 
 export interface CategoryGroup {
@@ -94,6 +209,13 @@ export interface Institution {
   logoUrl?: string;
   campusImage?: string;
   verified?: boolean;
+  verificationStatus?: VerificationStatus;
+  verificationRecordId?: string;
+  dataSource?: DataSource;
+  isActive?: boolean;
+  isDemo?: boolean;
+  isDeleted?: boolean;
+  branches?: InstitutionBranch[];
 }
 
 export interface CourseProgram {
@@ -101,16 +223,31 @@ export interface CourseProgram {
   title: string;
   code: string;
   institutionId: string;
+  programId?: string;
+  cohortId?: string;
+  branchId?: string;
+  classCount?: number;
+  educationLevel?: EducationLevel;
   categoryId: string;
   subcategory: string;
   programType: ProgramType;
   trainingSystem: TrainingSystem;
   certificateName: string;
   startDate: string; // YYYY-MM-DD
+  openAt?: string; // UTC ISO
+  closeAt?: string; // UTC ISO
+  isContinuous?: boolean;
+  isPaused?: boolean;
+  isHidden?: boolean;
+  isDeleted?: boolean;
+  isDemo?: boolean;
+  waitlistEnabled?: boolean;
   scheduleText: string;
   timeSlot: TimeSlot;
   duration: string;
   tuitionVnd: number;
+  tuitionKnown?: boolean;
+  feeConfirmed?: boolean;
   tuitionNote?: string;
   targetAudience: string;
   summary: string;
@@ -123,14 +260,26 @@ export interface CourseProgram {
   lng: number;
   isOnline?: boolean;
   featured?: boolean;
+  isSponsored?: boolean;
   mostViewed?: boolean;
   views: number;
+  viewEventCount?: number;
   rating: number;
+  reviewCount?: number;
   seatsLeft: number;
+  capacity?: number | null;
+  activeHoldCount?: number;
+  confirmedCount?: number;
   image?: string;
   postedDate: string;
   approvalStatus?: ApprovalStatus;
+  rejectionReason?: string;
+  dataSource?: DataSource;
+  verificationStatus?: VerificationStatus;
+  verificationRecordId?: string;
+  verifiedOutcome?: VerifiedOutcomeMetadata;
   createdBy?: string;
+  updatedAtIso?: string;
 }
 
 export interface AdmissionNews {
@@ -198,21 +347,65 @@ export interface PollData {
   options: PollOption[];
 }
 
+export interface RegistrationStatusHistoryEntry {
+  status: RegistrationStatus;
+  changedBy: string;
+  changedAtIso: string;
+  reason?: string;
+}
+
 export interface CourseRegistration {
   id: string;
   courseId: string;
+  programId?: string;
+  cohortId?: string;
   courseTitle: string;
   institutionId: string;
   institutionName: string;
+  recipientInstitutionId?: string;
   learnerUid?: string;
   learnerName: string;
   phone: string;
   email: string;
   preferredSlot: string;
+  intent?: RegistrationIntent;
+  trialMode?: string;
+  callbackSlot?: string;
+  voucherId?: string;
+  voucherCode?: string;
+  consentVersion?: string;
+  idempotencyKey?: string;
+  seatHeld?: boolean;
+  assigneeUid?: string;
+  responseDueAt?: string;
+  statusHistory?: RegistrationStatusHistoryEntry[];
   note: string;
   status: RegistrationStatus;
+  /** Deprecated on learner-readable docs: internal notes now live in registrationInternalNotes */
   staffNote: string;
   createdAt: string;
+  updatedAtIso?: string;
+  persistenceMode?: 'firestore' | 'local_legacy';
+}
+
+export interface RegistrationInternalNote {
+  registrationId: string;
+  institutionId: string;
+  staffNote: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  entityType: 'course' | 'institution' | 'registration' | 'role' | 'editorial';
+  entityId: string;
+  action: string;
+  actorUid: string;
+  actorRole: AppRole;
+  institutionId?: string;
+  reason?: string;
+  createdAtIso: string;
 }
 
 export interface CourseReviewRecord {

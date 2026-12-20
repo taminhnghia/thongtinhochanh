@@ -23,6 +23,7 @@ interface SkillGapRequestBody {
   targetRole?: string;
   city?: string;
   budgetVnd?: number;
+  consentGiven?: boolean;
   catalogSummary?: CatalogItemSummary[];
 }
 
@@ -114,6 +115,14 @@ async function startServer() {
     }
 
     const body = (req.body || {}) as SkillGapRequestBody;
+    if (body.consentGiven !== true) {
+      res.status(400).json({
+        error:
+          'Vui lòng xác nhận đồng ý trước khi gửi nội dung CV/JD đến dịch vụ AI để phân tích.',
+      });
+      return;
+    }
+
     const profileText = String(body.profileText || '').trim().slice(0, 4000);
     const targetRole = String(body.targetRole || '').trim().slice(0, 160);
     const city = String(body.city || 'TP.HCM').trim().slice(0, 80);
@@ -121,7 +130,16 @@ async function startServer() {
       ? Math.max(0, Number(body.budgetVnd))
       : 10_000_000;
     const catalogSummary = Array.isArray(body.catalogSummary)
-      ? body.catalogSummary.slice(0, 45)
+      ? body.catalogSummary.slice(0, 45).map((c) => ({
+          id: String(c?.id || '').slice(0, 64),
+          title: String(c?.title || '').slice(0, 140),
+          institution: String(c?.institution || '').slice(0, 80),
+          category: String(c?.category || '').slice(0, 60),
+          tuitionVnd: Number(c?.tuitionVnd) || 0,
+          city: String(c?.city || '').slice(0, 40),
+          isOnline: Boolean(c?.isOnline),
+          certificate: String(c?.certificate || '').slice(0, 100),
+        }))
       : [];
 
     if (profileText.length < 20) {
@@ -200,10 +218,13 @@ async function startServer() {
         estimatedSalaryImpact: String(parsed.estimatedSalaryImpact || ''),
       });
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Lỗi kết nối dịch vụ AI.';
-      res.status(502).json({
-        error: `Không thể hoàn tất phân tích AI lúc này (${message.slice(0, 120)}).`,
+      // Never log user CV/JD payloads
+      const statusHint = error instanceof Error && error.name === 'AbortError' ? 504 : 502;
+      res.status(statusHint).json({
+        error:
+          statusHint === 504
+            ? 'Yêu cầu phân tích AI quá thời gian chờ. Vui lòng thử lại.'
+            : 'Dịch vụ phân tích AI tạm thời không phản hồi. Vui lòng thử lại sau.',
       });
     }
   });
@@ -400,6 +421,38 @@ async function startServer() {
         error: `Không thể chấm điểm bài phỏng vấn lúc này (${message.slice(0, 120)}).`,
       });
     }
+  });
+
+  // Unknown /api/* routes MUST return JSON 404 (never SPA index.html)
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint không tồn tại.' });
+  });
+
+  // Dynamic XML Sitemap for approved public routes
+  app.get('/sitemap.xml', async (req, res) => {
+    const baseUrl = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+    const staticUrls = ['/', '/cong-truong'];
+    let dynamicUrls: string[] = [];
+    try {
+      const { INSTITUTIONS, INITIAL_COURSES } = await import('./src/data/educationData.js').catch(() =>
+        import('./src/data/educationData')
+      );
+      dynamicUrls = [
+        ...INSTITUTIONS.filter((i) => !i.isDeleted && i.isActive !== false && !i.isDemo).map(
+          (i) => `/truong/${encodeURIComponent(i.id)}`
+        ),
+        ...INITIAL_COURSES.filter(
+          (c) => (c.approvalStatus || 'approved') === 'approved' && !c.isDeleted && !c.isDemo && !c.isHidden
+        ).map((c) => `/chuong-trinh/${encodeURIComponent(c.id)}`),
+      ];
+    } catch {
+      dynamicUrls = [];
+    }
+    const allUrls = [...staticUrls, ...dynamicUrls];
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${allUrls
+      .map((u) => `  <url><loc>${baseUrl}${u}</loc></url>`)
+      .join('\n')}\n</urlset>`;
+    res.type('application/xml').send(xml);
   });
 
   if (process.env.NODE_ENV !== 'production') {

@@ -35,7 +35,11 @@ import {
   computeCourseCareerImpact,
   formatSalaryRangeM,
 } from '../utils/careerSyncEngine';
-import { getAlumniOutcomeForCourse } from '../data/onlineEventsData';
+import {
+  getRemainingSeats,
+  getVerifiedOutcomeIfPublishable,
+} from '../utils/catalogCounting';
+import { InFlightSubmissionGuard } from '../utils/submissionGuard';
 import {
   createCourseReviewInFirestore,
   loadCourseReviewsFromFirestore,
@@ -78,7 +82,7 @@ interface CourseDetailModalProps {
   onOpenCareerRoadmap?: (roadmapId?: string) => void;
   onRegister: (
     reg: Omit<CourseRegistration, 'id' | 'createdAt' | 'status' | 'staffNote'>
-  ) => Promise<void> | void;
+  ) => Promise<{ ok: true; id: string; persistenceMode: 'firestore' | 'local_legacy' } | { ok: false; error: string; requiresAuth?: boolean } | void>;
   vouchers?: VoucherCampaign[];
   onClose: () => void;
 }
@@ -108,6 +112,13 @@ export function CourseDetailModal({
   const [callbackSlot, setCallbackSlot] = useState('Chiều 15:00 – 17:00');
   const [trialMode, setTrialMode] = useState('Học thử Online qua Phòng Live');
   const [submitted, setSubmitted] = useState(false);
+  const [submittedRecordId, setSubmittedRecordId] = useState('');
+  const [submittedPersistenceMode, setSubmittedPersistenceMode] = useState<'firestore' | 'local_legacy'>('firestore');
+  const [submitBusy, setSubmitBusy] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [submitRequiresAuth, setSubmitRequiresAuth] = useState(false);
+  const [consentAccepted, setConsentAccepted] = useState(true);
+  const [submissionGuard] = useState(() => new InFlightSubmissionGuard());
 
   // Tuition discount / installment estimator, voucher & VietQR deposit state
   const [tuitionPlan, setTuitionPlan] = useState<TuitionPlan>('standard');
@@ -131,6 +142,11 @@ export function CourseDetailModal({
 
   useEffect(() => {
     setSubmitted(false);
+    setSubmittedRecordId('');
+    setSubmitBusy(false);
+    setSubmitError('');
+    setSubmitRequiresAuth(false);
+    submissionGuard.reset();
     setTuitionPlan('standard');
     setRegIntent('enroll');
     setVoucherInput('');
@@ -183,7 +199,8 @@ export function CourseDetailModal({
     ? Math.round(basePlanTuition * (1 - appliedVoucher.discountPercent / 100))
     : basePlanTuition;
 
-  const alumniOutcome = getAlumniOutcomeForCourse(course.id, course.tuitionVnd);
+  const verifiedOutcome = getVerifiedOutcomeIfPublishable(course);
+  const seatInfo = getRemainingSeats(course);
 
   const handleApplyVoucher = () => {
     const cleaned = voucherInput.trim().toUpperCase();
@@ -278,27 +295,64 @@ export function CourseDetailModal({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!learnerName.trim() || !phone.trim()) return;
-    const intentPrefix =
-      regIntent === 'trial'
-        ? `[Học thử 1 buổi · ${trialMode}]`
-        : regIntent === 'callback'
-        ? `[Hẹn gọi tư vấn 1-1 · ${callbackSlot}]`
-        : '[Ghi danh chính thức]';
-    const voucherTag = appliedVoucher ? `[Voucher ${appliedVoucher.code} -${appliedVoucher.discountPercent}%]` : '';
-    const fullNote = [intentPrefix, voucherTag, note.trim()].filter(Boolean).join(' ');
+    if (!consentAccepted) {
+      setSubmitError('Vui lòng đồng ý chia sẻ thông tin liên hệ với cơ sở đào tạo được chọn.');
+      return;
+    }
+    if (!submissionGuard.tryAcquire()) return;
 
-    await onRegister({
-      courseId: course.id,
-      courseTitle: course.title,
-      institutionId: course.institutionId,
-      institutionName: course.institution?.name || course.campusName,
-      learnerName: learnerName.trim(),
-      phone: phone.trim(),
-      email: email.trim(),
-      preferredSlot: regIntent === 'callback' ? callbackSlot : course.scheduleText,
-      note: fullNote,
-    });
-    setSubmitted(true);
+    const intentKey = `${course.id}-${regIntent}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+    const idempotencyKey = submissionGuard.getOrCreateKey(intentKey);
+
+    setSubmitBusy(true);
+    setSubmitError('');
+    setSubmitRequiresAuth(false);
+
+    try {
+      const outcome = await onRegister({
+        courseId: course.id,
+        programId: course.programId,
+        cohortId: course.cohortId,
+        courseTitle: course.title,
+        institutionId: course.institutionId,
+        institutionName: course.institution?.name || course.campusName,
+        recipientInstitutionId: course.institutionId,
+        learnerName: learnerName.trim(),
+        phone: phone.trim(),
+        email: email.trim(),
+        preferredSlot: regIntent === 'callback' ? callbackSlot : course.scheduleText,
+        intent: regIntent,
+        ...(regIntent === 'trial' ? { trialMode } : {}),
+        ...(regIntent === 'callback' ? { callbackSlot } : {}),
+        ...(appliedVoucher ? { voucherId: appliedVoucher.id, voucherCode: appliedVoucher.code } : {}),
+        consentVersion: '2026-12-v1',
+        idempotencyKey,
+        note: note.trim(),
+      });
+
+      if (outcome && !outcome.ok) {
+        submissionGuard.release(false);
+        setSubmitError(outcome.error);
+        setSubmitRequiresAuth(Boolean(outcome.requiresAuth));
+        return;
+      }
+
+      submissionGuard.release(true);
+      setSubmittedRecordId(outcome && 'id' in outcome ? outcome.id : '');
+      setSubmittedPersistenceMode(
+        outcome && 'persistenceMode' in outcome ? outcome.persistenceMode : 'firestore'
+      );
+      setSubmitted(true);
+    } catch (err) {
+      submissionGuard.release(false);
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : 'Không thể gửi yêu cầu lúc này. Vui lòng kiểm tra kết nối và thử lại.'
+      );
+    } finally {
+      setSubmitBusy(false);
+    }
   };
 
   return (
@@ -769,15 +823,17 @@ export function CourseDetailModal({
                 <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-semibold">
-                    {regIntent === 'trial'
-                      ? 'Đã đặt suất Học thử 1 buổi thành công!'
-                      : regIntent === 'callback'
-                      ? 'Đã hẹn lịch gọi tư vấn 1-1 thành công!'
-                      : 'Đã ghi nhận đăng ký giữ chỗ thành công!'}
+                    {submittedPersistenceMode === 'firestore'
+                      ? 'Đã gửi yêu cầu thành công lên hệ thống'
+                      : 'Chưa xác nhận ghi máy chủ'}
                   </p>
                   <p className="text-xs text-[#334155] mt-1">
-                    Hồ sơ của <strong>{learnerName}</strong> cho lớp{' '}
-                    <strong>{course.title}</strong> đã được chuyển thẳng vào phễu tuyển sinh của cơ sở. Tư vấn viên sẽ liên hệ qua số {phone}.
+                    {submittedRecordId ? (
+                      <>
+                        Mã yêu cầu: <strong className="font-mono text-[#0F172A]">{submittedRecordId}</strong>.{' '}
+                      </>
+                    ) : null}
+                    Hồ sơ của <strong>{learnerName}</strong> cho <strong>{course.title}</strong> đã được ghi nhận ở trạng thái <strong>chờ tư vấn</strong> (chưa phải giữ chỗ cuối cùng hay xác nhận nhập học). Đơn vị sẽ liên hệ qua số {phone}.
                   </p>
                 </div>
               </div>
@@ -867,70 +923,135 @@ export function CourseDetailModal({
                     className="w-full h-10 px-3 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded focus:outline-none focus:border-[#0B3B8C] focus:bg-white"
                   />
                 </div>
-                <div className="sm:col-span-2 pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <span className="text-xs text-[#64748B] tabular-nums">
-                    Còn {course.seatsLeft} suất ưu tiên trong đợt khai giảng {fullDisplay}.
-                  </span>
-                  <button
-                    type="submit"
-                    className="min-h-[42px] px-5 py-2.5 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded transition-colors cursor-pointer"
-                  >
-                    {regIntent === 'trial'
-                      ? 'Đặt suất học thử miễn phí'
-                      : regIntent === 'callback'
-                      ? 'Xác nhận hẹn gọi tư vấn 1-1'
-                      : 'Gửi đăng ký giữ chỗ'}
-                  </button>
+                <div className="sm:col-span-2 pt-1 space-y-2.5">
+                  <label className="flex items-start gap-2 text-xs text-[#475569] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={consentAccepted}
+                      onChange={(e) => setConsentAccepted(e.target.checked)}
+                      className="mt-0.5 rounded border-[#CBD5E1]"
+                    />
+                    <span>
+                      Tôi đồng ý gửi thông tin liên hệ tới{' '}
+                      <strong className="text-[#0F172A]">
+                        {course.institution?.shortName || course.campusName}
+                      </strong>{' '}
+                      để nhận tư vấn tuyển sinh (phiên bản đồng ý 2026-12-v1).
+                    </span>
+                  </label>
+
+                  {submitError && (
+                    <div className="p-3 bg-[#FEF2F2] border border-[#FECACA] rounded text-xs text-[#991B1B] space-y-2">
+                      <p>{submitError}</p>
+                      <div className="flex flex-wrap gap-2">
+                        {submitRequiresAuth && (
+                          <button
+                            type="button"
+                            onClick={onSignIn}
+                            className="px-3 py-1.5 bg-[#0B3B8C] text-white font-semibold rounded cursor-pointer"
+                          >
+                            Đăng nhập Google (giữ nguyên dữ liệu đã nhập)
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <span className="text-xs text-[#64748B] tabular-nums">
+                      Chỉ tiêu: <strong className="text-[#0F172A]">{seatInfo.label}</strong> · Khai giảng {fullDisplay}.
+                    </span>
+                    <button
+                      type="submit"
+                      disabled={submitBusy || seatInfo.status === 'full'}
+                      className="min-h-[42px] px-5 py-2.5 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 rounded transition-colors cursor-pointer"
+                    >
+                      {submitBusy
+                        ? 'Đang gửi yêu cầu…'
+                        : seatInfo.status === 'full'
+                        ? 'Đã đủ chỉ tiêu'
+                        : regIntent === 'trial'
+                        ? 'Gửi yêu cầu học thử'
+                        : regIntent === 'callback'
+                        ? 'Gửi yêu cầu hẹn gọi 1-1'
+                        : 'Gửi yêu cầu tư vấn / đăng ký'}
+                    </button>
+                  </div>
                 </div>
               </form>
             )}
           </div>
 
-          {/* Verified Alumni Outcome & Career Impact Block */}
+          {/* Verified Alumni Outcome — Strictly hidden unless verified survey metadata exists */}
           <div className="pt-5 border-t border-[#E2E8F0] space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="font-serif text-lg font-bold text-[#0F172A]">
-                Kết quả đầu ra &amp; Đánh giá xác thực từ Cựu học viên
+                Kết quả đầu ra &amp; Khảo sát cựu học viên
               </h3>
-              <span className="text-xs font-semibold text-[#15803D] tabular-nums">
-                {alumniOutcome.verifiedCount} học viên đã xác thực chứng chỉ
-              </span>
+              {verifiedOutcome ? (
+                <span className="text-xs font-semibold text-[#15803D] tabular-nums">
+                  Cỡ mẫu n={verifiedOutcome.sampleSize} · Kỳ {verifiedOutcome.period}
+                </span>
+              ) : (
+                <span className="text-xs text-[#64748B]">
+                  Chưa có khảo sát xác minh
+                </span>
+              )}
             </div>
 
-            <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 bg-[#F7F9FC] border border-[#E2E8F0] text-xs tabular-nums">
-              <div>
-                <dt className="text-[#64748B]">Tỷ lệ hoàn thành</dt>
-                <dd className="font-mono text-base font-bold text-[#0B3B8C] mt-0.5">
-                  {alumniOutcome.completionRate}%
-                </dd>
+            {verifiedOutcome ? (
+              <>
+                <p className="text-[11px] text-[#64748B]">
+                  Nguồn: {verifiedOutcome.source} · Phương pháp: {verifiedOutcome.method}
+                </p>
+                <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 bg-[#F7F9FC] border border-[#E2E8F0] text-xs tabular-nums">
+                  <div>
+                    <dt className="text-[#64748B]">Tỷ lệ hoàn thành</dt>
+                    <dd className="font-mono text-base font-bold text-[#0B3B8C] mt-0.5">
+                      {verifiedOutcome.completionRate}%
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[#64748B]">Giảng viên</dt>
+                    <dd className="font-mono text-base font-bold text-[#0F172A] mt-0.5">
+                      {verifiedOutcome.instructorRating}/5.0
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[#64748B]">Cơ sở vật chất</dt>
+                    <dd className="font-mono text-base font-bold text-[#0F172A] mt-0.5">
+                      {verifiedOutcome.facilityRating}/5.0
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[#64748B]">Thu nhập trước → sau</dt>
+                    <dd className="font-mono text-base font-bold text-[#DC2626] mt-0.5">
+                      {verifiedOutcome.salaryBeforeM}tr → {verifiedOutcome.salaryAfterM}tr
+                    </dd>
+                  </div>
+                </dl>
+                {verifiedOutcome.highlightQuote && verifiedOutcome.alumniName && (
+                  <blockquote className="p-3.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-xs text-[#334155] leading-relaxed">
+                    “{verifiedOutcome.highlightQuote}”
+                    <footer className="mt-1.5 font-semibold text-[#0F172A]">
+                      — {verifiedOutcome.alumniName}
+                      {verifiedOutcome.alumniRoleAfter ? (
+                        <>
+                          {' '}·{' '}
+                          <span className="font-normal text-[#475569]">
+                            {verifiedOutcome.alumniRoleAfter}
+                          </span>
+                        </>
+                      ) : null}
+                    </footer>
+                  </blockquote>
+                )}
+              </>
+            ) : (
+              <div className="p-3.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-xs text-[#64748B] leading-relaxed">
+                Chưa có dữ liệu khảo sát đầu ra đã xác minh (nguồn, cỡ mẫu, thời kỳ, phương pháp và quyền công bố) cho khóa học này. Nền tảng không hiển thị số liệu ước tính hoặc giả lập.
               </div>
-              <div>
-                <dt className="text-[#64748B]">Giảng viên</dt>
-                <dd className="font-mono text-base font-bold text-[#0F172A] mt-0.5">
-                  {alumniOutcome.instructorRating}/5.0 ★
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[#64748B]">Cơ sở vật chất</dt>
-                <dd className="font-mono text-base font-bold text-[#0F172A] mt-0.5">
-                  {alumniOutcome.facilityRating}/5.0 ★
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[#64748B]">Thu nhập trước → sau</dt>
-                <dd className="font-mono text-base font-bold text-[#DC2626] mt-0.5">
-                  {alumniOutcome.salaryBeforeM}tr → {alumniOutcome.salaryAfterM}tr
-                </dd>
-              </div>
-            </dl>
-
-            <blockquote className="p-3.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-xs text-[#334155] leading-relaxed">
-              “{alumniOutcome.highlightQuote}”
-              <footer className="mt-1.5 font-semibold text-[#0F172A]">
-                — {alumniOutcome.alumniName} ·{' '}
-                <span className="font-normal text-[#475569]">{alumniOutcome.alumniRoleAfter}</span>
-              </footer>
-            </blockquote>
+            )}
           </div>
 
           {/* Verified Reviews & Admissions Q&A (Firestore-backed) */}
@@ -1471,6 +1592,7 @@ interface SavedDrawerProps {
   onSelectCourse: (course: CourseWithDistance) => void;
   onRemoveSaved: (courseId: string) => void;
   onRemoveRegistration: (regId: string) => void;
+  legacyLocalRegistrationsCount?: number;
 }
 
 export function SavedDrawer({
@@ -1481,6 +1603,7 @@ export function SavedDrawer({
   onSelectCourse,
   onRemoveSaved,
   onRemoveRegistration,
+  legacyLocalRegistrationsCount = 0,
 }: SavedDrawerProps) {
   if (!open) return null;
 
@@ -1562,6 +1685,11 @@ export function SavedDrawer({
             <h3 className="text-xs font-semibold text-[#14532D] pb-2 border-b border-[#E4E1DA] tabular-nums">
               Phiếu đăng ký giữ chỗ ({registrations.length})
             </h3>
+            {legacyLocalRegistrationsCount > 0 && (
+              <div className="mt-3 p-3 bg-[#FFFBEB] border border-[#F5E0A3] text-[11px] text-[#78350F] leading-relaxed">
+                Phát hiện <strong className="tabular-nums">{legacyLocalRegistrationsCount}</strong> bản ghi cũ từng lưu trên trình duyệt này. Để đảm bảo cách ly dữ liệu theo tài khoản, hệ thống không tự động gán vào tài khoản hiện tại, không tự gửi lên máy chủ và không tự xóa.
+              </div>
+            )}
             {registrations.length === 0 ? (
               <p className="text-xs text-[#78716C] mt-3">
                 Chưa có phiếu đăng ký nào. Chọn một khóa học bất kỳ để gửi thông tin tư vấn.

@@ -1,13 +1,13 @@
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import AdminCms from './components/AdminCms';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+const AdminCms = lazy(() => import('./components/AdminCms'));
 import AffiliatePortalHub from './components/AffiliatePortalHub';
 import AiMockInterviewHub from './components/AiMockInterviewHub';
 import AiSkillGapHub from './components/AiSkillGapHub';
 import B2BTrainingHub from './components/B2BTrainingHub';
-import BookLibraryHub from './components/BookLibraryHub';
+const BookLibraryHub = lazy(() => import('./components/BookLibraryHub'));
 import BrandKitModal from './components/BrandKitModal';
-import CareerTransitionHub from './components/CareerTransitionHub';
+const CareerTransitionHub = lazy(() => import('./components/CareerTransitionHub'));
 import { useLanguage } from './i18n/LanguageContext';
 import CategoryDirectory from './components/CategoryDirectory';
 import CompareBar from './components/CompareBar';
@@ -24,7 +24,7 @@ import AudioNewsPlayerBar, {
   AudioBulletinTrack,
 } from './components/AudioNewsPlayerBar';
 import EditorialBottomSection from './components/EditorialBottomSection';
-import EditorialJournalismHub from './components/EditorialJournalismHub';
+const EditorialJournalismHub = lazy(() => import('./components/EditorialJournalismHub'));
 import ExamCalendarHub from './components/ExamCalendarHub';
 import FlashScholarshipHub from './components/FlashScholarshipHub';
 import GroupBuyTuitionHub, {
@@ -43,9 +43,9 @@ import MobileBottomNav from './components/MobileBottomNav';
 import MockTestVaultHub from './components/MockTestVaultHub';
 import OnlineEventsHub from './components/OnlineEventsHub';
 import ProximityRadar from './components/ProximityRadar';
-import ReaderUtilitySuiteHub from './components/ReaderUtilitySuiteHub';
+const ReaderUtilitySuiteHub = lazy(() => import('./components/ReaderUtilitySuiteHub'));
 import ScheduleMatrix from './components/ScheduleMatrix';
-import SchoolStorefrontHub from './components/SchoolStorefrontHub';
+const SchoolStorefrontHub = lazy(() => import('./components/SchoolStorefrontHub'));
 import SchoolSubpage from './components/SchoolSubpage';
 import SeatAlertRadarHub, {
   SeatAlertPreferences,
@@ -102,6 +102,7 @@ import {
   AppView,
   B2BTrainingRequest,
   CampusVisitBooking,
+  CatalogLoadState,
   CertificateRecord,
   ClassifiedNotice,
   CourseProgram,
@@ -121,7 +122,19 @@ import {
   SchoolQuestionRecord,
   VoucherCampaign,
 } from './types/education';
+import {
+  buildShareablePath,
+  parseAppRoute,
+  readFiltersFromSearch,
+  serializeFiltersToSearch,
+  updateDocumentMeta,
+} from './utils/appRouting';
+import {
+  computeCatalogMetrics,
+  matchesCatalogFilter,
+} from './utils/catalogCounting';
 import { calculateDistanceKm } from './utils/distance';
+import { AsyncSessionEpoch } from './utils/submissionGuard';
 
 const STORAGE_KEYS = {
   userCourses: 'tthh_user_courses_v1',
@@ -269,35 +282,20 @@ function readStorage<T>(key: string, fallback: T): T {
   }
 }
 
-function parseHashRoute(): { view: AppView; schoolId: string | null } {
-  const hash = window.location.hash || '';
-  if (hash.startsWith('#/cms')) {
-    return { view: 'cms', schoolId: null };
-  }
-  if (hash.startsWith('#/cong-truong') || hash.startsWith('#/gian-hang')) {
-    const sub = decodeURIComponent(
-      hash
-        .replace(/^#\/(cong-truong|gian-hang)/, '')
-        .replace(/^\//, '')
-        .split('?')[0]
-    ).trim();
-    return { view: 'storefront', schoolId: sub || null };
-  }
-  if (hash.startsWith('#/truong/')) {
-    const schoolId = decodeURIComponent(hash.replace('#/truong/', '').split('?')[0]).trim();
-    if (schoolId) return { view: 'school', schoolId };
-  }
-  return { view: 'portal', schoolId: null };
+function parseRouteState() {
+  return parseAppRoute(window.location.pathname, window.location.hash);
 }
 
 export default function App() {
-  const initialRoute = parseHashRoute();
+  const initialRoute = parseRouteState();
+  const initialFilters = useMemo(() => readFiltersFromSearch(window.location.search), []);
   const [appView, setAppView] = useState<AppView>(initialRoute.view);
   const [activeSchoolId, setActiveSchoolId] = useState<string | null>(
     initialRoute.schoolId
   );
   const [activeSection, setActiveSection] = useState<ActiveSection>('home');
   const [discoveryTab, setDiscoveryTab] = useState<DiscoveryTabId>('ai-skill-gap');
+  const sessionEpochRef = useRef(new AsyncSessionEpoch());
 
   // Firebase Auth & RBAC state
   const { lang, t } = useLanguage();
@@ -317,6 +315,9 @@ export default function App() {
     EditorialPostRecord[]
   >([]);
   const [isFirestoreSeeded, setIsFirestoreSeeded] = useState(false);
+  const [catalogLoadState, setCatalogLoadState] = useState<CatalogLoadState>('loading');
+  const [catalogError, setCatalogError] = useState('');
+  const [hasMoreCourses, setHasMoreCourses] = useState(false);
 
   // Local fallback / guest state
   const [localCourses, setLocalCourses] = useState<CourseProgram[]>(() =>
@@ -346,9 +347,12 @@ export default function App() {
   const [visitBookings, setVisitBookings] = useState<CampusVisitBooking[]>(() =>
     readStorage<CampusVisitBooking[]>(STORAGE_KEYS.visitBookings, [])
   );
-  const [registrations, setRegistrations] = useState<CourseRegistration[]>(() =>
-    readStorage<CourseRegistration[]>(STORAGE_KEYS.registrations, [])
-  );
+  // Personal registrations are strictly account-scoped in memory/Firestore (NEVER shared localStorage)
+  const [registrations, setRegistrations] = useState<CourseRegistration[]>([]);
+  const [legacyLocalRegistrationsCount] = useState<number>(() => {
+    const legacy = readStorage<CourseRegistration[]>(STORAGE_KEYS.registrations, []);
+    return Array.isArray(legacy) ? legacy.length : 0;
+  });
   const [poll, setPoll] = useState<PollData>(() =>
     readStorage<PollData>(STORAGE_KEYS.pollData, INITIAL_POLL)
   );
@@ -433,27 +437,40 @@ export default function App() {
   // Side-by-side comparison state (max 3 courses)
   const [compareCourseIds, setCompareCourseIds] = useState<string[]>([]);
 
-  // Proximity & filtering state
+  // Proximity & filtering state (do NOT assume Quận 1 until user selects a location)
   const [learnerLocation, setLearnerLocation] = useState<LearnerLocation>(
     LEARNER_LOCATIONS[0]
+  );
+  const [hasUserSelectedLocation, setHasUserSelectedLocation] = useState<boolean>(
+    Boolean(initialFilters.loc)
   );
   const [gpsStatus, setGpsStatus] = useState<'idle' | 'locating' | 'active' | 'error'>(
     'idle'
   );
   const [gpsMessage, setGpsMessage] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [radiusFilter, setRadiusFilter] = useState<string>('all');
-  const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>('all');
-  const [selectedProgramType, setSelectedProgramType] = useState<ProgramType | 'all'>(
-    'all'
+  const [searchQuery, setSearchQuery] = useState(initialFilters.q || '');
+  const [radiusFilter, setRadiusFilter] = useState<string>(initialFilters.radius || 'all');
+  const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>(
+    initialFilters.inst || 'all'
   );
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
-  const [selectedSubcategory, setSelectedSubcategory] = useState<string>('');
-  const [sortMode, setSortMode] = useState<SortMode>('distance');
+  const [selectedProgramType, setSelectedProgramType] = useState<ProgramType | 'all'>(
+    initialFilters.type || 'all'
+  );
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>(
+    initialFilters.cat || 'all'
+  );
+  const [selectedSubcategory, setSelectedSubcategory] = useState<string>(
+    initialFilters.sub || ''
+  );
+  const [sortMode, setSortMode] = useState<SortMode>(
+    (initialFilters.sort as SortMode) || 'date'
+  );
   const [showRadar, setShowRadar] = useState(false);
 
   // Modals & drawers
-  const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
+  const [selectedCourseId, setSelectedCourseId] = useState<string | null>(
+    initialRoute.programId || initialRoute.cohortId || null
+  );
   const [postModalOpen, setPostModalOpen] = useState(false);
 
   // Global Audio News Player state
@@ -487,26 +504,73 @@ export default function App() {
   const [readerItem, setReaderItem] = useState<EditorialReaderItem | null>(null);
   const [brandKitOpen, setBrandKitOpen] = useState(false);
 
-  // Sync URL hash navigation (browser back/forward)
+  // Sync URL navigation (supports shareable paths + legacy #/ hash routes)
   useEffect(() => {
-    const onHashChange = () => {
-      const parsed = parseHashRoute();
-      setAppView(parsed.view);
+    const syncFromLocation = () => {
+      const parsed = parseRouteState();
+      setAppView(parsed.view === 'program' || parsed.view === 'cohort' ? 'portal' : parsed.view);
       setActiveSchoolId(parsed.schoolId);
+      if (parsed.programId || parsed.cohortId) {
+        setSelectedCourseId(parsed.programId || parsed.cohortId);
+      }
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    window.addEventListener('hashchange', syncFromLocation);
+    window.addEventListener('popstate', syncFromLocation);
+    return () => {
+      window.removeEventListener('hashchange', syncFromLocation);
+      window.removeEventListener('popstate', syncFromLocation);
+    };
   }, []);
 
+  // Keep filter state synced in URL query string on portal view
+  useEffect(() => {
+    if (appView !== 'portal') return;
+    const qs = serializeFiltersToSearch({
+      q: searchQuery,
+      type: selectedProgramType,
+      inst: selectedInstitutionId,
+      cat: selectedCategoryId,
+      sub: selectedSubcategory,
+      radius: radiusFilter,
+      sort: sortMode,
+      loc: hasUserSelectedLocation ? learnerLocation.id : '',
+    });
+    const nextUrl = `${window.location.pathname}${qs}${window.location.hash}`;
+    if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      window.history.replaceState(null, '', nextUrl);
+    }
+  }, [
+    appView,
+    searchQuery,
+    selectedProgramType,
+    selectedInstitutionId,
+    selectedCategoryId,
+    selectedSubcategory,
+    radiusFilter,
+    sortMode,
+    hasUserSelectedLocation,
+    learnerLocation.id,
+  ]);
+
   const refreshPublicCatalog = useCallback(async () => {
+    setCatalogLoadState('loading');
+    setCatalogError('');
     try {
       const catalog = await loadPublicCatalog();
       setFirestoreInstitutions(catalog.institutions);
       setFirestoreCourses(catalog.courses);
       setFirestoreEditorialPosts(catalog.editorialPosts);
       setIsFirestoreSeeded(catalog.isSeeded);
-    } catch {
-      // Keep curated static catalog visible if Firestore is temporarily unreachable
+      setHasMoreCourses(catalog.hasMoreCourses);
+      setCatalogLoadState(catalog.offline ? 'error' : 'ready');
+      if (catalog.offline) {
+        setCatalogError('Không thể kết nối Firestore (chế độ ngoại tuyến).');
+      }
+    } catch (err) {
+      setCatalogLoadState('error');
+      setCatalogError(
+        err instanceof Error ? err.message : 'Không tải được số liệu từ máy chủ.'
+      );
     }
   }, []);
 
@@ -514,10 +578,14 @@ export default function App() {
     refreshPublicCatalog();
   }, [refreshPublicCatalog]);
 
-  // Auth Readiness Gate + RBAC & Profile sync
+  // Auth Readiness Gate + Strict Account Data Isolation (epoch-guarded against stale async races)
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      const capturedEpoch = sessionEpochRef.current.advance();
+      // Immediately clear user-scoped sensitive state before loading next account
+      setRegistrations([]);
       setUser(firebaseUser);
+
       if (firebaseUser) {
         if (
           firebaseUser.emailVerified &&
@@ -529,31 +597,45 @@ export default function App() {
             status: 'active',
             isBootstrappedAdmin: true,
           });
+        } else {
+          setEffectiveRole({
+            role: 'learner',
+            managedInstitutionId: '',
+            status: 'active',
+          });
         }
+
         try {
           const [profile, role] = await Promise.all([
             ensureUserProfile(firebaseUser),
             fetchEffectiveUserRole(firebaseUser),
           ]);
+          if (!sessionEpochRef.current.isCurrent(capturedEpoch)) return;
+
           setEffectiveRole(role);
-          if (profile.savedCourseIds.length > 0) {
-            setSavedCourseIds(profile.savedCourseIds);
+          setSavedCourseIds(profile.savedCourseIds);
+
+          if (profile.preferredLocationId) {
+            const matchedLoc = LEARNER_LOCATIONS.find(
+              (l) => l.id === profile.preferredLocationId
+            );
+            if (matchedLoc) {
+              setLearnerLocation(matchedLoc);
+              setHasUserSelectedLocation(true);
+            }
           }
-          const matchedLoc = LEARNER_LOCATIONS.find(
-            (l) => l.id === profile.preferredLocationId
-          );
-          if (matchedLoc) setLearnerLocation(matchedLoc);
 
           const liveRegs = await loadRegistrationsFromFirestore(
             role.role,
             firebaseUser.uid,
             role.managedInstitutionId
           );
-          if (liveRegs.length > 0) {
-            setRegistrations(liveRegs);
-          }
+          if (!sessionEpochRef.current.isCurrent(capturedEpoch)) return;
+          // Always replace array unconditionally, even when empty []
+          setRegistrations(liveRegs);
         } catch {
-          // Handled via structured logger
+          if (!sessionEpochRef.current.isCurrent(capturedEpoch)) return;
+          setRegistrations([]);
         }
       } else {
         setEffectiveRole({
@@ -561,8 +643,11 @@ export default function App() {
           managedInstitutionId: '',
           status: 'active',
         });
+        setRegistrations([]);
       }
-      setAuthReady(true);
+      if (sessionEpochRef.current.isCurrent(capturedEpoch)) {
+        setAuthReady(true);
+      }
     });
     return unsubscribe;
   }, []);
@@ -596,7 +681,7 @@ export default function App() {
         STORAGE_KEYS.visitBookings,
         JSON.stringify(visitBookings)
       );
-      window.localStorage.setItem(STORAGE_KEYS.registrations, JSON.stringify(registrations));
+      // SECURITY: Do NOT persist personal registrations or contact PII in shared localStorage
       window.localStorage.setItem(STORAGE_KEYS.pollData, JSON.stringify(poll));
       window.localStorage.setItem(STORAGE_KEYS.pollVote, JSON.stringify(votedOptionId));
       window.localStorage.setItem(STORAGE_KEYS.vouchers, JSON.stringify(vouchers));
@@ -662,7 +747,6 @@ export default function App() {
     followedSchoolIds,
     schoolQuestions,
     visitBookings,
-    registrations,
     poll,
     votedOptionId,
     vouchers,
@@ -794,55 +878,31 @@ export default function App() {
     });
   }, [allCourses, activeInstitutions, learnerLocation]);
 
-  const filteredCourses = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+  const catalogMetrics = useMemo(
+    () =>
+      computeCatalogMetrics(allCoursesWithDistance, activeInstitutions, {
+        searchQuery: '',
+        onlyRecruiting: true,
+      }),
+    [allCoursesWithDistance, activeInstitutions]
+  );
 
-    const filtered = allCoursesWithDistance.filter((course) => {
-      if (selectedProgramType !== 'all' && course.programType !== selectedProgramType) {
-        return false;
-      }
-      if (
-        selectedInstitutionId !== 'all' &&
-        course.institutionId !== selectedInstitutionId
-      ) {
-        return false;
-      }
-      if (selectedCategoryId !== 'all' && course.categoryId !== selectedCategoryId) {
-        return false;
-      }
-      if (
-        selectedSubcategory &&
-        course.subcategory.toLowerCase() !== selectedSubcategory.toLowerCase()
-      ) {
-        return false;
-      }
-      if (radiusFilter === 'online') {
-        if (!course.isOnline) return false;
-      } else if (radiusFilter !== 'all') {
-        const maxKm = Number(radiusFilter);
-        if (!course.isOnline && course.distanceKm > maxKm) return false;
-      }
-      if (q) {
-        const haystack = [
-          course.title,
-          course.summary,
-          course.certificateName,
-          course.trainingSystem,
-          course.subcategory,
-          course.district,
-          course.city,
-          course.address,
-          course.institution?.name || '',
-        ]
-          .join(' ')
-          .toLowerCase();
-        if (!haystack.includes(q)) return false;
-      }
-      return true;
-    });
+  // Shared filter predicate for list rendering AND counts
+  const filteredCourses = useMemo(() => {
+    const filtered = allCoursesWithDistance.filter((course) =>
+      matchesCatalogFilter(course, {
+        searchQuery,
+        selectedProgramType,
+        selectedInstitutionId,
+        selectedCategoryId,
+        selectedSubcategory,
+        radiusFilter,
+        hasUserSelectedLocation,
+      })
+    );
 
     return filtered.sort((a, b) => {
-      if (sortMode === 'distance') {
+      if (sortMode === 'distance' && hasUserSelectedLocation) {
         const distA = a.isOnline ? 9999 : a.distanceKm;
         const distB = b.isOnline ? 9999 : b.distanceKm;
         if (distA !== distB) return distA - distB;
@@ -864,6 +924,7 @@ export default function App() {
     selectedCategoryId,
     selectedSubcategory,
     radiusFilter,
+    hasUserSelectedLocation,
     sortMode,
   ]);
 
@@ -888,29 +949,45 @@ export default function App() {
   const openSchoolSubpage = (institutionId: string) => {
     setActiveSchoolId(institutionId);
     setAppView('school');
-    window.location.hash = `#/truong/${encodeURIComponent(institutionId)}`;
+    const path = buildShareablePath('school', institutionId);
+    window.history.pushState(null, '', path);
+    const school = activeInstitutions.find((i) => i.id === institutionId);
+    updateDocumentMeta({
+      title: school ? `${school.shortName} — Học Hành Asia` : 'Hồ sơ trường — Học Hành Asia',
+      description: school?.description || 'Thông tin tuyển sinh và chương trình đào tạo xác thực.',
+      canonicalPath: path,
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openStorefrontView = (institutionId?: string) => {
     setActiveSchoolId(institutionId || null);
     setAppView('storefront');
-    window.location.hash = institutionId
-      ? `#/cong-truong/${encodeURIComponent(institutionId)}`
-      : '#/cong-truong';
+    const path = buildShareablePath('storefront', institutionId);
+    window.history.pushState(null, '', path);
+    updateDocumentMeta({
+      title: 'Cổng Trường Đối tác — Học Hành Asia',
+      description: 'Quản lý hồ sơ trường, đợt tuyển sinh và tiếp nhận tư vấn học viên.',
+      canonicalPath: path,
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openCmsView = () => {
     setAppView('cms');
-    window.location.hash = '#/cms';
+    window.history.pushState(null, '', '/cms');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const returnToPortal = (scrollTargetId?: string) => {
     setAppView('portal');
     setActiveSchoolId(null);
-    window.location.hash = '#/';
+    window.history.pushState(null, '', '/');
+    updateDocumentMeta({
+      title: 'Học Hành Asia — Cổng Tuyển sinh, Khóa học & Hướng nghiệp',
+      description: 'Tra cứu chương trình đào tạo, lịch khai giảng, học phí và thông tin tuyển sinh.',
+      canonicalPath: '/',
+    });
     if (scrollTargetId) {
       setTimeout(() => {
         const el = document.getElementById(scrollTargetId);
@@ -1085,7 +1162,8 @@ export default function App() {
   };
 
   const handleSelectLocation = (loc: LearnerLocation) => {
-    setLearnerLocation(loc);
+    setLearnerLocation({ ...loc, isUserSelected: true });
+    setHasUserSelectedLocation(true);
     setGpsStatus('idle');
     setGpsMessage('');
     setSortMode('distance');
@@ -1134,7 +1212,9 @@ export default function App() {
           city: distToNearest <= 25 ? nearestPreset.city : 'Việt Nam',
           lat: latitude,
           lng: longitude,
+          isUserSelected: true,
         });
+        setHasUserSelectedLocation(true);
         setSortMode('distance');
         setGpsStatus('active');
         setGpsMessage(
@@ -1153,41 +1233,55 @@ export default function App() {
 
   const handleRegisterCourse = async (
     reg: Omit<CourseRegistration, 'id' | 'createdAt' | 'status' | 'staffNote'>
-  ) => {
-    if (user && isFirestoreSeeded) {
-      try {
-        const created = await createRegistrationInFirestore(reg, user.uid);
-        setRegistrations((prev) => [created, ...prev]);
-        return;
-      } catch {
-        // Fallback if specific course not yet synced
-      }
+  ): Promise<
+    | { ok: true; id: string; persistenceMode: 'firestore' | 'local_legacy' }
+    | { ok: false; error: string; requiresAuth?: boolean }
+  > => {
+    if (!user) {
+      return {
+        ok: false,
+        requiresAuth: true,
+        error:
+          'Vui lòng đăng nhập Google để gửi yêu cầu chính thức lên hệ thống (dữ liệu bạn vừa nhập vẫn được giữ nguyên).',
+      };
     }
 
-    const now = new Date();
-    const formatted = `${String(now.getHours()).padStart(2, '0')}:${String(
-      now.getMinutes()
-    ).padStart(2, '0')} · ${String(now.getDate()).padStart(2, '0')}/${String(
-      now.getMonth() + 1
-    ).padStart(2, '0')}/${now.getFullYear()}`;
+    if (!isFirestoreSeeded) {
+      return {
+        ok: false,
+        error:
+          'Cơ sở dữ liệu tuyển sinh chưa đồng bộ lên Firestore nên chưa thể ghi nhận yêu cầu. Vui lòng thử lại sau hoặc liên hệ trực tiếp hotline cơ sở.',
+      };
+    }
 
-    setRegistrations((prev) => [
-      {
-        ...reg,
-        id: `reg-${Date.now()}`,
-        learnerUid: user?.uid,
-        status: 'new',
-        staffNote: '',
-        createdAt: formatted,
-      },
-      ...prev,
-    ]);
+    const capturedEpoch = sessionEpochRef.current.current();
+    try {
+      const created = await createRegistrationInFirestore(reg, user.uid);
+      if (sessionEpochRef.current.isCurrent(capturedEpoch)) {
+        setRegistrations((prev) => {
+          const exists = prev.some((r) => r.id === created.id);
+          return exists ? prev : [created, ...prev];
+        });
+      }
+      return { ok: true, id: created.id, persistenceMode: 'firestore' };
+    } catch (err) {
+      return {
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Chưa thể lưu yêu cầu lên Firestore. Vui lòng thử lại.',
+      };
+    }
   };
 
   const handleRemoveRegistration = async (regId: string) => {
-    setRegistrations((prev) => prev.filter((r) => r.id !== regId));
-    if (user && isFirestoreSeeded) {
-      cancelOwnRegistrationInFirestore(regId).catch(() => {});
+    if (!user || !isFirestoreSeeded) return;
+    try {
+      await cancelOwnRegistrationInFirestore(regId);
+      setRegistrations((prev) => prev.filter((r) => r.id !== regId));
+    } catch {
+      // Do not remove optimistically from UI when Firestore write fails
     }
   };
 
@@ -1198,15 +1292,11 @@ export default function App() {
       effectiveRole.role === 'school_manager';
 
     if (user && isStaff && isFirestoreSeeded) {
-      try {
-        await createCourseInFirestore(newCourse, user.uid, effectiveRole.role);
-        await refreshPublicCatalog();
-        handleResetFilters();
-        returnToPortal('courses-board');
-        return;
-      } catch {
-        // fallback below if manager attempted another school
-      }
+      await createCourseInFirestore(newCourse, user.uid, effectiveRole.role);
+      await refreshPublicCatalog();
+      handleResetFilters();
+      returnToPortal('courses-board');
+      return;
     }
 
     setLocalCourses((prev) => [newCourse, ...prev]);
@@ -1220,14 +1310,22 @@ export default function App() {
       effectiveRole.role === 'editor' ||
       effectiveRole.role === 'school_manager';
     if (user && isStaff && isFirestoreSeeded) {
+      const errors: string[] = [];
       for (const c of newCourses) {
         try {
           await createCourseInFirestore(c, user.uid, effectiveRole.role);
-        } catch {
-          setLocalCourses((prev) => [c, ...prev]);
+        } catch (err) {
+          errors.push(
+            `${c.code || c.id}: ${err instanceof Error ? err.message : 'Lỗi ghi Firestore'}`
+          );
         }
       }
       await refreshPublicCatalog();
+      if (errors.length > 0) {
+        throw new Error(
+          `Đã thất bại ${errors.length}/${newCourses.length} khóa khi lưu Firestore: ${errors[0]}`
+        );
+      }
       return;
     }
     setLocalCourses((prev) => [...newCourses, ...prev]);
@@ -1432,58 +1530,76 @@ export default function App() {
 
       <main className="flex-1">
         {appView === 'cms' ? (
-          <AdminCms
-            user={user}
-            authReady={authReady}
-            effectiveRole={effectiveRole}
-            isFirestoreSeeded={isFirestoreSeeded}
-            institutions={activeInstitutions}
-            editorialPosts={firestoreEditorialPosts}
-            portalCourses={allCourses}
-            portalRegistrations={registrations}
-            vouchers={vouchers}
-            issuedCertificates={issuedCertificates}
-            onlineEvents={onlineEvents}
-            onAddVoucher={(v) => setVouchers((prev) => [v, ...prev])}
-            onToggleVoucher={(id) =>
-              setVouchers((prev) =>
-                prev.map((v) => (v.id === id ? { ...v, active: !v.active } : v))
-              )
+          <Suspense
+            fallback={
+              <div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">
+                Đang tải hệ thống quản trị CMS…
+              </div>
             }
-            onDeleteVoucher={(id) =>
-              setVouchers((prev) => prev.filter((v) => v.id !== id))
-            }
-            onBulkCreateCourses={handleBulkCreateCourses}
-            onIssueCertificate={(cert) =>
-              setIssuedCertificates((prev) => [cert, ...prev])
-            }
-            onCreateOnlineEvent={(ev) => setOnlineEvents((prev) => [ev, ...prev])}
-            onOpenLiveStudio={(ev, role) => setLiveStudioState({ event: ev, role })}
-            onSignIn={handleSignIn}
-            onSignOut={handleSignOut}
-            onBackToPortal={() => returnToPortal()}
-            onOpenSchoolSubpage={openSchoolSubpage}
-            onRefreshPublicCatalog={refreshPublicCatalog}
-          />
+          >
+            <AdminCms
+              user={user}
+              authReady={authReady}
+              effectiveRole={effectiveRole}
+              isFirestoreSeeded={isFirestoreSeeded}
+              catalogLoadState={catalogLoadState}
+              hasMoreCourses={hasMoreCourses}
+              institutions={activeInstitutions}
+              editorialPosts={firestoreEditorialPosts}
+              portalCourses={allCourses}
+              portalRegistrations={registrations}
+              vouchers={vouchers}
+              issuedCertificates={issuedCertificates}
+              onlineEvents={onlineEvents}
+              onAddVoucher={(v) => setVouchers((prev) => [v, ...prev])}
+              onToggleVoucher={(id) =>
+                setVouchers((prev) =>
+                  prev.map((v) => (v.id === id ? { ...v, active: !v.active } : v))
+                )
+              }
+              onDeleteVoucher={(id) =>
+                setVouchers((prev) => prev.filter((v) => v.id !== id))
+              }
+              onBulkCreateCourses={handleBulkCreateCourses}
+              onIssueCertificate={(cert) =>
+                setIssuedCertificates((prev) => [cert, ...prev])
+              }
+              onCreateOnlineEvent={(ev) => setOnlineEvents((prev) => [ev, ...prev])}
+              onOpenLiveStudio={(ev, role) => setLiveStudioState({ event: ev, role })}
+              onSignIn={handleSignIn}
+              onSignOut={handleSignOut}
+              onBackToPortal={() => returnToPortal()}
+              onOpenSchoolSubpage={openSchoolSubpage}
+              onRefreshPublicCatalog={refreshPublicCatalog}
+            />
+          </Suspense>
         ) : appView === 'storefront' ? (
-          <SchoolStorefrontHub
-            institutions={activeInstitutions}
-            courses={allCourses}
-            registrations={registrations}
-            questions={schoolQuestions}
-            visitBookings={visitBookings}
-            b2bRequests={b2bRequests}
-            followedSchoolIds={followedSchoolIds}
-            initialInstitutionId={activeSchoolId}
-            effectiveRole={effectiveRole}
-            onSaveInstitution={handleSaveStorefrontInstitution}
-            onUpsertCourse={handleUpsertStorefrontCourse}
-            onDeleteCourse={handleDeleteStorefrontCourse}
-            onUpdateRegistrationStatus={handleUpdateStorefrontRegStatus}
-            onReplyQuestion={handleReplySchoolQuestion}
-            onOpenSchoolSubpage={openSchoolSubpage}
-            onBackToPortal={() => returnToPortal()}
-          />
+          <Suspense
+            fallback={
+              <div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">
+                Đang tải Cổng Trường Đối tác…
+              </div>
+            }
+          >
+            <SchoolStorefrontHub
+              institutions={activeInstitutions}
+              courses={allCourses}
+              registrations={registrations}
+              questions={schoolQuestions}
+              visitBookings={visitBookings}
+              b2bRequests={b2bRequests}
+              followedSchoolIds={followedSchoolIds}
+              initialInstitutionId={activeSchoolId}
+              effectiveRole={effectiveRole}
+              onSaveInstitution={handleSaveStorefrontInstitution}
+              onUpsertCourse={handleUpsertStorefrontCourse}
+              onDeleteCourse={handleDeleteStorefrontCourse}
+              onUpdateRegistrationStatus={handleUpdateStorefrontRegStatus}
+              onReplyQuestion={handleReplySchoolQuestion}
+              onOpenSchoolSubpage={openSchoolSubpage}
+              onBackToPortal={() => returnToPortal()}
+            />
+          </Suspense>
         ) : appView === 'school' && activeSchool ? (
           <SchoolSubpage
             institution={activeSchool}
@@ -1511,8 +1627,14 @@ export default function App() {
         ) : (
           <>
             <HeroMasthead
-              totalCoursesCount={allCourses.length}
-              totalInstitutionsCount={activeInstitutions.length}
+              totalCoursesCount={catalogMetrics.recruitingProgramsCount}
+              totalInstitutionsCount={catalogMetrics.recruitingInstitutionsCount}
+              loadedCoursesCount={allCourses.length}
+              catalogLoadState={catalogLoadState}
+              catalogError={catalogError}
+              onRetryCatalog={refreshPublicCatalog}
+              hasUserSelectedLocation={hasUserSelectedLocation}
+              isSeedCatalog={!isFirestoreSeeded}
               savedCount={savedCourseIds.length}
               registrationsCount={registrations.length}
               onOpenSavedDrawer={() => setSavedDrawerOpen(true)}
@@ -1901,54 +2023,62 @@ export default function App() {
 
                 {discoveryTab === 'data-journalism' && (
                   <div className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 pt-2 pb-4">
-                    <EditorialJournalismHub
-                      institutions={activeInstitutions}
-                      allCourses={allCoursesWithDistance}
-                      newsItems={ADMISSION_NEWS}
-                      flashDeals={flashDeals}
-                      onSelectCourse={(c) => setSelectedCourseId(c.id)}
-                      onOpenSchoolSubpage={openSchoolSubpage}
-                      onSelectNews={(news) =>
-                        setReaderItem({ kind: 'news', data: news })
-                      }
-                      onPlayAudio={handlePlayAudio}
-                    />
+                    <Suspense fallback={<div className="py-8 text-xs text-[#64748B]">Đang tải phân hệ Điểm chuẩn &amp; Kiểm chứng…</div>}>
+                      <EditorialJournalismHub
+                        institutions={activeInstitutions}
+                        allCourses={allCoursesWithDistance}
+                        newsItems={ADMISSION_NEWS}
+                        flashDeals={flashDeals}
+                        onSelectCourse={(c) => setSelectedCourseId(c.id)}
+                        onOpenSchoolSubpage={openSchoolSubpage}
+                        onSelectNews={(news) =>
+                          setReaderItem({ kind: 'news', data: news })
+                        }
+                        onPlayAudio={handlePlayAudio}
+                      />
+                    </Suspense>
                   </div>
                 )}
 
                 {discoveryTab === 'holland-calc' && (
                   <div className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 pt-2 pb-4">
-                    <ReaderUtilitySuiteHub
-                      allCourses={allCoursesWithDistance}
-                      onSelectCourse={(c) => setSelectedCourseId(c.id)}
-                      onOpenCareerRoadmap={(roadmapId) => {
-                        if (roadmapId) setFocusedRoadmapId(roadmapId);
-                        handleJumpToDiscoveryTab('career');
-                      }}
-                    />
+                    <Suspense fallback={<div className="py-8 text-xs text-[#64748B]">Đang tải Trắc nghiệm Holland &amp; Công cụ quy đổi…</div>}>
+                      <ReaderUtilitySuiteHub
+                        allCourses={allCoursesWithDistance}
+                        onSelectCourse={(c) => setSelectedCourseId(c.id)}
+                        onOpenCareerRoadmap={(roadmapId) => {
+                          if (roadmapId) setFocusedRoadmapId(roadmapId);
+                          handleJumpToDiscoveryTab('career');
+                        }}
+                      />
+                    </Suspense>
                   </div>
                 )}
 
                 {discoveryTab === 'library' && (
                   <div className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 pt-2 pb-4">
-                    <BookLibraryHub
-                      onPlayAudio={handlePlayAudio}
-                      onFilterCoursesByCategory={(catId) =>
-                        handleSelectCategory(catId, '')
-                      }
-                    />
+                    <Suspense fallback={<div className="py-8 text-xs text-[#64748B]">Đang tải Thư viện Sách &amp; PDF…</div>}>
+                      <BookLibraryHub
+                        onPlayAudio={handlePlayAudio}
+                        onFilterCoursesByCategory={(catId) =>
+                          handleSelectCategory(catId, '')
+                        }
+                      />
+                    </Suspense>
                   </div>
                 )}
 
                 {discoveryTab === 'career' && (
-                  <CareerTransitionHub
-                    allCourses={allCoursesWithDistance}
-                    learnerLocation={learnerLocation}
-                    initialRoadmapId={focusedRoadmapId}
-                    onSelectCourse={(c) => setSelectedCourseId(c.id)}
-                    onSaveCourseIds={handleSaveCourseIdsBatch}
-                    onFilterByCategory={(catId) => handleSelectCategory(catId, '')}
-                  />
+                  <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-8 text-xs text-[#64748B]">Đang tải Lộ trình &amp; Lương…</div>}>
+                    <CareerTransitionHub
+                      allCourses={allCoursesWithDistance}
+                      learnerLocation={learnerLocation}
+                      initialRoadmapId={focusedRoadmapId}
+                      onSelectCourse={(c) => setSelectedCourseId(c.id)}
+                      onSaveCourseIds={handleSaveCourseIdsBatch}
+                      onFilterByCategory={(catId) => handleSelectCategory(catId, '')}
+                    />
+                  </Suspense>
                 )}
 
                 {discoveryTab === 'knowledge' && (
@@ -2160,6 +2290,7 @@ export default function App() {
         onClose={() => setSavedDrawerOpen(false)}
         savedCourses={savedCoursesList}
         registrations={registrations}
+        legacyLocalRegistrationsCount={legacyLocalRegistrationsCount}
         onSelectCourse={(c) => setSelectedCourseId(c.id)}
         onRemoveSaved={handleToggleSave}
         onRemoveRegistration={handleRemoveRegistration}

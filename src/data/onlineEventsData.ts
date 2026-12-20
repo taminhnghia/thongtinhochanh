@@ -402,6 +402,10 @@ export const INITIAL_VOUCHERS: VoucherCampaign[] = [
   },
 ];
 
+/**
+ * @deprecated Synthetic demo helper only — MUST NOT be rendered on live course pages.
+ * Use `getVerifiedOutcomeIfPublishable(course)` from `src/utils/catalogCounting.ts`.
+ */
 export function getAlumniOutcomeForCourse(courseId: string, tuitionVnd: number): AlumniOutcomeStats {
   const hash = courseId.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
   const completionRate = 89 + (hash % 9);

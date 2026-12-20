@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v3.5.0';
+export const APP_VERSION = 'v4.0.0';
 export const APP_RELEASE_DATE = '19/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v4.0.0',
+    date: '19/12/2026',
+    summary: 'Nâng cấp toàn diện độ tin cậy số liệu thật, bảo mật & kiến trúc: loại bỏ hoàn toàn số liệu cộng khống (+30.980) và thống kê cựu học viên giả lập; tách bộ đếm thật theo phân cấp Trường → Chương trình → Đợt → Lớp (khung [openAt, closeAt) theo Asia/Ho_Chi_Minh); thay giới hạn cứng bằng cursor pagination; bổ sung màn hình Đối soát số liệu trong Admin CMS; đảm bảo gửi đăng ký có khóa idempotency, xác nhận từ Firestore và giữ nguyên form khi chưa đăng nhập; tách hoàn toàn dữ liệu cá nhân khỏi localStorage dùng chung và chống race condition khi đổi tài khoản; tách ghi chú nội bộ sang collection riêng registrationInternalNotes và bổ sung auditLogs trong firestore.rules; bổ sung URL chia sẻ (/truong/:id, /chuong-trinh/:id, /dot/:id), sitemap động, đồng ý bảo mật trước khi gửi CV cho AI và code splitting bằng React.lazy.',
+  },
   {
     version: 'v3.5.0',
     date: '19/12/2026',

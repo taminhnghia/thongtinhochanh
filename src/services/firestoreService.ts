@@ -3,16 +3,24 @@ import {
   collection,
   deleteDoc,
   doc,
+  documentId,
   getDoc,
   getDocs,
   limit,
+  orderBy,
   query,
+  QueryDocumentSnapshot,
+  runTransaction,
   serverTimestamp,
   setDoc,
+  startAfter,
   Timestamp,
   updateDoc,
   where,
   writeBatch,
+  type DocumentData,
+  type QueryConstraint,
+  type QuerySnapshot,
 } from 'firebase/firestore';
 import {
   ADMISSION_NEWS,
@@ -38,10 +46,17 @@ import {
   EditorialPostRecord,
   EffectiveAuthRole,
   Institution,
+  RegistrationInternalNote,
   RegistrationStatus,
   UserProfileRecord,
   UserRoleRecord,
 } from '../types/education';
+import {
+  canTransitionRegistrationStatus,
+  createIdempotencyKey,
+  evaluateAtomicSeatTransition,
+  registrationIdFromIdempotencyKey,
+} from '../utils/submissionGuard';
 
 function clip(value: string | undefined, maxLen: number): string {
   return (value || '').trim().slice(0, maxLen);
@@ -86,7 +101,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfileRecord> 
         savedCourseIds: Array.isArray(data.savedCourseIds)
           ? data.savedCourseIds.slice(0, 50)
           : [],
-        preferredLocationId: String(data.preferredLocationId || 'hcm-q1'),
+        preferredLocationId: String(data.preferredLocationId || ''),
       };
     }
 
@@ -96,7 +111,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfileRecord> 
       email: clip(user.email || 'user@example.com', 180),
       ...(user.photoURL ? { photoURL: clip(user.photoURL, 500) } : {}),
       savedCourseIds: [] as string[],
-      preferredLocationId: 'hcm-q1',
+      preferredLocationId: '',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -107,7 +122,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfileRecord> 
       email: newProfile.email,
       photoURL: newProfile.photoURL,
       savedCourseIds: [],
-      preferredLocationId: 'hcm-q1',
+      preferredLocationId: '',
     };
   } catch (error) {
     if (isFirestoreOfflineError(error)) {
@@ -117,7 +132,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfileRecord> 
         email: clip(user.email || '', 180),
         photoURL: user.photoURL ? clip(user.photoURL, 500) : undefined,
         savedCourseIds: [],
-        preferredLocationId: 'hcm-q1',
+        preferredLocationId: '',
       };
     }
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -198,42 +213,68 @@ export interface PublicCatalogResult {
   courses: CourseProgram[];
   editorialPosts: EditorialPostRecord[];
   isSeeded: boolean;
+  hasMoreCourses: boolean;
+  hasMoreInstitutions: boolean;
+  hasMorePosts: boolean;
+  loadedAtIso: string;
+  offline?: boolean;
+}
+
+async function fetchAllCursorPages<T>(
+  collectionName: string,
+  pageSize: number,
+  maxPages: number,
+  baseConstraints: ReturnType<typeof where>[] = []
+): Promise<{ items: T[]; hasMore: boolean }> {
+  const deduped = new Map<string, T>();
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  let hasMore = false;
+
+  for (let page = 0; page < maxPages; page += 1) {
+    const constraints: QueryConstraint[] = [
+      ...baseConstraints,
+      orderBy(documentId()),
+      ...(cursor ? [startAfter(cursor)] : []),
+      limit(pageSize),
+    ];
+    const snap: QuerySnapshot<DocumentData> = await getDocs(
+      query(collection(db, collectionName), ...constraints)
+    );
+    for (const d of snap.docs) {
+      if (!deduped.has(d.id)) {
+        deduped.set(d.id, { ...(d.data() as T), id: d.id });
+      }
+    }
+    if (snap.docs.length < pageSize) {
+      hasMore = false;
+      break;
+    }
+    cursor = snap.docs[snap.docs.length - 1];
+    hasMore = page === maxPages - 1;
+  }
+
+  return { items: Array.from(deduped.values()), hasMore };
 }
 
 export async function loadPublicCatalog(): Promise<PublicCatalogResult> {
   try {
-    const [instSnap, courseSnap, postSnap] = await Promise.all([
-      getDocs(query(collection(db, 'institutions'), limit(60))),
-      getDocs(
-        query(
-          collection(db, 'courses'),
-          where('approvalStatus', '==', 'approved'),
-          limit(80)
-        )
-      ),
-      getDocs(query(collection(db, 'editorialPosts'), limit(30))),
+    const [instRes, courseRes, postRes] = await Promise.all([
+      fetchAllCursorPages<Institution>('institutions', 100, 10),
+      fetchAllCursorPages<CourseProgram>('courses', 100, 20, [
+        where('approvalStatus', '==', 'approved'),
+      ]),
+      fetchAllCursorPages<EditorialPostRecord>('editorialPosts', 50, 10),
     ]);
 
-    const institutions = instSnap.docs.map((d) => ({
-      ...(d.data() as Institution),
-      id: d.id,
-    }));
-
-    const courses = courseSnap.docs.map((d) => ({
-      ...(d.data() as CourseProgram),
-      id: d.id,
-    }));
-
-    const editorialPosts = postSnap.docs.map((d) => ({
-      ...(d.data() as EditorialPostRecord),
-      id: d.id,
-    }));
-
     return {
-      institutions,
-      courses,
-      editorialPosts,
-      isSeeded: institutions.length > 0,
+      institutions: instRes.items,
+      courses: courseRes.items,
+      editorialPosts: postRes.items,
+      isSeeded: instRes.items.length > 0,
+      hasMoreCourses: courseRes.hasMore,
+      hasMoreInstitutions: instRes.hasMore,
+      hasMorePosts: postRes.hasMore,
+      loadedAtIso: new Date().toISOString(),
     };
   } catch (error) {
     if (isFirestoreOfflineError(error)) {
@@ -242,6 +283,11 @@ export async function loadPublicCatalog(): Promise<PublicCatalogResult> {
         courses: [],
         editorialPosts: [],
         isSeeded: false,
+        hasMoreCourses: false,
+        hasMoreInstitutions: false,
+        hasMorePosts: false,
+        loadedAtIso: new Date().toISOString(),
+        offline: true,
       };
     }
     handleFirestoreError(error, OperationType.LIST, 'institutions|courses|editorialPosts');
@@ -409,19 +455,17 @@ export async function loadCmsCourses(
   if (!auth.currentUser) return [];
   const path = 'courses';
   try {
-    const q =
+    const baseConstraints =
       role === 'school_manager' && managedInstitutionId
-        ? query(
-            collection(db, 'courses'),
-            where('institutionId', '==', managedInstitutionId),
-            limit(80)
-          )
-        : query(collection(db, 'courses'), limit(100));
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => ({
-      ...(d.data() as CourseProgram),
-      id: d.id,
-    }));
+        ? [where('institutionId', '==', managedInstitutionId)]
+        : [];
+    const { items } = await fetchAllCursorPages<CourseProgram>(
+      'courses',
+      100,
+      20,
+      baseConstraints
+    );
+    return items;
   } catch (error) {
     if (isFirestoreOfflineError(error)) return [];
     handleFirestoreError(error, OperationType.LIST, path);
@@ -591,17 +635,93 @@ export async function saveInstitutionInFirestore(
   }
 }
 
+function mapRegistrationDoc(
+  id: string,
+  data: DocumentData
+): CourseRegistration {
+  return {
+    id,
+    courseId: String(data.courseId || ''),
+    programId: data.programId ? String(data.programId) : undefined,
+    cohortId: data.cohortId ? String(data.cohortId) : undefined,
+    courseTitle: String(data.courseTitle || ''),
+    institutionId: String(data.institutionId || ''),
+    institutionName: String(data.institutionName || ''),
+    recipientInstitutionId: data.recipientInstitutionId
+      ? String(data.recipientInstitutionId)
+      : String(data.institutionId || ''),
+    learnerUid: String(data.learnerUid || ''),
+    learnerName: String(data.learnerName || ''),
+    phone: String(data.phone || ''),
+    email: String(data.email || ''),
+    preferredSlot: String(data.preferredSlot || ''),
+    intent:
+      data.intent === 'trial' || data.intent === 'callback' || data.intent === 'enroll'
+        ? data.intent
+        : undefined,
+    trialMode: data.trialMode ? String(data.trialMode) : undefined,
+    callbackSlot: data.callbackSlot ? String(data.callbackSlot) : undefined,
+    voucherId: data.voucherId ? String(data.voucherId) : undefined,
+    voucherCode: data.voucherCode ? String(data.voucherCode) : undefined,
+    consentVersion: data.consentVersion ? String(data.consentVersion) : undefined,
+    idempotencyKey: data.idempotencyKey ? String(data.idempotencyKey) : undefined,
+    seatHeld: Boolean(data.seatHeld),
+    assigneeUid: data.assigneeUid ? String(data.assigneeUid) : undefined,
+    responseDueAt: data.responseDueAt ? String(data.responseDueAt) : undefined,
+    statusHistory: Array.isArray(data.statusHistory) ? data.statusHistory : undefined,
+    note: String(data.note || ''),
+    status: (data.status as RegistrationStatus) || 'new',
+    staffNote: '', // Internal notes are strictly loaded separately for authorized staff
+    createdAt: formatTimestamp(data.createdAt),
+    updatedAtIso:
+      data.updatedAt instanceof Timestamp ? data.updatedAt.toDate().toISOString() : undefined,
+    persistenceMode: 'firestore',
+  };
+}
+
 export async function createRegistrationInFirestore(
   reg: Omit<CourseRegistration, 'id' | 'createdAt' | 'status' | 'staffNote'>,
   learnerUid: string
 ): Promise<CourseRegistration> {
-  const regId = `reg-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+  const safeCourseId = sanitizeId(reg.courseId, 'course');
+  const safeInstId = sanitizeId(reg.institutionId, 'inst');
+  const idempotencyKey =
+    (reg.idempotencyKey || createIdempotencyKey('reg'))
+      .replace(/[^a-zA-Z0-9_-]/g, '-')
+      .slice(0, 64);
+  const regId = registrationIdFromIdempotencyKey(idempotencyKey);
   const path = `registrations/${regId}`;
+
   try {
-    await setDoc(doc(db, 'registrations', regId), {
-      courseId: sanitizeId(reg.courseId, 'course'),
+    // 1. Check if this idempotency key already committed (handles ambiguous network retries)
+    const existingRef = doc(db, 'registrations', regId);
+    const existingSnap = await getDoc(existingRef);
+    if (existingSnap.exists()) {
+      const existingData = existingSnap.data();
+      if (existingData.learnerUid === learnerUid) {
+        return mapRegistrationDoc(existingSnap.id, existingData);
+      }
+      throw new Error('Mã yêu cầu bị trùng với phiên khác. Vui lòng thử gửi lại.');
+    }
+
+    // 2. Verify target course exists and is open/approved
+    const courseSnap = await getDoc(doc(db, 'courses', safeCourseId));
+    if (!courseSnap.exists()) {
+      throw new Error('Khóa học chưa tồn tại trên hệ thống Firestore. Không thể gửi yêu cầu.');
+    }
+    const courseData = courseSnap.data();
+    if (courseData.approvalStatus && courseData.approvalStatus !== 'approved') {
+      throw new Error('Khóa học hiện chưa mở tuyển công khai.');
+    }
+    if (courseData.isPaused || courseData.isHidden || courseData.isDeleted) {
+      throw new Error('Đợt tuyển sinh này đã tạm dừng hoặc đã đóng.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const docPayload: Record<string, unknown> = {
+      courseId: safeCourseId,
       courseTitle: clip(reg.courseTitle, 200),
-      institutionId: sanitizeId(reg.institutionId, 'inst'),
+      institutionId: safeInstId,
       institutionName: clip(reg.institutionName, 180),
       learnerUid,
       learnerName: clip(reg.learnerName, 120),
@@ -610,20 +730,90 @@ export async function createRegistrationInFirestore(
       preferredSlot: clip(reg.preferredSlot, 140),
       note: clip(reg.note, 400),
       status: 'new',
-      staffNote: '',
+      staffNote: '', // Kept empty for legacy rule compatibility; real staff notes live in registrationInternalNotes
+      ...(reg.programId ? { programId: sanitizeId(reg.programId, 'prog') } : {}),
+      ...(reg.cohortId ? { cohortId: sanitizeId(reg.cohortId, 'coh') } : {}),
+      ...(reg.intent ? { intent: reg.intent } : {}),
+      ...(reg.trialMode ? { trialMode: clip(reg.trialMode, 120) } : {}),
+      ...(reg.callbackSlot ? { callbackSlot: clip(reg.callbackSlot, 80) } : {}),
+      ...(reg.voucherId ? { voucherId: sanitizeId(reg.voucherId, 'vc') } : {}),
+      ...(reg.voucherCode ? { voucherCode: clip(reg.voucherCode, 40) } : {}),
+      consentVersion: clip(reg.consentVersion || '2026-12-v1', 32),
+      idempotencyKey,
+      recipientInstitutionId: safeInstId,
+      seatHeld: false,
+      statusHistory: [
+        {
+          status: 'new',
+          changedBy: learnerUid,
+          changedAtIso: nowIso,
+          reason: 'learner_submitted',
+        },
+      ],
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+
+    await setDoc(existingRef, docPayload);
     return {
       ...reg,
       id: regId,
+      courseId: safeCourseId,
+      institutionId: safeInstId,
+      recipientInstitutionId: safeInstId,
+      idempotencyKey,
       learnerUid,
+      seatHeld: false,
       status: 'new',
       staffNote: '',
-      createdAt: 'Vừa gửi',
+      createdAt: formatTimestamp(Timestamp.now()),
+      persistenceMode: 'firestore',
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export interface PaginatedRegistrationsResult {
+  items: CourseRegistration[];
+  lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
+}
+
+export async function loadRegistrationsPageFromFirestore(
+  role: AppRole,
+  uid: string,
+  managedInstitutionId: string,
+  options: { pageSize?: number; cursor?: QueryDocumentSnapshot<DocumentData> | null } = {}
+): Promise<PaginatedRegistrationsResult> {
+  const path = 'registrations';
+  const pageSize = Math.max(10, Math.min(100, options.pageSize || 50));
+  try {
+    const scopeConstraints =
+      role === 'super_admin' || role === 'editor'
+        ? []
+        : role === 'school_manager' && managedInstitutionId
+        ? [where('institutionId', '==', managedInstitutionId)]
+        : [where('learnerUid', '==', uid)];
+
+    const q = query(
+      collection(db, 'registrations'),
+      ...scopeConstraints,
+      orderBy(documentId()),
+      ...(options.cursor ? [startAfter(options.cursor)] : []),
+      limit(pageSize)
+    );
+    const snap = await getDocs(q);
+    return {
+      items: snap.docs.map((d) => mapRegistrationDoc(d.id, d.data())),
+      lastDoc: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      hasMore: snap.docs.length === pageSize,
+    };
+  } catch (error) {
+    if (isFirestoreOfflineError(error)) {
+      return { items: [], lastDoc: null, hasMore: false };
+    }
+    handleFirestoreError(error, OperationType.LIST, path);
   }
 }
 
@@ -632,64 +822,172 @@ export async function loadRegistrationsFromFirestore(
   uid: string,
   managedInstitutionId: string
 ): Promise<CourseRegistration[]> {
-  const path = 'registrations';
+  const all: CourseRegistration[] = [];
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  for (let page = 0; page < 20; page += 1) {
+    const res = await loadRegistrationsPageFromFirestore(role, uid, managedInstitutionId, {
+      pageSize: 100,
+      cursor,
+    });
+    all.push(...res.items);
+    if (!res.hasMore || !res.lastDoc) break;
+    cursor = res.lastDoc;
+  }
+  return all;
+}
+
+/** Save staff-only internal notes in a segregated collection so learners can never read them. */
+export async function saveRegistrationInternalNote(
+  registrationId: string,
+  institutionId: string,
+  staffNote: string,
+  actorUid: string
+): Promise<void> {
+  const safeRegId = sanitizeId(registrationId, 'reg');
+  const path = `registrationInternalNotes/${safeRegId}`;
   try {
-    let q;
-    if (role === 'super_admin' || role === 'editor') {
-      q = query(collection(db, 'registrations'), limit(100));
-    } else if (role === 'school_manager' && managedInstitutionId) {
-      q = query(
-        collection(db, 'registrations'),
-        where('institutionId', '==', managedInstitutionId),
-        limit(100)
-      );
-    } else {
-      q = query(
-        collection(db, 'registrations'),
-        where('learnerUid', '==', uid),
-        limit(50)
-      );
-    }
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        courseId: String(data.courseId || ''),
-        courseTitle: String(data.courseTitle || ''),
-        institutionId: String(data.institutionId || ''),
-        institutionName: String(data.institutionName || ''),
-        learnerUid: String(data.learnerUid || ''),
-        learnerName: String(data.learnerName || ''),
-        phone: String(data.phone || ''),
-        email: String(data.email || ''),
-        preferredSlot: String(data.preferredSlot || ''),
-        note: String(data.note || ''),
-        status: (data.status as RegistrationStatus) || 'new',
-        staffNote: String(data.staffNote || ''),
-        createdAt: formatTimestamp(data.createdAt),
-      };
+    await setDoc(doc(db, 'registrationInternalNotes', safeRegId), {
+      registrationId: safeRegId,
+      institutionId: sanitizeId(institutionId, 'inst'),
+      staffNote: clip(staffNote, 1000),
+      updatedBy: actorUid,
+      updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    if (isFirestoreOfflineError(error)) {
-      return [];
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function loadRegistrationInternalNotes(
+  role: AppRole,
+  managedInstitutionId: string
+): Promise<Record<string, RegistrationInternalNote>> {
+  if (role === 'learner') return {};
+  const path = 'registrationInternalNotes';
+  try {
+    const scope =
+      role === 'school_manager' && managedInstitutionId
+        ? [where('institutionId', '==', managedInstitutionId)]
+        : [];
+    const { items } = await fetchAllCursorPages<Record<string, unknown>>(
+      'registrationInternalNotes',
+      100,
+      10,
+      scope
+    );
+    const map: Record<string, RegistrationInternalNote> = {};
+    for (const item of items) {
+      const regId = String(item.registrationId || item.id || '');
+      if (regId) {
+        map[regId] = {
+          registrationId: regId,
+          institutionId: String(item.institutionId || ''),
+          staffNote: String(item.staffNote || ''),
+          updatedBy: String(item.updatedBy || ''),
+          updatedAt: formatTimestamp(item.updatedAt),
+        };
+      }
     }
+    return map;
+  } catch (error) {
+    if (isFirestoreOfflineError(error)) return {};
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
 
+/**
+ * Atomic Firestore transaction for CRM status updates and seat hold/release:
+ * - Never decrements seats on consult/contacted leads.
+ * - Decrements available seats by 1 strictly when confirming seat hold ('enrolled').
+ * - Restores seats strictly once when cancelling a previously held seat.
+ */
 export async function updateRegistrationInFirestore(
   regId: string,
   status: RegistrationStatus,
-  staffNote: string
+  staffNote: string,
+  actorUid?: string
 ): Promise<void> {
   const path = `registrations/${regId}`;
+  const currentUid = actorUid || auth.currentUser?.uid || 'system';
   try {
-    await updateDoc(doc(db, 'registrations', regId), {
-      status,
-      staffNote: clip(staffNote, 400),
-      updatedAt: serverTimestamp(),
+    const regRef = doc(db, 'registrations', regId);
+    const instId = await runTransaction(db, async (tx) => {
+      const regSnap = await tx.get(regRef);
+      if (!regSnap.exists()) {
+        throw new Error('Không tìm thấy hồ sơ đăng ký.');
+      }
+      const regData = regSnap.data();
+      const prevStatus = (regData.status as RegistrationStatus) || 'new';
+      const prevSeatHeld = Boolean(regData.seatHeld);
+      const courseId = String(regData.courseId || '');
+      const courseRef = courseId ? doc(db, 'courses', courseId) : null;
+      const courseSnap = courseRef ? await tx.get(courseRef) : null;
+
+      if (!canTransitionRegistrationStatus(prevStatus, status)) {
+        throw new Error(`Không thể chuyển trạng thái từ "${prevStatus}" sang "${status}".`);
+      }
+
+      if (courseSnap && courseSnap.exists()) {
+        const cData = courseSnap.data();
+        const hasQuota = typeof cData.capacity === 'number' && cData.capacity > 0;
+        const capacity = hasQuota ? Number(cData.capacity) : Number(cData.seatsLeft || 0) + Number(cData.confirmedCount || 0);
+        const mutation = evaluateAtomicSeatTransition(
+          {
+            capacity: Math.max(0, capacity),
+            activeHoldCount: Math.max(0, Number(cData.activeHoldCount) || 0),
+            confirmedCount: Math.max(0, Number(cData.confirmedCount) || 0),
+          },
+          prevStatus,
+          prevSeatHeld,
+          status
+        );
+        if (!mutation.ok) {
+          throw new Error(
+            mutation.reason === 'no_seats_left'
+              ? 'Đợt tuyển sinh đã hết chỉ tiêu, không thể giữ thêm chỗ.'
+              : 'Chuyển trạng thái không hợp lệ.'
+          );
+        }
+
+        if (mutation.nextSeatHeld !== prevSeatHeld && courseRef) {
+          const remaining = Math.max(
+            0,
+            mutation.nextSeatState.capacity -
+              mutation.nextSeatState.activeHoldCount -
+              mutation.nextSeatState.confirmedCount
+          );
+          tx.update(courseRef, {
+            confirmedCount: mutation.nextSeatState.confirmedCount,
+            seatsLeft: remaining,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        const history = Array.isArray(regData.statusHistory) ? regData.statusHistory.slice(-19) : [];
+        history.push({
+          status,
+          changedBy: currentUid,
+          changedAtIso: new Date().toISOString(),
+        });
+        tx.update(regRef, {
+          status,
+          seatHeld: mutation.nextSeatHeld,
+          statusHistory: history,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        tx.update(regRef, {
+          status,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      return String(regData.institutionId || '');
     });
+
+    if (staffNote.trim() && instId) {
+      await saveRegistrationInternalNote(regId, instId, staffNote, currentUid);
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -697,10 +995,50 @@ export async function updateRegistrationInFirestore(
 
 export async function cancelOwnRegistrationInFirestore(regId: string): Promise<void> {
   const path = `registrations/${regId}`;
+  const currentUid = auth.currentUser?.uid || '';
   try {
-    await updateDoc(doc(db, 'registrations', regId), {
-      status: 'cancelled',
-      updatedAt: serverTimestamp(),
+    const regRef = doc(db, 'registrations', regId);
+    await runTransaction(db, async (tx) => {
+      const regSnap = await tx.get(regRef);
+      if (!regSnap.exists()) {
+        throw new Error('Không tìm thấy hồ sơ đăng ký.');
+      }
+      const regData = regSnap.data();
+      const prevStatus = (regData.status as RegistrationStatus) || 'new';
+      const prevSeatHeld = Boolean(regData.seatHeld);
+      if (prevStatus === 'cancelled') {
+        return; // Idempotent cancel
+      }
+      if (!canTransitionRegistrationStatus(prevStatus, 'cancelled')) {
+        throw new Error('Không thể hủy hồ sơ ở trạng thái hiện tại.');
+      }
+      if (prevSeatHeld && regData.courseId) {
+        const courseRef = doc(db, 'courses', String(regData.courseId));
+        const courseSnap = await tx.get(courseRef);
+        if (courseSnap.exists()) {
+          const cData = courseSnap.data();
+          const confirmed = Math.max(0, (Number(cData.confirmedCount) || 0) - 1);
+          const nextSeats = Math.max(0, (Number(cData.seatsLeft) || 0) + 1);
+          tx.update(courseRef, {
+            confirmedCount: confirmed,
+            seatsLeft: nextSeats,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      const history = Array.isArray(regData.statusHistory) ? regData.statusHistory.slice(-19) : [];
+      history.push({
+        status: 'cancelled',
+        changedBy: currentUid || 'learner',
+        changedAtIso: new Date().toISOString(),
+        reason: 'learner_cancelled',
+      });
+      tx.update(regRef, {
+        status: 'cancelled',
+        seatHeld: false,
+        statusHistory: history,
+        updatedAt: serverTimestamp(),
+      });
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);

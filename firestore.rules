@@ -158,7 +158,12 @@ service cloud.firestore {
           'targetAudience', 'summary', 'modules', 'campusName', 'address',
           'district', 'city', 'lat', 'lng', 'isOnline', 'featured', 'mostViewed',
           'views', 'rating', 'seatsLeft', 'image', 'postedDate',
-          'approvalStatus', 'createdBy', 'createdAt', 'updatedAt'
+          'approvalStatus', 'createdBy', 'createdAt', 'updatedAt',
+          'programId', 'cohortId', 'branchId', 'classCount', 'educationLevel',
+          'openAt', 'closeAt', 'isContinuous', 'isPaused', 'isHidden',
+          'isDeleted', 'isDemo', 'waitlistEnabled', 'capacity', 'activeHoldCount',
+          'confirmedCount', 'tuitionKnown', 'feeConfirmed', 'dataSource',
+          'verificationStatus', 'verificationRecordId', 'rejectionReason', 'isSponsored'
         ]) &&
         data.id is string && data.id == courseId && isValidId(data.id) &&
         data.title is string && data.title.size() >= 5 && data.title.size() <= 200 &&
@@ -187,12 +192,35 @@ service cloud.firestore {
         (!('isOnline' in data) || data.isOnline is bool) &&
         (!('featured' in data) || data.featured is bool) &&
         (!('mostViewed' in data) || data.mostViewed is bool) &&
+        (!('isSponsored' in data) || data.isSponsored is bool) &&
+        (!('isContinuous' in data) || data.isContinuous is bool) &&
+        (!('isPaused' in data) || data.isPaused is bool) &&
+        (!('isHidden' in data) || data.isHidden is bool) &&
+        (!('isDeleted' in data) || data.isDeleted is bool) &&
+        (!('isDemo' in data) || data.isDemo is bool) &&
+        (!('waitlistEnabled' in data) || data.waitlistEnabled is bool) &&
+        (!('tuitionKnown' in data) || data.tuitionKnown is bool) &&
+        (!('feeConfirmed' in data) || data.feeConfirmed is bool) &&
+        (!('programId' in data) || (data.programId is string && isValidId(data.programId))) &&
+        (!('cohortId' in data) || (data.cohortId is string && isValidId(data.cohortId))) &&
+        (!('branchId' in data) || (data.branchId is string && isValidId(data.branchId))) &&
+        (!('classCount' in data) || (data.classCount is number && data.classCount >= 0 && data.classCount <= 100)) &&
+        (!('capacity' in data) || data.capacity == null || (data.capacity is number && data.capacity >= 0 && data.capacity <= 10000)) &&
+        (!('activeHoldCount' in data) || (data.activeHoldCount is number && data.activeHoldCount >= 0 && data.activeHoldCount <= 10000)) &&
+        (!('confirmedCount' in data) || (data.confirmedCount is number && data.confirmedCount >= 0 && data.confirmedCount <= 10000)) &&
+        (!('openAt' in data) || (data.openAt is string && data.openAt.size() <= 40)) &&
+        (!('closeAt' in data) || (data.closeAt is string && data.closeAt.size() <= 40)) &&
+        (!('educationLevel' in data) || (data.educationLevel is string && data.educationLevel.size() <= 32)) &&
+        (!('dataSource' in data) || data.dataSource in ['firestore', 'editorial_seed', 'partner_import', 'demo']) &&
+        (!('verificationStatus' in data) || data.verificationStatus in ['verified', 'pending', 'unverified', 'expired']) &&
+        (!('verificationRecordId' in data) || (data.verificationRecordId is string && data.verificationRecordId.size() <= 128)) &&
+        (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 400)) &&
         data.views is number && data.views >= 0 &&
         data.rating is number && data.rating >= 0 && data.rating <= 5 &&
         data.seatsLeft is number && data.seatsLeft >= 0 && data.seatsLeft <= 1000 &&
         (!('image' in data) || (data.image is string && data.image.size() <= 240)) &&
         data.postedDate is string && data.postedDate.size() <= 20 &&
-        data.approvalStatus in ['approved', 'pending', 'rejected'] &&
+        data.approvalStatus in ['approved', 'pending', 'rejected', 'draft', 'expired', 'flagged'] &&
         data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -207,7 +235,11 @@ service cloud.firestore {
         data.keys().hasOnly([
           'courseId', 'courseTitle', 'institutionId', 'institutionName',
           'learnerUid', 'learnerName', 'phone', 'email', 'preferredSlot',
-          'note', 'status', 'staffNote', 'createdAt', 'updatedAt'
+          'note', 'status', 'staffNote', 'createdAt', 'updatedAt',
+          'programId', 'cohortId', 'intent', 'trialMode', 'callbackSlot',
+          'voucherId', 'voucherCode', 'consentVersion', 'idempotencyKey',
+          'recipientInstitutionId', 'seatHeld', 'assigneeUid', 'responseDueAt',
+          'statusHistory'
         ]) &&
         data.courseId is string && isValidId(data.courseId) &&
         data.courseTitle is string && data.courseTitle.size() >= 2 && data.courseTitle.size() <= 200 &&
@@ -221,8 +253,45 @@ service cloud.firestore {
         data.note is string && data.note.size() <= 400 &&
         data.status in ['new', 'contacted', 'enrolled', 'cancelled'] &&
         data.staffNote is string && data.staffNote.size() <= 400 &&
+        (!('programId' in data) || (data.programId is string && isValidId(data.programId))) &&
+        (!('cohortId' in data) || (data.cohortId is string && isValidId(data.cohortId))) &&
+        (!('intent' in data) || data.intent in ['enroll', 'trial', 'callback']) &&
+        (!('trialMode' in data) || (data.trialMode is string && data.trialMode.size() <= 120)) &&
+        (!('callbackSlot' in data) || (data.callbackSlot is string && data.callbackSlot.size() <= 80)) &&
+        (!('voucherId' in data) || (data.voucherId is string && isValidId(data.voucherId))) &&
+        (!('voucherCode' in data) || (data.voucherCode is string && data.voucherCode.size() <= 40)) &&
+        (!('consentVersion' in data) || (data.consentVersion is string && data.consentVersion.size() <= 32)) &&
+        (!('idempotencyKey' in data) || (data.idempotencyKey is string && isValidId(data.idempotencyKey))) &&
+        (!('recipientInstitutionId' in data) || (data.recipientInstitutionId is string && isValidId(data.recipientInstitutionId))) &&
+        (!('seatHeld' in data) || data.seatHeld is bool) &&
+        (!('assigneeUid' in data) || (data.assigneeUid is string && data.assigneeUid.size() <= 128)) &&
+        (!('responseDueAt' in data) || (data.responseDueAt is string && data.responseDueAt.size() <= 40)) &&
+        (!('statusHistory' in data) || (data.statusHistory is list && data.statusHistory.size() <= 25)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidRegistrationInternalNote(data, regId) {
+      return data.keys().hasAll(['registrationId', 'institutionId', 'staffNote', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['registrationId', 'institutionId', 'staffNote', 'updatedBy', 'updatedAt']) &&
+        data.registrationId is string && data.registrationId == regId && isValidId(data.registrationId) &&
+        data.institutionId is string && isValidId(data.institutionId) &&
+        data.staffNote is string && data.staffNote.size() <= 1000 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['entityType', 'entityId', 'action', 'actorUid', 'actorRole', 'createdAtIso']) &&
+        data.keys().hasOnly(['entityType', 'entityId', 'action', 'actorUid', 'actorRole', 'institutionId', 'reason', 'createdAtIso']) &&
+        data.entityType in ['course', 'institution', 'registration', 'role', 'editorial'] &&
+        data.entityId is string && isValidId(data.entityId) &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+        data.actorRole in ['super_admin', 'editor', 'school_manager', 'learner'] &&
+        (!('institutionId' in data) || (data.institutionId is string && data.institutionId.size() <= 64)) &&
+        (!('reason' in data) || (data.reason is string && data.reason.size() <= 400)) &&
+        data.createdAtIso is string && data.createdAtIso.size() <= 40;
     }
 
     function isValidEditorialPost(data, postId) {
@@ -420,10 +489,12 @@ service cloud.firestore {
         incoming().learnerUid == request.auth.uid &&
         incoming().status == 'new' &&
         incoming().staffNote == '' &&
+        (!('seatHeld' in incoming()) || incoming().seatHeld == false) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         exists(/databases/$(database)/documents/courses/$(incoming().courseId)) &&
-        get(/databases/$(database)/documents/courses/$(incoming().courseId)).data.institutionId == incoming().institutionId;
+        get(/databases/$(database)/documents/courses/$(incoming().courseId)).data.institutionId == incoming().institutionId &&
+        get(/databases/$(database)/documents/courses/$(incoming().courseId)).data.approvalStatus == 'approved';
       allow update: if isVerifiedUser() &&
         isValidId(registrationId) &&
         isValidRegistration(incoming()) &&
@@ -431,25 +502,58 @@ service cloud.firestore {
         incoming().institutionId == existing().institutionId &&
         incoming().learnerUid == existing().learnerUid &&
         incoming().createdAt == existing().createdAt &&
+        incoming().staffNote == '' &&
         incoming().updatedAt == request.time &&
         (
           isSuperAdmin() ||
           (
-            !(existing().status in ['enrolled', 'cancelled']) &&
+            existing().status != 'cancelled' &&
             (
               ((isEditor() || isSchoolManagerFor(existing().institutionId)) &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'staffNote', 'updatedAt'])) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'seatHeld', 'assigneeUid', 'responseDueAt', 'statusHistory', 'updatedAt'])) ||
               (existing().learnerUid == request.auth.uid &&
-                existing().status == 'new' &&
+                existing().status in ['new', 'contacted', 'enrolled'] &&
                 incoming().status == 'cancelled' &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'seatHeld', 'statusHistory', 'updatedAt']))
             )
           )
         );
-      allow delete: if isValidId(registrationId) && (
+      allow delete: if isValidId(registrationId) && isSuperAdmin();
+    }
+
+    // 5b. Segregated Internal Staff Notes (Learners can NEVER read or list these)
+    match /registrationInternalNotes/{registrationId} {
+      allow get: if isValidId(registrationId) && (
         isSuperAdmin() ||
-        (isVerifiedUser() && existing().learnerUid == request.auth.uid && existing().status == 'new')
+        isEditor() ||
+        isSchoolManagerFor(existing().institutionId)
       );
+      allow list: if isSuperAdmin() ||
+        isEditor() ||
+        isSchoolManagerFor(existing().institutionId);
+      allow create, update: if isVerifiedUser() &&
+        isValidId(registrationId) &&
+        isValidRegistrationInternalNote(incoming(), registrationId) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        (
+          isSuperAdmin() ||
+          isEditor() ||
+          isSchoolManagerFor(incoming().institutionId)
+        );
+      allow delete: if isValidId(registrationId) && isSuperAdmin();
+    }
+
+    // 5c. Append-only Audit Logs
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && (isSuperAdmin() || isEditor());
+      allow list: if isSuperAdmin() || isEditor();
+      allow create: if isVerifiedUser() &&
+        isValidId(logId) &&
+        isValidAuditLog(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        (isSuperAdmin() || isEditor() || ('institutionId' in incoming() && isSchoolManagerFor(incoming().institutionId)));
+      allow update, delete: if false;
     }
 
     // 6. Editorial News & Classifieds (Public read; Editor/Super Admin write)

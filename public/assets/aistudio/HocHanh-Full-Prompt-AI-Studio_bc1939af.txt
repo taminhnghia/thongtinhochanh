@@ -1,0 +1,76 @@
+# Nâng cấp toàn diện Học Hành Asia trong một lần giao việc
+
+Hãy thực hiện trực tiếp tất cả yêu cầu trong tài liệu này trên dự án thongtinhochanh đang mở trong Google AI Studio. Mục tiêu là kết nối người học, phụ huynh và cơ sở đào tạo từ tìm kiếm đến nhập học được trường xác nhận. Repo tham chiếu https://github.com/taminhnghia/thongtinhochanh tại ffd5907. Ưu tiên mã hiện hành, giữ các cải tiến đã có. Tự lập checklist, sửa mã, viết test, chạy, sửa lỗi và nghiệm thu. Các mục là thứ tự thực hiện trong một nhiệm vụ duy nhất. Tiếp tục qua mọi mục mà không chờ prompt tiếp theo. Nếu thiếu dịch vụ ngoài, hoàn thiện các phần độc lập, ghi rõ phần bị chặn. Không dừng ở kế hoạch hay giao diện minh họa.
+
+## Quy tắc ưu tiên cao nhất — Chỉ hiển thị số lượng thật
+
+Áp dụng cho cả VI và EN, trang chủ, kết quả, bản đồ, thẻ khóa, trang trường, nội dung chia sẻ, SEO, CMS, CRM và báo cáo xuất file. Loại bỏ mọi số cộng thêm, số ngẫu nhiên, số suy từ ID, số đặt sẵn làm giá trị dự phòng, bộ đếm tăng theo thời gian và dữ liệu mẫu trộn vào dữ liệu chính thức. Bản ghi seed trong Firestore cũng phải kiểm tra nguồn. Hồ sơ chưa xác minh nguồn đưa vào hàng chờ đối soát, giữ nguyên dữ liệu gốc. Không suy ra số liệu production từ ảnh chụp, mã nguồn hay dữ liệu test.
+
+- “Chương trình đang tuyển” đếm programId khác nhau có ít nhất một đợt đã duyệt, công khai, thuộc đơn vị hoạt động, đang nhận theo giờ máy chủ và còn khả năng tiếp nhận. Loại demo, đã xóa, ẩn, tạm dừng, chưa mở, hết hạn và hết chỗ. Tách danh sách chờ. Lưu mốc UTC, diễn giải ngày theo Asia/Ho_Chi_Minh, dùng khoảng từ lúc mở đến trước lúc đóng. Với tuyển liên tục cần cờ rõ ràng. Dữ liệu cũ chưa ánh xạ chỉ được gọi là “tin tuyển sinh” nếu đếm theo ID tin, không cộng cả bản cũ lẫn bản mới.
+- “Đơn vị đang tuyển” đếm institutionId duy nhất trong chính tập trên. Chi nhánh, đợt và lớp có bộ đếm riêng. Chỉ gắn nhãn “đã xác minh” khi có hồ sơ kiểm duyệt. Chương trình có nhiều lớp phù hợp vẫn tính một lần. Bộ lọc kết hợp phải cùng đúng ở một lớp hoặc đợt phù hợp.
+- Tách tổng toàn nền tảng, tổng khớp bộ lọc và số đã tải. Dùng chung điều kiện cho danh sách và số đếm. Không lấy độ dài trang hiện tại làm tổng. Firestore count chỉ đếm tài liệu. Để đếm duy nhất, dùng truy vấn backend loại trùng hoặc dữ liệu tổng hợp theo đúng đơn vị đếm. Cập nhật khi duyệt, sửa, xóa, mở hay hết hạn kể cả khi không có thao tác ghi. Có tác vụ đối soát và thời điểm cập nhật. Bảo đảm sự kiện chạy lại không cộng hai lần.
+- Có kết quả rỗng thật thì hiện 0 và hướng dẫn tìm tiếp. Đang tải hiện trạng thái chờ. Lỗi hoặc thiếu dữ liệu hiện “Chưa có dữ liệu” hoặc “Không tải được số liệu” kèm thử lại. Nếu chỉ biết số đã tải, ghi đúng “Đã tải X”. Nếu dùng cache cũ phải ghi thời điểm. Không thay lỗi bằng 0. Chỉ hiện “Miễn phí” khi có xác nhận. Không tự gán Quận 1, khoảng cách hoặc giờ đi lại cho người chưa chọn vị trí.
+- Chỗ trống theo chỉ tiêu trừ suất giữ còn hiệu lực và suất đã xác nhận, mỗi suất tính một lần. Không có chỉ tiêu thì ghi “Liên hệ trường”. Lượt xem dựa vào sự kiện đo thật có quy tắc loại trùng. Điểm trung bình kèm số đánh giá hợp lệ. Tỷ lệ phải có kỳ đo, tử số và mẫu số cùng phạm vi, mẫu số 0 hiển thị “Chưa đủ dữ liệu”. Không công khai số liệu cá nhân.
+- Thêm màn hình đối soát cho quản trị xem nguồn, tiêu chí, thời điểm, tổng và danh sách tương ứng. Viết test emulator độc lập với dữ liệu production. Một trường có hai chi nhánh, một chương trình, hai đợt mở và ba lớp thì kết quả là 1 trường, 1 chương trình, 2 đợt, 3 lớp. Đóng một đợt vẫn còn 1 chương trình. Đóng cả hai thì còn 0 chương trình và 0 trường đang tuyển. Thử thêm bản nháp, demo, bản trùng, đổi bộ lọc, qua nửa đêm, mất mạng và kết quả trả về sai thứ tự. Các con số trong test tuyệt đối không đưa vào UI thật.
+
+## Nguyên tắc thực hiện
+
+Bạn là kỹ sư phụ trách Học Hành Asia. Hãy trực tiếp sửa dự án hiện có trên toàn bộ phạm vi bên dưới. Trước khi sửa, đối chiếu tên hàm, kiểu TypeScript, Firestore Rules và các nơi gọi. Nếu phiên bản khác, mô tả khác biệt. Giữ React, Vite, TypeScript, Firebase, giao diện VI/EN, khả năng dùng trên điện thoại, liên kết cũ và chức năng ngoài phạm vi. Tách logic khỏi App.tsx khi chạm vào từng luồng. Không viết lại toàn bộ app. Không dùng dữ liệu thật để test, không tự deploy, không thay quyền production, không ghi đè hay xóa hồ sơ cũ. Chạy thử trên emulator hoặc môi trường riêng. Mọi thay đổi schema phải có cách đọc dữ liệu cũ, kế hoạch chuyển đổi thử và hoàn tác. Sau mỗi nhóm thay đổi trả về danh sách file, thay đổi hành vi, kiểm thử đã chạy và kết quả thực, phần chưa kiểm tra, cấu hình cần có và cách rollback. Chạy npm run lint (tsc --noEmit), npm run build và các test liên quan. Không tuyên bố đạt khi chưa chạy.
+
+### Hạng mục 1 · P0 · Đảm bảo trường nhận được yêu cầu
+
+Đọc src/App.tsx dòng 1155–1192, src/components/CourseModals.tsx 283–301, src/services/firestoreService.ts 594–705 và firestore.rules 406 trở đi. Hiện luồng lỗi hoặc thiếu user/catalog có thể tạo bản ghi local rồi setSubmitted(true).
+
+- Trong production chỉ báo “Đã gửi yêu cầu” khi có xác nhận ghi và mã hồ sơ. Đây chưa phải xác nhận giữ chỗ hoặc trúng tuyển. Tách bản demo, không tự chuyển sang demo khi lỗi.
+- Theo rules hiện tại, yêu cầu tài khoản đã xác minh trước khi gửi. Cho khách xem và điền trước. Giữ nội dung trong bộ nhớ khi mở đăng nhập. Khi lỗi, hiển thị lý do dễ hiểu, cho thử lại và giữ dữ liệu của chính người đang thao tác. Nếu chưa rõ kết quả ghi, tra cứu theo mã yêu cầu trước khi gửi lại.
+- Dùng một khóa duy nhất cho mỗi lần gửi có chủ đích, tái sử dụng khi thử lại, chặn nhấn đúp. Xác nhận khóa đang nhận hồ sơ. Hủy chỉ cập nhật giao diện sau khi ghi thành công. Áp dụng nguyên tắc tương tự cho handlePublishCourse và nhập hàng loạt, báo lỗi từng dòng.
+- Nghiệm thu với hai phiên độc lập. Học viên gửi một lần, trường đúng thấy cùng mã sau khi tải lại, trường khác không thấy. Thử nhấn đúp, mất mạng, quyền bị từ chối, lỗi hủy và danh mục chưa sẵn sàng. Không trường hợp lỗi nào được báo thành công.
+
+### Hạng mục 2 · P0 · Cách ly hồ sơ giữa các tài khoản
+
+Đọc src/App.tsx 349–350, 535–565, 599–608. Hiện mảng rỗng không thay thế hồ sơ cũ, nhánh đăng xuất chỉ đặt lại vai trò trong callback này. Ngừng lưu hồ sơ và thông tin liên hệ vào localStorage dùng chung. Xóa state nhạy cảm trước khi đổi người dùng, bỏ qua phản hồi bất đồng bộ của phiên cũ, thay danh sách cả khi rỗng. Rà soát dữ liệu sự kiện, B2B, chứng chỉ. Với dữ liệu local cũ chưa đồng bộ, lập phương án đối soát riêng có xác minh chủ sở hữu. Không tự gán cho người đăng nhập tiếp theo, tự gửi hoặc tự xóa.
+
+Ẩn thao tác quản trị khi thiếu quyền và kiểm tra quyền tại tầng dữ liệu. Tách ghi chú nội bộ khỏi tài liệu học viên được đọc. firestore.rules.test.ts hiện mô tả ca kiểm thử. Bổ sung test chạy được với Firebase Emulator và script test:rules. Chứng minh tài khoản A đăng xuất rồi B không có hồ sơ thì thấy danh sách trống, kể cả khi phản hồi A về muộn. Kiểm tra quyền của khách, học viên, hai trường, biên tập và quản trị theo ma trận đã duyệt.
+
+### Hạng mục 3 · P0 · Gỡ số liệu mô phỏng khỏi trang thật
+
+Bỏ phép cộng 30980 trong src/components/HeroMasthead.tsx dòng 159. src/services/firestoreService.ts 206–214 giới hạn 60 trường, 80 khóa, 30 bài. Tách số bản ghi đang hiển thị khỏi tổng đã duyệt còn hiệu lực. Dùng truy vấn đếm thống nhất với bộ lọc hoặc ghi rõ “đã tải”. Bổ sung phân trang ổn định, tìm kiếm trên toàn danh mục và phân biệt đang tải, lỗi, rỗng.
+
+src/data/onlineEventsData.ts 405–444 tính kết quả cựu học viên từ mã khóa và học phí. Ngừng gọi getAlumniOutcomeForCourse trong bản thật tại CourseModals.tsx. Chỉ hiển thị khi có nguồn, cỡ mẫu, kỳ đo, phương pháp và quyền công bố. Rà soát tương tự với lượt xem, số chỗ, học bổng, tin tức và đánh giá. Demo phải có nhãn rõ và dữ liệu tách biệt.
+
+Nghiệm thu bằng 81 khóa đã duyệt còn hạn và 2 bản nháp. Tổng bằng 81, tìm được khóa thứ 81, không lặp khi chuyển trang, không hiện bản nháp. Khóa chưa có khảo sát không hiện thu nhập hoặc huy hiệu xác thực.
+
+### Hạng mục 4 · P1 · Chương trình, đợt tuyển sinh và CRM
+
+Đọc src/types/education.ts, CourseModals.tsx, firestoreService.ts, firestore.rules. Tách cơ sở đào tạo → chương trình → đợt tuyển → lớp/ca gắn chi nhánh hoặc online. Giữ courseId cũ làm khóa tham chiếu khi chuyển đổi. Mỗi đợt có hạn nhận, chỉ tiêu, điều kiện, học phí, đơn vị tính và nguồn. Khóa ngắn hạn chọn ca, phổ thông có phụ huynh và khối lớp, đại học có phương thức xét tuyển và danh mục giấy tờ.
+
+Thay tiền tố trong note bằng trường intent, trialMode, callbackSlot, voucherId theo nhu cầu. Tách tư vấn, học thử, giữ chỗ và nộp hồ sơ. Ghi phiên bản đồng ý chia sẻ, trường nhận, thời điểm. Thêm người phụ trách, hạn phản hồi, lịch sử, trạng thái và quy tắc chuyển trạng thái. Chỉ trừ chỗ bằng giao dịch nguyên tử khi trường xác nhận giữ chỗ. Hủy hợp lệ hoàn chỗ đúng một lần. Phân trang CRM theo thời gian và ID thay cho limit(100) cố định. Đo số nhập học được trường xác nhận theo đợt, loại trùng.
+
+Nghiệm thu bằng một chương trình hai đợt, hai người cùng xin chỗ cuối, một yêu cầu tư vấn, một hồ sơ rút và hơn 100 hồ sơ. Chỉ một người được xác nhận chỗ cuối. Tư vấn không làm giảm chỉ tiêu. Hồ sơ cũ vẫn tra cứu được.
+
+### Hạng mục 5 · P1 · Chia sẻ, tìm kiếm và triển khai AI
+
+Chia thành hai thay đổi độc lập. Đầu tiên tạo URL riêng cho trường, chương trình và đợt. Giữ tương thích hash cũ, hỗ trợ mở trực tiếp, tải lại, quay lại đúng bộ lọc, metadata riêng và sitemap cho nội dung đã duyệt. Kiểm tra bằng cửa sổ mới và HTML ban đầu.
+
+Tiếp theo đối chiếu server.ts 106, 212 với vercel.json, AiSkillGapHub.tsx và AiMockInterviewHub.tsx. Xác định hosting thực tế. Nếu chạy Vite tĩnh, cấu hình backend hoặc functions cho hai API trước quy tắc SPA. Nếu đã chạy Express riêng, xác nhận proxy hiện hữu trước khi sửa. Khóa Gemini chỉ ở server. Xin đồng ý trước khi xử lý CV, giảm dữ liệu gửi và không ghi CV vào log. Test bằng dữ liệu giả trên staging, xác nhận cả hai API trả JSON đúng schema, xử lý timeout, thiếu cấu hình và lỗi dịch vụ, không nhận HTML của trang chủ hoặc sinh kết quả giả.
+
+### Ghi chú kỹ thuật cho toàn dự án
+
+Bản kiểm tra dùng Node 24, bun install --frozen-lockfile --ignore-scripts rồi npm run lint và npm run build. npm install mặc định gặp ERESOLVE giữa esbuild 0.25.x và Vite 8.4.4. Ưu tiên bun.lock trong CI. Nếu cần npm, kiểm tra nơi sử dụng esbuild và đồng bộ phiên bản trong thay đổi riêng, tránh ép cài. Vite cảnh báo chunk trên 500 kB. Đo dung lượng tải ban đầu trước và sau khi dùng React.lazy cho CMS, cổng trường và bộ công cụ hướng nghiệp.
+## Hoàn thiện sản phẩm đa cấp học
+
+- Dùng tên Học Hành Asia nhất quán và giữ nguyên tên pháp lý của các đơn vị. Điều hướng chính gồm Tìm khóa học, Tìm trường, Tuyển sinh, Hướng nghiệp, Hồ sơ và lối vào dành cho đối tác. Trang chủ ưu tiên tìm kiếm, cấp học, đợt đang mở, trường xác minh, học bổng, sự kiện và tin có nguồn. Thu gọn mục rỗng. Mobile có điều hướng dưới, hỗ trợ bàn phím, nhãn biểu mẫu, tương phản tốt và kiểm tra ở 360, 768, 1440 px.
+- Danh mục cấu hình được từ mầm non, phổ thông, GDTX, sơ cấp, trung cấp, cao đẳng, đại học, sau đại học đến ngoại ngữ, chứng chỉ, kỹ năng, du học và đào tạo doanh nghiệp. Dùng biểu mẫu theo cấp, tránh ép mọi chương trình dùng chung thông tin đầu vào. Hỗ trợ phụ huynh quản lý nhiều con và chọn đúng hồ sơ.
+- Tìm có dấu và không dấu, lọc địa phương, bán kính, ngành, cấp, ngân sách, ca, lịch mở, thời lượng, hình thức, văn bằng, điều kiện, học bổng và trạng thái xác minh. GPS theo đồng ý, có nhập tay. Lưu bộ lọc trong URL. Bản đồ đồng bộ danh sách. So sánh 2–4 chương trình, lưu yêu thích, theo dõi trường và nhắc hạn theo lựa chọn.
+- Trang trường có cơ sở, thông tin liên hệ chính thức, trạng thái xác minh và các đợt đang mở. Trang chương trình có đối tượng, đề cương, đầu ra, giảng viên, lịch, địa điểm, tổng chi phí và phụ phí, chính sách hoàn phí, đơn vị cấp bằng, nguồn và ngày cập nhật. Nút gửi phải khớp ý định. Hiện mã, trường nhận, bước tiếp theo và lịch sử xử lý.
+- Hồ sơ dùng lại cho nhiều trường với lựa chọn trường dữ liệu và giấy tờ chia sẻ từng lần. Lưu phiên bản đã nộp, hỗ trợ yêu cầu bổ sung, rút và xem kết quả. Tệp riêng tư, quyền truy cập có hạn, chính sách lưu giữ và xóa rõ ràng. Không tải giấy tờ nhạy cảm lên dịch vụ AI mặc định.
+- Cổng trường hỗ trợ đăng ký đối tác, duyệt đơn vị, nhiều chi nhánh, phân công tư vấn, nhập Excel có xem trước và báo lỗi từng dòng, nhân bản đợt ở trạng thái nháp, lịch tham quan, QR, trang chiến dịch và nhúng lịch. Theo dõi nguồn đăng ký, thời gian phản hồi, chuyển đổi, học viên nhập học duy nhất theo kỳ và trường. Phân biệt người và lượt. Kết nối email, SMS, Zalo và API trường qua cấu hình riêng khi có thông tin tích hợp, tôn trọng đồng ý và hủy nhận. Chưa kết nối thì ghi rõ trạng thái.
+- CMS có quy trình nháp, chờ duyệt, duyệt, từ chối kèm lý do, hết hạn, báo sai và nhật ký. Kiểm tra lại sự kiện/live, học bổng, voucher, B2B, thư viện, lịch thi, bài thi thử, chứng chỉ, hỏi đáp, hướng nghiệp Holland, CV và phỏng vấn. Giữ chức năng có thật, thay luồng chỉ lưu local bằng dịch vụ phù hợp khi cần đồng bộ, ẩn tính năng chưa cấu hình khỏi bản công khai. Tin tài trợ phải gắn nhãn. Tách quyền lợi gói đối tác khỏi xác minh và xếp hạng tự nhiên. Không tự kích hoạt thu phí.
+- Gemini hỗ trợ tìm bằng câu tự nhiên thành bộ lọc có thể sửa, gợi ý ngành và lộ trình gắn với chương trình có thật, dẫn nguồn và ngày cập nhật. Hiển thị giới hạn khi thiếu dữ liệu. Không tự quyết định trúng tuyển, tự gửi hồ sơ hoặc cam kết mức lương.
+- Bổ sung test hồi quy cho các luồng cũ, quyền truy cập và thiết bị di động. Chỉ dùng dữ liệu tổng hợp tách biệt khi kiểm thử. Tránh tạo tài khoản thật, gửi tin thật hoặc vận hành chiến dịch thật.
+
+## Bàn giao để kiểm thử độc lập
+
+Tạo UPGRADE_REPORT.md và TEST_PLAN.md trong dự án. Ghi phiên bản đầu và cuối nếu có, danh sách file đã đổi, bảng từng yêu cầu với trạng thái đạt, lỗi hoặc chưa chạy, lệnh chạy lại, kết quả thực tế, tuyến URL, vai trò test, cách tạo và dọn fixture emulator, cấu hình biến môi trường chỉ nêu tên, rules, indexes, migration dry-run và rollback. Nêu rõ trường hợp cần thao tác ngoài AI Studio. Kèm bảng đối chiếu số đếm nguồn với giao diện theo từng bộ lọc và thời điểm, phân biệt test với production. Nếu chưa kết nối production, ghi “Chưa xác minh số lượng production”. Không đưa khóa bí mật hoặc hồ sơ cá nhân vào báo cáo.
+
+Cuối cùng tóm tắt bằng tiếng Việt những gì đã thực hiện và phần còn chặn. Chỉ xác nhận sẵn sàng phát hành khi các luồng gửi và nhận hồ sơ, cách ly tài khoản, số lượng thật, quyền truy cập và build đều có bằng chứng kiểm thử đạt. Bắt đầu triển khai ngay trên source hiện có.

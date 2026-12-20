@@ -76,10 +76,13 @@ export default function AiMockInterviewHub({
     setEvaluation(null);
     setShowHint(false);
 
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 30000);
     try {
       const resp = await fetch('/api/ai/mock-interview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           action: 'generate',
           roleOrCourse: effectiveRole,
@@ -87,6 +90,12 @@ export default function AiMockInterviewHub({
           level,
         }),
       });
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error(
+          'Máy chủ triển khai chưa phục vụ API backend (/api/ai/mock-interview).'
+        );
+      }
       const payload = await resp.json().catch(() => ({}));
       if (!resp.ok) {
         throw new Error(
@@ -108,11 +117,14 @@ export default function AiMockInterviewHub({
       setActiveIndex(0);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error
+        err instanceof DOMException && err.name === 'AbortError'
+          ? 'Yêu cầu quá thời gian chờ. Vui lòng thử lại.'
+          : err instanceof Error
           ? err.message
           : 'Lỗi kết nối dịch vụ AI phỏng vấn thử.'
       );
     } finally {
+      window.clearTimeout(timer);
       setGenerating(false);
     }
   };
@@ -127,10 +139,13 @@ export default function AiMockInterviewHub({
     setEvaluating(true);
     setErrorMsg('');
 
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 30000);
     try {
       const resp = await fetch('/api/ai/mock-interview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           action: 'evaluate',
           roleOrCourse: effectiveRole,
@@ -142,6 +157,12 @@ export default function AiMockInterviewHub({
           })),
         }),
       });
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error(
+          'Máy chủ triển khai chưa phục vụ API backend (/api/ai/mock-interview).'
+        );
+      }
       const payload = await resp.json().catch(() => ({}));
       if (!resp.ok) {
         throw new Error(
@@ -151,11 +172,14 @@ export default function AiMockInterviewHub({
       setEvaluation(payload as InterviewEvaluation);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error
+        err instanceof DOMException && err.name === 'AbortError'
+          ? 'Yêu cầu chấm điểm quá thời gian chờ. Vui lòng thử lại.'
+          : err instanceof Error
           ? err.message
           : 'Lỗi kết nối dịch vụ AI khi chấm điểm.'
       );
     } finally {
+      window.clearTimeout(timer);
       setEvaluating(false);
     }
   };
