@@ -1000,12 +1000,6 @@ export default function App() {
     setAppView('school');
     const path = buildShareablePath('school', institutionId);
     window.history.pushState(null, '', path);
-    const school = activeInstitutions.find((i) => i.id === institutionId);
-    updateDocumentMeta({
-      title: school ? `${school.shortName} — Học Hành Asia` : 'Hồ sơ trường — Học Hành Asia',
-      description: school?.description || 'Thông tin tuyển sinh và chương trình đào tạo xác thực.',
-      canonicalPath: path,
-    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1014,11 +1008,6 @@ export default function App() {
     setAppView('storefront');
     const path = buildShareablePath('storefront', institutionId);
     window.history.pushState(null, '', path);
-    updateDocumentMeta({
-      title: 'Cổng Trường Đối tác — Học Hành Asia',
-      description: 'Quản lý hồ sơ trường, đợt tuyển sinh và tiếp nhận tư vấn học viên.',
-      canonicalPath: path,
-    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1032,11 +1021,6 @@ export default function App() {
     setAppView('portal');
     setActiveSchoolId(null);
     window.history.pushState(null, '', '/');
-    updateDocumentMeta({
-      title: 'Học Hành Asia — Cổng Tuyển sinh, Khóa học & Hướng nghiệp',
-      description: 'Tra cứu chương trình đào tạo, lịch khai giảng, học phí và thông tin tuyển sinh.',
-      canonicalPath: '/',
-    });
     if (scrollTargetId) {
       setTimeout(() => {
         const el = document.getElementById(scrollTargetId);
@@ -1436,6 +1420,102 @@ export default function App() {
     activeSchoolId
       ? activeInstitutions.find((i) => i.id === activeSchoolId) || null
       : null;
+
+  // Keep SEO title, meta description, canonical, robots, and JSON-LD synced across all routes & modals
+  useEffect(() => {
+    if (appView === 'cms') {
+      updateDocumentMeta({
+        title: 'Quản trị CMS — ThôngTinHọcHành',
+        description: 'Khu vực quản trị nội bộ của ThôngTinHọcHành.',
+        canonicalPath: '/cms',
+        robots: 'noindex, nofollow',
+        jsonLd: null,
+      });
+      return;
+    }
+
+    if (appView === 'storefront') {
+      updateDocumentMeta({
+        title: 'Cổng Trường Đối tác — ThôngTinHọcHành',
+        description:
+          'Kênh quản lý hồ sơ trường, đợt tuyển sinh và tiếp nhận tư vấn học viên.',
+        canonicalPath: buildShareablePath('storefront', activeSchoolId),
+        jsonLd: null,
+      });
+      return;
+    }
+
+    if (selectedCourse) {
+      const coursePath = buildShareablePath('program', selectedCourse.id);
+      const inst = selectedCourse.institution;
+      updateDocumentMeta({
+        title: `${selectedCourse.title} — ${inst?.shortName || 'ThôngTinHọcHành'}`,
+        description: (selectedCourse.summary || '').slice(0, 158) || 'Thông tin khóa học và lịch khai giảng mới nhất tại ThôngTinHọcHành.',
+        canonicalPath: coursePath,
+        jsonLd: {
+          '@context': 'https://schema.org',
+          '@type': 'Course',
+          name: selectedCourse.title,
+          description: selectedCourse.summary,
+          inLanguage: 'vi',
+          provider: {
+            '@type': 'EducationalOrganization',
+            name: inst?.name || 'ThôngTinHọcHành',
+            ...(inst?.website ? { sameAs: inst.website } : {}),
+          },
+          ...(selectedCourse.tuitionVnd > 0
+            ? {
+                offers: {
+                  '@type': 'Offer',
+                  price: String(selectedCourse.tuitionVnd),
+                  priceCurrency: 'VND',
+                },
+              }
+            : {}),
+          hasCourseInstance: {
+            '@type': 'CourseInstance',
+            courseMode: selectedCourse.isOnline ? 'online' : 'onsite',
+            ...(selectedCourse.startDate ? { startDate: selectedCourse.startDate } : {}),
+          },
+        },
+      });
+      return;
+    }
+
+    if (appView === 'school' && activeSchool) {
+      const schoolPath = buildShareablePath('school', activeSchool.id);
+      updateDocumentMeta({
+        title: `${activeSchool.shortName} — Thông tin tuyển sinh & khóa học | ThôngTinHọcHành`,
+        description: (activeSchool.description || '').slice(0, 158) || 'Thông tin tuyển sinh và chương trình đào tạo xác thực.',
+        canonicalPath: schoolPath,
+        jsonLd: {
+          '@context': 'https://schema.org',
+          '@type': 'EducationalOrganization',
+          name: activeSchool.name,
+          alternateName: activeSchool.shortName,
+          description: activeSchool.description,
+          address: {
+            '@type': 'PostalAddress',
+            streetAddress: activeSchool.address,
+            addressLocality: activeSchool.district,
+            addressRegion: activeSchool.city,
+            addressCountry: 'VN',
+          },
+          ...(activeSchool.hotline ? { telephone: activeSchool.hotline } : {}),
+          ...(activeSchool.website ? { sameAs: [activeSchool.website] } : {}),
+        },
+      });
+      return;
+    }
+
+    updateDocumentMeta({
+      title: 'ThôngTinHọcHành — Khóa học & Tuyển sinh 2026–2027 gần bạn',
+      description:
+        'Tra cứu khóa học uy tín gần bạn, lịch khai giảng 2026–2027, sự kiện trực tuyến, lộ trình chuyển đổi nghề nghiệp và mức lương thị trường tại ThôngTinHọcHành.',
+      canonicalPath: '/',
+      jsonLd: null,
+    });
+  }, [appView, activeSchoolId, activeSchool, selectedCourse]);
 
   const handleSaveStorefrontInstitution = async (
     inst: Institution,

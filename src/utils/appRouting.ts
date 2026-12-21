@@ -129,6 +129,10 @@ export function updateDocumentMeta(meta: {
   title: string;
   description: string;
   canonicalPath?: string;
+  robots?: string;
+  ogType?: string;
+  ogImage?: string;
+  jsonLd?: Record<string, unknown> | null;
 }): void {
   if (typeof document === 'undefined') return;
   document.title = meta.title;
@@ -144,17 +148,50 @@ export function updateDocumentMeta(meta: {
   };
 
   setMeta('meta[name="description"]', 'name', 'description', meta.description);
+  setMeta(
+    'meta[name="robots"]',
+    'name',
+    'robots',
+    meta.robots || 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
+  );
+  setMeta('meta[property="og:type"]', 'property', 'og:type', meta.ogType || 'website');
   setMeta('meta[property="og:title"]', 'property', 'og:title', meta.title);
   setMeta('meta[property="og:description"]', 'property', 'og:description', meta.description);
+  setMeta('meta[name="twitter:title"]', 'name', 'twitter:title', meta.title);
+  setMeta('meta[name="twitter:description"]', 'name', 'twitter:description', meta.description);
 
-  if (meta.canonicalPath && typeof window !== 'undefined') {
-    const canonicalUrl = `${window.location.origin}${meta.canonicalPath}`;
-    let link = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
-    if (!link) {
-      link = document.createElement('link');
-      link.setAttribute('rel', 'canonical');
-      document.head.appendChild(link);
+  if (typeof window !== 'undefined') {
+    const rawImg = meta.ogImage || '/og-thumbnail.jpg';
+    const absImg = /^https?:\/\//i.test(rawImg)
+      ? rawImg
+      : `${window.location.origin}${rawImg.startsWith('/') ? rawImg : `/${rawImg}`}`;
+    setMeta('meta[property="og:image"]', 'property', 'og:image', absImg);
+    setMeta('meta[name="twitter:image"]', 'name', 'twitter:image', absImg);
+
+    if (meta.canonicalPath) {
+      const canonicalUrl = `${window.location.origin}${meta.canonicalPath}`;
+      setMeta('meta[property="og:url"]', 'property', 'og:url', canonicalUrl);
+      let link = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+      if (!link) {
+        link = document.createElement('link');
+        link.setAttribute('rel', 'canonical');
+        document.head.appendChild(link);
+      }
+      link.setAttribute('href', canonicalUrl);
     }
-    link.setAttribute('href', canonicalUrl);
+  }
+
+  const ldId = 'dynamic-route-jsonld';
+  const existingLd = document.getElementById(ldId);
+  if (meta.jsonLd) {
+    const script = existingLd || document.createElement('script');
+    script.id = ldId;
+    script.setAttribute('type', 'application/ld+json');
+    script.textContent = JSON.stringify(meta.jsonLd);
+    if (!existingLd) {
+      document.head.appendChild(script);
+    }
+  } else if (existingLd) {
+    existingLd.remove();
   }
 }

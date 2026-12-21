@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
@@ -97,11 +98,236 @@ function extractInteractionText(interaction: unknown): string {
   return '';
 }
 
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function getRequestBaseUrl(req: express.Request): string {
+  const configured = process.env.APP_URL?.trim();
+  if (configured && configured !== 'MY_APP_URL' && /^https?:\/\//i.test(configured)) {
+    return configured.replace(/\/+$/, '');
+  }
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const proto = forwardedProto === 'https' || req.secure ? 'https' : req.protocol || 'http';
+  const forwardedHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim();
+  const host = forwardedHost || req.get('host') || 'localhost:3000';
+  return `${proto}://${host}`;
+}
+
+async function loadPublicCatalog() {
+  try {
+    const mod = await import('./src/data/educationData.js').catch(() =>
+      import('./src/data/educationData')
+    );
+    const institutions = (mod.INSTITUTIONS || []).filter(
+      (i) => !i.isDeleted && i.isActive !== false && !i.isDemo
+    );
+    const courses = (mod.INITIAL_COURSES || []).filter(
+      (c) =>
+        (c.approvalStatus || 'approved') === 'approved' &&
+        !c.isDeleted &&
+        !c.isDemo &&
+        !c.isHidden
+    );
+    return { institutions, courses };
+  } catch {
+    return { institutions: [], courses: [] };
+  }
+}
+
+async function injectSeoMeta(
+  html: string,
+  req: express.Request
+): Promise<string> {
+  const baseUrl = getRequestBaseUrl(req);
+  const rawPath = (req.originalUrl || '/').split('?')[0].replace(/\/+$/, '') || '/';
+  const canonicalUrl = `${baseUrl}${rawPath}`;
+  const defaultTitle = 'ThôngTinHọcHành — Khóa học & Tuyển sinh 2026–2027 gần bạn';
+  const defaultDesc =
+    'Tra cứu khóa học uy tín gần bạn, lịch khai giảng 2026–2027, sự kiện trực tuyến, lộ trình chuyển đổi nghề nghiệp và mức lương thị trường tại ThôngTinHọcHành.';
+  let title = defaultTitle;
+  let description = defaultDesc;
+  let robots = 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
+  let ogType = 'website';
+  let ogImage = `${baseUrl}/og-thumbnail.jpg`;
+  let extraJsonLd: Record<string, unknown> | null = null;
+
+  if (rawPath === '/cms' || rawPath.startsWith('/cms/')) {
+    title = 'Quản trị CMS — ThôngTinHọcHành';
+    description = 'Khu vực quản trị nội bộ của ThôngTinHọcHành.';
+    robots = 'noindex, nofollow';
+  } else if (rawPath === '/cong-truong' || rawPath.startsWith('/cong-truong/')) {
+    title = 'Cổng Trường Đối tác — ThôngTinHọcHành';
+    description = 'Kênh quản lý hồ sơ trường, đợt tuyển sinh và tiếp nhận tư vấn học viên.';
+  } else {
+    const schoolMatch = rawPath.match(/^\/truong\/([^/]+)$/);
+    const courseMatch = rawPath.match(/^\/(?:chuong-trinh|dot)\/([^/]+)$/);
+    if (schoolMatch || courseMatch) {
+      const { institutions, courses } = await loadPublicCatalog();
+      if (schoolMatch) {
+        const schoolId = decodeURIComponent(schoolMatch[1]).trim();
+        const school = institutions.find((i) => i.id === schoolId);
+        if (school) {
+          title = `${school.shortName} — Thông tin tuyển sinh & khóa học | ThôngTinHọcHành`;
+          description = (school.description || defaultDesc).slice(0, 158);
+          extraJsonLd = {
+            '@context': 'https://schema.org',
+            '@type': 'EducationalOrganization',
+            name: school.name,
+            alternateName: school.shortName,
+            description,
+            url: canonicalUrl,
+            address: {
+              '@type': 'PostalAddress',
+              streetAddress: school.address,
+              addressLocality: school.district,
+              addressRegion: school.city,
+              addressCountry: 'VN',
+            },
+            ...(school.hotline ? { telephone: school.hotline } : {}),
+            ...(school.website ? { sameAs: [school.website] } : {}),
+          };
+        }
+      } else if (courseMatch) {
+        const courseId = decodeURIComponent(courseMatch[1]).trim();
+        const course = courses.find((c) => c.id === courseId || c.cohortId === courseId);
+        if (course) {
+          const inst = institutions.find((i) => i.id === course.institutionId);
+          title = `${course.title} — ${inst?.shortName || 'ThôngTinHọcHành'}`;
+          description = (course.summary || defaultDesc).slice(0, 158);
+          extraJsonLd = {
+            '@context': 'https://schema.org',
+            '@type': 'Course',
+            name: course.title,
+            description,
+            url: canonicalUrl,
+            inLanguage: 'vi',
+            provider: {
+              '@type': 'EducationalOrganization',
+              name: inst?.name || 'ThôngTinHọcHành',
+              ...(inst?.website ? { sameAs: inst.website } : {}),
+            },
+            ...(course.tuitionVnd > 0
+              ? {
+                  offers: {
+                    '@type': 'Offer',
+                    price: String(course.tuitionVnd),
+                    priceCurrency: 'VND',
+                    category: 'Paid',
+                  },
+                }
+              : {}),
+            hasCourseInstance: {
+              '@type': 'CourseInstance',
+              courseMode: course.isOnline ? 'online' : 'onsite',
+              ...(course.startDate ? { startDate: course.startDate } : {}),
+              ...(course.isOnline
+                ? {}
+                : {
+                    location: {
+                      '@type': 'Place',
+                      name: course.campusName || inst?.shortName || course.district,
+                      address: `${course.address}, ${course.district}, ${course.city}`,
+                    },
+                  }),
+            },
+          };
+        }
+      }
+    }
+  }
+
+  const verificationCode = process.env.GOOGLE_SITE_VERIFICATION?.trim();
+  const safeTitle = escapeHtmlAttr(title);
+  const safeDesc = escapeHtmlAttr(description);
+  const safeCanonical = escapeHtmlAttr(canonicalUrl);
+  const safeOgImage = escapeHtmlAttr(ogImage);
+  const safeRobots = escapeHtmlAttr(robots);
+
+  let updated = html
+    .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
+    .replace(
+      /<meta\s+name="description"[\s\S]*?\/>/i,
+      `<meta name="description" content="${safeDesc}" />`
+    )
+    .replace(
+      /<meta\s+name="robots"[\s\S]*?\/>/i,
+      `<meta name="robots" content="${safeRobots}" />`
+    )
+    .replace(
+      /<meta\s+property="og:type"[\s\S]*?\/>/i,
+      `<meta property="og:type" content="${ogType}" />`
+    )
+    .replace(
+      /<meta\s+property="og:title"[\s\S]*?\/>/i,
+      `<meta property="og:title" content="${safeTitle}" />`
+    )
+    .replace(
+      /<meta\s+property="og:description"[\s\S]*?\/>/i,
+      `<meta property="og:description" content="${safeDesc}" />`
+    )
+    .replace(
+      /<meta\s+property="og:image"[\s\S]*?\/>/i,
+      `<meta property="og:image" content="${safeOgImage}" />`
+    )
+    .replace(
+      /<meta\s+name="twitter:title"[\s\S]*?\/>/i,
+      `<meta name="twitter:title" content="${safeTitle}" />`
+    )
+    .replace(
+      /<meta\s+name="twitter:description"[\s\S]*?\/>/i,
+      `<meta name="twitter:description" content="${safeDesc}" />`
+    )
+    .replace(
+      /<meta\s+name="twitter:image"[\s\S]*?\/>/i,
+      `<meta name="twitter:image" content="${safeOgImage}" />`
+    );
+
+  const injectedTags = [
+    `<link rel="canonical" href="${safeCanonical}" />`,
+    `<meta property="og:url" content="${safeCanonical}" />`,
+    verificationCode &&
+    !html.includes(`name="google-site-verification"`)
+      ? `<meta name="google-site-verification" content="${escapeHtmlAttr(verificationCode)}" />`
+      : '',
+    extraJsonLd
+      ? `<script id="dynamic-route-jsonld" type="application/ld+json">${JSON.stringify(
+          extraJsonLd
+        ).replace(/</g, '\\u003c')}</script>`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n    ');
+
+  updated = updated.replace('</head>', `    ${injectedTags}\n  </head>`);
+  return updated;
+}
+
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
+
+  // Prevent search engines from indexing internal CMS & API endpoints
+  app.use(['/cms', '/api'], (_req, res, next) => {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    next();
+  });
 
   // Server-side AI Skill-Gap Radar endpoint (Gemini Interactions API)
   app.post('/api/ai/skill-gap', async (req, res) => {
@@ -428,30 +654,69 @@ async function startServer() {
     res.status(404).json({ error: 'API endpoint không tồn tại.' });
   });
 
+  // Dynamic robots.txt with absolute Sitemap URL
+  app.get('/robots.txt', (req, res) => {
+    const baseUrl = getRequestBaseUrl(req);
+    const body = [
+      'User-agent: *',
+      'Allow: /',
+      'Disallow: /cms',
+      'Disallow: /api/',
+      '',
+      `Sitemap: ${baseUrl}/sitemap.xml`,
+      '',
+    ].join('\n');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.type('text/plain').send(body);
+  });
+
   // Dynamic XML Sitemap for approved public routes
   app.get('/sitemap.xml', async (req, res) => {
-    const baseUrl = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
-    const staticUrls = ['/', '/cong-truong'];
-    let dynamicUrls: string[] = [];
-    try {
-      const { INSTITUTIONS, INITIAL_COURSES } = await import('./src/data/educationData.js').catch(() =>
-        import('./src/data/educationData')
-      );
-      dynamicUrls = [
-        ...INSTITUTIONS.filter((i) => !i.isDeleted && i.isActive !== false && !i.isDemo).map(
-          (i) => `/truong/${encodeURIComponent(i.id)}`
-        ),
-        ...INITIAL_COURSES.filter(
-          (c) => (c.approvalStatus || 'approved') === 'approved' && !c.isDeleted && !c.isDemo && !c.isHidden
-        ).map((c) => `/chuong-trinh/${encodeURIComponent(c.id)}`),
-      ];
-    } catch {
-      dynamicUrls = [];
-    }
-    const allUrls = [...staticUrls, ...dynamicUrls];
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${allUrls
-      .map((u) => `  <url><loc>${baseUrl}${u}</loc></url>`)
+    const baseUrl = getRequestBaseUrl(req);
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const { institutions, courses } = await loadPublicCatalog();
+
+    const entries: Array<{
+      loc: string;
+      lastmod: string;
+      changefreq: string;
+      priority: string;
+    }> = [
+      { loc: `${baseUrl}/`, lastmod: todayIso, changefreq: 'daily', priority: '1.0' },
+      {
+        loc: `${baseUrl}/cong-truong`,
+        lastmod: todayIso,
+        changefreq: 'weekly',
+        priority: '0.6',
+      },
+      ...institutions.map((i) => ({
+        loc: `${baseUrl}/truong/${encodeURIComponent(i.id)}`,
+        lastmod: todayIso,
+        changefreq: 'weekly',
+        priority: '0.8',
+      })),
+      ...courses.map((c) => ({
+        loc: `${baseUrl}/chuong-trinh/${encodeURIComponent(c.id)}`,
+        lastmod:
+          typeof c.postedDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(c.postedDate)
+            ? c.postedDate.slice(0, 10)
+            : todayIso,
+        changefreq: 'weekly',
+        priority: '0.7',
+      })),
+    ];
+
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries
+      .map(
+        (e) =>
+          `  <url>\n    <loc>${escapeXml(e.loc)}</loc>\n    <lastmod>${escapeXml(
+            e.lastmod
+          )}</lastmod>\n    <changefreq>${e.changefreq}</changefreq>\n    <priority>${
+            e.priority
+          }</priority>\n  </url>`
+      )
       .join('\n')}\n</urlset>`;
+    res.setHeader('Cache-Control', 'public, max-age=3600');
     res.type('application/xml').send(xml);
   });
 
@@ -463,14 +728,32 @@ async function startServer() {
         middlewareMode: true,
         ...(disableHmr ? { hmr: false, ws: false, watch: null } : {}),
       },
-      appType: 'spa',
+      appType: 'custom',
     });
     app.use(vite.middlewares);
+    app.get('*', async (req, res, next) => {
+      if (req.originalUrl.startsWith('/api/')) return next();
+      try {
+        const rawHtml = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        const withSeo = await injectSeoMeta(transformed, req);
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(withSeo);
+      } catch (err) {
+        next(err);
+      }
+    });
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    const indexHtmlPath = path.join(distDir, 'index.html');
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', async (req, res, next) => {
+      try {
+        const rawHtml = fs.readFileSync(indexHtmlPath, 'utf-8');
+        const withSeo = await injectSeoMeta(rawHtml, req);
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(withSeo);
+      } catch (err) {
+        next(err);
+      }
     });
   }
 

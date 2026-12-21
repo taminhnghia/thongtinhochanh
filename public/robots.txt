@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /cms
+Disallow: /api/
+
+# Express server also serves dynamic /robots.txt with an absolute Sitemap URL
+# based on APP_URL or the incoming host.
