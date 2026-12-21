@@ -19,9 +19,18 @@ import {
 import {
   AsyncSessionEpoch,
   evaluateAtomicSeatTransition,
+  executeCreateFirstRegistration,
   InFlightSubmissionGuard,
   registrationIdFromIdempotencyKey,
 } from '../src/utils/submissionGuard';
+import {
+  clearScopedStorageKeys,
+  readScopedStorage,
+  scopedStorageKey,
+  writeScopedStorage,
+  type StorageLike,
+} from '../src/utils/accountStorage';
+import { INITIAL_COURSES, INSTITUTIONS } from '../src/data/educationData';
 
 function makeInstitution(overrides: Partial<Institution> = {}): Institution {
   return {
@@ -356,4 +365,207 @@ test('Location radius filter excludes online & out-of-range courses and differen
     matchesCatalogFilter(c, { radiusFilter: '5', hasUserSelectedLocation: false })
   );
   assert.equal(beforeSelect.length, 4);
+});
+
+test('v4.1.1 create-first registration never reads non-existent ID before write and recovers safely on ambiguous retry', async () => {
+  // Happy path: write succeeds, readExistingAfterError MUST NOT be called
+  let readCalledOnHappyPath = false;
+  let writeCount = 0;
+  const happy = await executeCreateFirstRegistration('uid-learner-a', 'school-a', 'coh-1', {
+    courseExists: true,
+    courseInstitutionId: 'school-a',
+    courseCohortId: 'coh-1',
+    courseApprovalStatus: 'approved',
+    coursePausedOrHidden: false,
+    courseWindowOpen: true,
+    writeCreate: async () => {
+      writeCount += 1;
+    },
+    readExistingAfterError: async () => {
+      readCalledOnHappyPath = true;
+      return { exists: false };
+    },
+  });
+  assert.equal(happy.status, 'created');
+  assert.equal(writeCount, 1);
+  assert.equal(readCalledOnHappyPath, false);
+
+  // Ambiguous retry: write rejects, same UID record already committed -> recovered!
+  const recovered = await executeCreateFirstRegistration<{ id: string }>(
+    'uid-learner-a',
+    'school-a',
+    'coh-1',
+    {
+      courseExists: true,
+      courseInstitutionId: 'school-a',
+      courseCohortId: 'coh-1',
+      courseApprovalStatus: 'approved',
+      coursePausedOrHidden: false,
+      courseWindowOpen: true,
+      writeCreate: async () => {
+        throw new Error('PERMISSION_DENIED_ALREADY_EXISTS');
+      },
+      readExistingAfterError: async () => ({
+        exists: true,
+        learnerUid: 'uid-learner-a',
+        record: { id: 'reg-uid-learner-a-k1' },
+      }),
+    }
+  );
+  assert.equal(recovered.status, 'recovered');
+  if (recovered.status === 'recovered') {
+    assert.equal(recovered.record.id, 'reg-uid-learner-a-k1');
+  }
+
+  // Cross-UID collision must NOT recover another user's record
+  await assert.rejects(
+    () =>
+      executeCreateFirstRegistration('uid-learner-b', 'school-a', 'coh-1', {
+        courseExists: true,
+        courseInstitutionId: 'school-a',
+        courseCohortId: 'coh-1',
+        courseApprovalStatus: 'approved',
+        coursePausedOrHidden: false,
+        courseWindowOpen: true,
+        writeCreate: async () => {
+          throw new Error('PERMISSION_DENIED');
+        },
+        readExistingAfterError: async () => ({
+          exists: true,
+          learnerUid: 'uid-learner-a',
+          record: { id: 'reg-uid-learner-a-k1' },
+        }),
+      }),
+    /PERMISSION_DENIED/
+  );
+
+  // Validation gates: wrong school, missing approval, expired window, wrong cohort all rejected before write
+  let illegalWrites = 0;
+  const illegalDeps = {
+    courseExists: true,
+    courseInstitutionId: 'school-a',
+    courseCohortId: 'coh-1',
+    courseApprovalStatus: 'approved',
+    coursePausedOrHidden: false,
+    courseWindowOpen: true,
+    writeCreate: async () => {
+      illegalWrites += 1;
+    },
+    readExistingAfterError: async () => ({ exists: false }),
+  };
+  await assert.rejects(() =>
+    executeCreateFirstRegistration('uid-a', 'school-WRONG', 'coh-1', illegalDeps)
+  );
+  await assert.rejects(() =>
+    executeCreateFirstRegistration('uid-a', 'school-a', 'coh-1', {
+      ...illegalDeps,
+      courseApprovalStatus: undefined,
+    })
+  );
+  await assert.rejects(() =>
+    executeCreateFirstRegistration('uid-a', 'school-a', 'coh-1', {
+      ...illegalDeps,
+      courseWindowOpen: false,
+    })
+  );
+  await assert.rejects(() =>
+    executeCreateFirstRegistration('uid-a', 'school-a', 'coh-WRONG', illegalDeps)
+  );
+  assert.equal(illegalWrites, 0);
+});
+
+test('v4.1.1 strict approval & window rules: missing approval or unconfirmed window never auto-pass', () => {
+  const inst = makeInstitution();
+  const now = '2026-12-20T05:00:00Z';
+  const missingApproval = makeCourse({ id: 'no-app', approvalStatus: undefined });
+  const missingWindow = makeCourse({ id: 'no-win', openAt: undefined, closeAt: undefined });
+  const unconfirmedWindow = makeCourse({ id: 'unconf-win', windowConfirmed: false });
+  const continuous = makeCourse({
+    id: 'cont-1',
+    openAt: undefined,
+    closeAt: undefined,
+    isContinuous: true,
+  });
+
+  const m = computeCatalogMetrics(
+    [missingApproval, missingWindow, unconfirmedWindow, continuous],
+    [inst],
+    {},
+    now
+  );
+  assert.equal(m.recruitingProgramsCount, 1);
+  assert.deepEqual(m.activeCourseIds, ['cont-1']);
+  assert.equal(m.excluded.missingApproval, 1);
+  assert.equal(m.excluded.missingWindow, 2);
+});
+
+test('v4.1.1 zero courses with existing institutions returns 0; 2001 courses & 1001 institutions count without truncation', () => {
+  const now = '2026-12-20T05:00:00Z';
+  const existingSchools = [makeInstitution({ id: 's1' }), makeInstitution({ id: 's2' })];
+  const emptyLive = computeCatalogMetrics([], existingSchools, {}, now);
+  assert.equal(emptyLive.recruitingProgramsCount, 0);
+  assert.equal(emptyLive.recruitingInstitutionsCount, 0);
+  assert.equal(emptyLive.openCohortsCount, 0);
+
+  const insts1001: Institution[] = Array.from({ length: 1001 }, (_, i) =>
+    makeInstitution({ id: `inst-${i + 1}`, name: `Trường ${i + 1}` })
+  );
+  const courses2001: CourseProgram[] = Array.from({ length: 2001 }, (_, i) =>
+    makeCourse({
+      id: `c-${i + 1}`,
+      institutionId: `inst-${(i % 1001) + 1}`,
+      programId: `prog-${i + 1}`,
+      cohortId: `coh-${i + 1}`,
+    })
+  );
+  const big = computeCatalogMetrics(courses2001, insts1001, {}, now);
+  assert.equal(big.platformTotalRows, 2001);
+  assert.equal(big.recruitingProgramsCount, 2001);
+  assert.equal(big.recruitingInstitutionsCount, 1001);
+});
+
+test('v4.1.1 UID-scoped storage isolates Account A from Account B and ignores signed-out guest', () => {
+  const store = new Map<string, string>();
+  const mockStorage: StorageLike = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => {
+      store.set(k, v);
+    },
+    removeItem: (k) => {
+      store.delete(k);
+    },
+  };
+
+  // Guest writes are refused (null key)
+  assert.equal(scopedStorageKey('tthh_event_regs_v1', null), null);
+  assert.equal(writeScopedStorage(mockStorage, 'tthh_event_regs_v1', null, ['guest-ev']), false);
+  assert.equal(store.size, 0);
+
+  // Account A writes private records
+  assert.equal(writeScopedStorage(mockStorage, 'tthh_event_regs_v1', 'uid-A', ['ev-A']), true);
+  assert.equal(writeScopedStorage(mockStorage, 'tthh_b2b_requests_v1', 'uid-A', ['b2b-A']), true);
+
+  // Account B reads empty defaults — never receives Account A's records
+  assert.deepEqual(readScopedStorage(mockStorage, 'tthh_event_regs_v1', 'uid-B', []), []);
+  assert.deepEqual(readScopedStorage(mockStorage, 'tthh_b2b_requests_v1', 'uid-B', []), []);
+
+  // Account A still has its own records
+  assert.deepEqual(readScopedStorage(mockStorage, 'tthh_event_regs_v1', 'uid-A', []), ['ev-A']);
+
+  // Clear Account A keys removes only A
+  writeScopedStorage(mockStorage, 'tthh_event_regs_v1', 'uid-B', ['ev-B']);
+  clearScopedStorageKeys(mockStorage, ['tthh_event_regs_v1'], 'uid-A');
+  assert.deepEqual(readScopedStorage(mockStorage, 'tthh_event_regs_v1', 'uid-A', []), []);
+  assert.deepEqual(readScopedStorage(mockStorage, 'tthh_event_regs_v1', 'uid-B', []), ['ev-B']);
+});
+
+test('v4.1.1 editorial INITIAL_COURSES honesty check: zero mostViewed simulated flags and no implicit approvals', () => {
+  const mostViewedCount = INITIAL_COURSES.filter((c) => c.mostViewed).length;
+  assert.equal(mostViewedCount, 0);
+
+  const metrics = computeCatalogMetrics(INITIAL_COURSES, INSTITUTIONS, {}, '2026-12-20T05:00:00Z');
+  assert.equal(metrics.platformTotalRows, 229);
+  assert.equal(metrics.recruitingProgramsCount, 0);
+  assert.equal(metrics.excluded.missingApproval, 129);
+  assert.equal(metrics.excluded.missingWindow, 100);
 });

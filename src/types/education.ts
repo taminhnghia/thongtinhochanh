@@ -29,7 +29,7 @@ export type ApprovalStatus = 'approved' | 'pending' | 'rejected' | 'draft' | 'ex
 
 export type RegistrationStatus = 'new' | 'contacted' | 'enrolled' | 'cancelled';
 
-export type RegistrationIntent = 'enroll' | 'trial' | 'callback';
+export type RegistrationIntent = 'consult' | 'callback' | 'trial' | 'hold' | 'enroll';
 
 export type EducationLevel =
   | 'mam-non'
@@ -237,6 +237,7 @@ export interface CourseProgram {
   openAt?: string; // UTC ISO
   closeAt?: string; // UTC ISO
   isContinuous?: boolean;
+  windowConfirmed?: boolean;
   isPaused?: boolean;
   isHidden?: boolean;
   isDeleted?: boolean;

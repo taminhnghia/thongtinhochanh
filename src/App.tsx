@@ -58,7 +58,6 @@ import TuitionSponsorHub from './components/TuitionSponsorHub';
 import UtilityToolboxModal from './components/UtilityToolboxModal';
 import {
   INITIAL_AFFILIATE_PROFILE,
-  INITIAL_B2B_REQUESTS,
   INITIAL_FLASH_SEAT_DEALS,
   INITIAL_LMS_ENROLLMENTS,
 } from './data/ecosystemData';
@@ -138,6 +137,7 @@ import {
 } from './utils/catalogCounting';
 import { calculateDistanceKm } from './utils/distance';
 import { AsyncSessionEpoch } from './utils/submissionGuard';
+import { readScopedStorage, writeScopedStorage } from './utils/accountStorage';
 
 const STORAGE_KEYS = {
   userCourses: 'tthh_user_courses_v1',
@@ -311,18 +311,23 @@ export default function App() {
     status: 'active',
   });
 
-  // Live Firestore public catalog state (gracefully falls back to curated seed data before DB seeding)
+  // Live Firestore public catalog state (strictly separated from editorial reference catalog)
   const [firestoreInstitutions, setFirestoreInstitutions] = useState<Institution[]>([]);
   const [firestoreCourses, setFirestoreCourses] = useState<CourseProgram[]>([]);
   const [firestoreEditorialPosts, setFirestoreEditorialPosts] = useState<
     EditorialPostRecord[]
   >([]);
   const [isFirestoreSeeded, setIsFirestoreSeeded] = useState(false);
+  const [isFirestoreLive, setIsFirestoreLive] = useState(false);
+  const [isCompleteCourses, setIsCompleteCourses] = useState(true);
+  const [isCompleteInstitutions, setIsCompleteInstitutions] = useState(true);
+  const [showReferenceCatalog, setShowReferenceCatalog] = useState(false);
   const [catalogLoadState, setCatalogLoadState] = useState<CatalogLoadState>('loading');
   const [catalogError, setCatalogError] = useState('');
   const [hasMoreCourses, setHasMoreCourses] = useState(false);
+  const [catalogClockIso, setCatalogClockIso] = useState(() => new Date().toISOString());
 
-  // Local fallback / guest state
+  // Local editorial/reference state (never silently mixed into live Firestore counts)
   const [localCourses, setLocalCourses] = useState<CourseProgram[]>(() =>
     readStorage<CourseProgram[]>(STORAGE_KEYS.userCourses, [])
   );
@@ -335,21 +340,13 @@ export default function App() {
   const [deletedCourseIds, setDeletedCourseIds] = useState<string[]>(() =>
     readStorage<string[]>(STORAGE_KEYS.deletedCourseIds, [])
   );
-  const [savedCourseIds, setSavedCourseIds] = useState<string[]>(() =>
-    readStorage<string[]>(STORAGE_KEYS.savedIds, [])
+  // Personal account-scoped states: ALWAYS isolated by UID (never loaded from shared unscoped localStorage)
+  const [savedCourseIds, setSavedCourseIds] = useState<string[]>([]);
+  const [followedSchoolIds, setFollowedSchoolIds] = useState<string[]>([]);
+  const [schoolQuestions, setSchoolQuestions] = useState<SchoolQuestionRecord[]>(
+    INITIAL_SCHOOL_QUESTIONS
   );
-  const [followedSchoolIds, setFollowedSchoolIds] = useState<string[]>(() =>
-    readStorage<string[]>(STORAGE_KEYS.followedSchools, [])
-  );
-  const [schoolQuestions, setSchoolQuestions] = useState<SchoolQuestionRecord[]>(() =>
-    readStorage<SchoolQuestionRecord[]>(
-      STORAGE_KEYS.schoolQuestions,
-      INITIAL_SCHOOL_QUESTIONS
-    )
-  );
-  const [visitBookings, setVisitBookings] = useState<CampusVisitBooking[]>(() =>
-    readStorage<CampusVisitBooking[]>(STORAGE_KEYS.visitBookings, [])
-  );
+  const [visitBookings, setVisitBookings] = useState<CampusVisitBooking[]>([]);
   // Personal registrations are strictly account-scoped in memory/Firestore (NEVER shared localStorage)
   const [registrations, setRegistrations] = useState<CourseRegistration[]>([]);
   const [legacyLocalRegistrationsCount] = useState<number>(() => {
@@ -368,36 +365,20 @@ export default function App() {
   const [onlineEvents, setOnlineEvents] = useState<OnlineEventItem[]>(() =>
     readStorage<OnlineEventItem[]>(STORAGE_KEYS.onlineEvents, INITIAL_ONLINE_EVENTS)
   );
-  const [eventRegistrations, setEventRegistrations] = useState<EventRegistrationRecord[]>(() =>
-    readStorage<EventRegistrationRecord[]>(STORAGE_KEYS.eventRegs, [])
-  );
-  const [issuedCertificates, setIssuedCertificates] = useState<CertificateRecord[]>(() =>
-    readStorage<CertificateRecord[]>(STORAGE_KEYS.issuedCerts, [])
-  );
+  const [eventRegistrations, setEventRegistrations] = useState<EventRegistrationRecord[]>([]);
+  const [issuedCertificates, setIssuedCertificates] = useState<CertificateRecord[]>([]);
   const [flashDeals, setFlashDeals] = useState<FlashSeatDeal[]>(() =>
     readStorage<FlashSeatDeal[]>(STORAGE_KEYS.flashDeals, INITIAL_FLASH_SEAT_DEALS)
   );
-  const [flashClaims, setFlashClaims] = useState<FlashSeatClaimRecord[]>(() =>
-    readStorage<FlashSeatClaimRecord[]>(STORAGE_KEYS.flashClaims, [])
+  const [flashClaims, setFlashClaims] = useState<FlashSeatClaimRecord[]>([]);
+  const [b2bRequests, setB2bRequests] = useState<B2BTrainingRequest[]>([]);
+  const [affiliateProfile, setAffiliateProfile] = useState<AffiliatePartnerProfile>(
+    INITIAL_AFFILIATE_PROFILE
   );
-  const [b2bRequests, setB2bRequests] = useState<B2BTrainingRequest[]>(() =>
-    readStorage<B2BTrainingRequest[]>(STORAGE_KEYS.b2bRequests, INITIAL_B2B_REQUESTS)
+  const [lmsEnrollments, setLmsEnrollments] = useState<LmsEnrollmentState[]>(
+    INITIAL_LMS_ENROLLMENTS
   );
-  const [affiliateProfile, setAffiliateProfile] = useState<AffiliatePartnerProfile>(() =>
-    readStorage<AffiliatePartnerProfile>(
-      STORAGE_KEYS.affiliateProfile,
-      INITIAL_AFFILIATE_PROFILE
-    )
-  );
-  const [lmsEnrollments, setLmsEnrollments] = useState<LmsEnrollmentState[]>(() =>
-    readStorage<LmsEnrollmentState[]>(
-      STORAGE_KEYS.lmsEnrollments,
-      INITIAL_LMS_ENROLLMENTS
-    )
-  );
-  const [savedExamIds, setSavedExamIds] = useState<string[]>(() =>
-    readStorage<string[]>(STORAGE_KEYS.savedExamIds, [])
-  );
+  const [savedExamIds, setSavedExamIds] = useState<string[]>([]);
   const [verifiedReviews, setVerifiedReviews] = useState<VerifiedReviewItem[]>(
     () =>
       readStorage<VerifiedReviewItem[]>(
@@ -411,31 +392,21 @@ export default function App() {
       INITIAL_STUDY_BUDDY_GROUPS
     )
   );
-  const [mentorBookings, setMentorBookings] = useState<MentorBookingRecord[]>(
-    () => readStorage<MentorBookingRecord[]>(STORAGE_KEYS.mentorBookings, [])
-  );
-  const [appliedJobIds, setAppliedJobIds] = useState<string[]>(() =>
-    readStorage<string[]>(STORAGE_KEYS.appliedJobIds, [])
-  );
-  const [trialPasses, setTrialPasses] = useState<TrialPassRecord[]>(() =>
-    readStorage<TrialPassRecord[]>(STORAGE_KEYS.trialPasses, [])
-  );
+  const [mentorBookings, setMentorBookings] = useState<MentorBookingRecord[]>([]);
+  const [appliedJobIds, setAppliedJobIds] = useState<string[]>([]);
+  const [trialPasses, setTrialPasses] = useState<TrialPassRecord[]>([]);
   const [groupBuyCohorts, setGroupBuyCohorts] = useState<GroupBuyCohort[]>(() =>
     readStorage<GroupBuyCohort[]>(
       STORAGE_KEYS.groupBuyCohorts,
       INITIAL_GROUP_BUY_COHORTS
     )
   );
-  const [watchedCourseIds, setWatchedCourseIds] = useState<string[]>(() =>
-    readStorage<string[]>(STORAGE_KEYS.watchedCourseIds, [])
-  );
-  const [seatAlertPrefs, setSeatAlertPrefs] = useState<SeatAlertPreferences>(() =>
-    readStorage<SeatAlertPreferences>(STORAGE_KEYS.seatAlertPrefs, {
-      notifyLowSeats: true,
-      notifyEarlyBird: true,
-      notifyWeekendNear: true,
-    })
-  );
+  const [watchedCourseIds, setWatchedCourseIds] = useState<string[]>([]);
+  const [seatAlertPrefs, setSeatAlertPrefs] = useState<SeatAlertPreferences>({
+    notifyLowSeats: true,
+    notifyEarlyBird: true,
+    notifyWeekendNear: true,
+  });
 
   // Side-by-side comparison state (max 3 courses)
   const [compareCourseIds, setCompareCourseIds] = useState<string[]>([]);
@@ -573,12 +544,17 @@ export default function App() {
       setFirestoreCourses(catalog.courses);
       setFirestoreEditorialPosts(catalog.editorialPosts);
       setIsFirestoreSeeded(catalog.isSeeded);
+      setIsFirestoreLive(catalog.isFirestoreLive);
+      setIsCompleteCourses(catalog.isCompleteCourses);
+      setIsCompleteInstitutions(catalog.isCompleteInstitutions);
       setHasMoreCourses(catalog.hasMoreCourses);
+      setCatalogClockIso(catalog.loadedAtIso || new Date().toISOString());
       setCatalogLoadState(catalog.offline ? 'error' : 'ready');
       if (catalog.offline) {
         setCatalogError('Không thể kết nối Firestore (chế độ ngoại tuyến).');
       }
     } catch (err) {
+      setIsFirestoreLive(false);
       setCatalogLoadState('error');
       setCatalogError(
         err instanceof Error ? err.message : 'Không tải được số liệu từ máy chủ.'
@@ -590,15 +566,109 @@ export default function App() {
     refreshPublicCatalog();
   }, [refreshPublicCatalog]);
 
+  // Keep recruiting window clock live even when user makes no interactions
+  useEffect(() => {
+    const tick = () => setCatalogClockIso(new Date().toISOString());
+    const id = window.setInterval(tick, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
   // Auth Readiness Gate + Strict Account Data Isolation (epoch-guarded against stale async races)
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       const capturedEpoch = sessionEpochRef.current.advance();
-      // Immediately clear user-scoped sensitive state before loading next account
+      const storage = typeof window !== 'undefined' ? window.localStorage : null;
+
+      // Immediately clear ALL personal/sensitive state before loading next account (prevents A -> B leaks)
       setRegistrations([]);
+      setEventRegistrations([]);
+      setIssuedCertificates([]);
+      setFlashClaims([]);
+      setB2bRequests([]);
+      setVisitBookings([]);
+      setMentorBookings([]);
+      setAppliedJobIds([]);
+      setTrialPasses([]);
+      setSavedCourseIds([]);
+      setFollowedSchoolIds([]);
+      setSavedExamIds([]);
+      setWatchedCourseIds([]);
+      setAffiliateProfile(INITIAL_AFFILIATE_PROFILE);
+      setLmsEnrollments(INITIAL_LMS_ENROLLMENTS);
+      setSeatAlertPrefs({
+        notifyLowSeats: true,
+        notifyEarlyBird: true,
+        notifyWeekendNear: true,
+      });
       setUser(firebaseUser);
 
       if (firebaseUser) {
+        const uid = firebaseUser.uid;
+        // Load strictly this UID's scoped client preferences (never legacy unscoped keys)
+        setEventRegistrations(
+          readScopedStorage<EventRegistrationRecord[]>(storage, STORAGE_KEYS.eventRegs, uid, [])
+        );
+        setIssuedCertificates(
+          readScopedStorage<CertificateRecord[]>(storage, STORAGE_KEYS.issuedCerts, uid, [])
+        );
+        setFlashClaims(
+          readScopedStorage<FlashSeatClaimRecord[]>(storage, STORAGE_KEYS.flashClaims, uid, [])
+        );
+        setB2bRequests(
+          readScopedStorage<B2BTrainingRequest[]>(storage, STORAGE_KEYS.b2bRequests, uid, [])
+        );
+        setVisitBookings(
+          readScopedStorage<CampusVisitBooking[]>(storage, STORAGE_KEYS.visitBookings, uid, [])
+        );
+        setMentorBookings(
+          readScopedStorage<MentorBookingRecord[]>(storage, STORAGE_KEYS.mentorBookings, uid, [])
+        );
+        setAppliedJobIds(
+          readScopedStorage<string[]>(storage, STORAGE_KEYS.appliedJobIds, uid, [])
+        );
+        setTrialPasses(
+          readScopedStorage<TrialPassRecord[]>(storage, STORAGE_KEYS.trialPasses, uid, [])
+        );
+        setFollowedSchoolIds(
+          readScopedStorage<string[]>(storage, STORAGE_KEYS.followedSchools, uid, [])
+        );
+        setSavedExamIds(
+          readScopedStorage<string[]>(storage, STORAGE_KEYS.savedExamIds, uid, [])
+        );
+        setWatchedCourseIds(
+          readScopedStorage<string[]>(storage, STORAGE_KEYS.watchedCourseIds, uid, [])
+        );
+        setAffiliateProfile(
+          readScopedStorage<AffiliatePartnerProfile>(
+            storage,
+            STORAGE_KEYS.affiliateProfile,
+            uid,
+            INITIAL_AFFILIATE_PROFILE
+          )
+        );
+        setLmsEnrollments(
+          readScopedStorage<LmsEnrollmentState[]>(
+            storage,
+            STORAGE_KEYS.lmsEnrollments,
+            uid,
+            INITIAL_LMS_ENROLLMENTS
+          )
+        );
+        setSeatAlertPrefs(
+          readScopedStorage<SeatAlertPreferences>(storage, STORAGE_KEYS.seatAlertPrefs, uid, {
+            notifyLowSeats: true,
+            notifyEarlyBird: true,
+            notifyWeekendNear: true,
+          })
+        );
+
         if (
           firebaseUser.emailVerified &&
           isBootstrappedSuperAdminEmail(firebaseUser.email)
@@ -664,7 +734,7 @@ export default function App() {
     return unsubscribe;
   }, []);
 
-  // Persist local guest preferences & growth tools
+  // Persist non-sensitive public/editorial preferences locally
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_KEYS.userCourses, JSON.stringify(localCourses));
@@ -680,41 +750,15 @@ export default function App() {
         STORAGE_KEYS.deletedCourseIds,
         JSON.stringify(deletedCourseIds)
       );
-      window.localStorage.setItem(STORAGE_KEYS.savedIds, JSON.stringify(savedCourseIds));
-      window.localStorage.setItem(
-        STORAGE_KEYS.followedSchools,
-        JSON.stringify(followedSchoolIds)
-      );
       window.localStorage.setItem(
         STORAGE_KEYS.schoolQuestions,
         JSON.stringify(schoolQuestions)
       );
-      window.localStorage.setItem(
-        STORAGE_KEYS.visitBookings,
-        JSON.stringify(visitBookings)
-      );
-      // SECURITY: Do NOT persist personal registrations or contact PII in shared localStorage
       window.localStorage.setItem(STORAGE_KEYS.pollData, JSON.stringify(poll));
       window.localStorage.setItem(STORAGE_KEYS.pollVote, JSON.stringify(votedOptionId));
       window.localStorage.setItem(STORAGE_KEYS.vouchers, JSON.stringify(vouchers));
       window.localStorage.setItem(STORAGE_KEYS.onlineEvents, JSON.stringify(onlineEvents));
-      window.localStorage.setItem(STORAGE_KEYS.eventRegs, JSON.stringify(eventRegistrations));
-      window.localStorage.setItem(STORAGE_KEYS.issuedCerts, JSON.stringify(issuedCertificates));
       window.localStorage.setItem(STORAGE_KEYS.flashDeals, JSON.stringify(flashDeals));
-      window.localStorage.setItem(STORAGE_KEYS.flashClaims, JSON.stringify(flashClaims));
-      window.localStorage.setItem(STORAGE_KEYS.b2bRequests, JSON.stringify(b2bRequests));
-      window.localStorage.setItem(
-        STORAGE_KEYS.affiliateProfile,
-        JSON.stringify(affiliateProfile)
-      );
-      window.localStorage.setItem(
-        STORAGE_KEYS.lmsEnrollments,
-        JSON.stringify(lmsEnrollments)
-      );
-      window.localStorage.setItem(
-        STORAGE_KEYS.savedExamIds,
-        JSON.stringify(savedExamIds)
-      );
       window.localStorage.setItem(
         STORAGE_KEYS.verifiedReviews,
         JSON.stringify(verifiedReviews)
@@ -724,28 +768,8 @@ export default function App() {
         JSON.stringify(studyGroups)
       );
       window.localStorage.setItem(
-        STORAGE_KEYS.mentorBookings,
-        JSON.stringify(mentorBookings)
-      );
-      window.localStorage.setItem(
-        STORAGE_KEYS.appliedJobIds,
-        JSON.stringify(appliedJobIds)
-      );
-      window.localStorage.setItem(
-        STORAGE_KEYS.trialPasses,
-        JSON.stringify(trialPasses)
-      );
-      window.localStorage.setItem(
         STORAGE_KEYS.groupBuyCohorts,
         JSON.stringify(groupBuyCohorts)
-      );
-      window.localStorage.setItem(
-        STORAGE_KEYS.watchedCourseIds,
-        JSON.stringify(watchedCourseIds)
-      );
-      window.localStorage.setItem(
-        STORAGE_KEYS.seatAlertPrefs,
-        JSON.stringify(seatAlertPrefs)
       );
     } catch {
       // ignore quota issues
@@ -755,28 +779,52 @@ export default function App() {
     customInstitutions,
     courseOverrides,
     deletedCourseIds,
-    savedCourseIds,
-    followedSchoolIds,
     schoolQuestions,
-    visitBookings,
     poll,
     votedOptionId,
     vouchers,
     onlineEvents,
+    flashDeals,
+    verifiedReviews,
+    studyGroups,
+    groupBuyCohorts,
+  ]);
+
+  // Persist personal data STRICTLY under the signed-in user's UID key (never shared across accounts)
+  useEffect(() => {
+    if (!user?.uid) return;
+    const uid = user.uid;
+    const storage = typeof window !== 'undefined' ? window.localStorage : null;
+    writeScopedStorage(storage, STORAGE_KEYS.savedIds, uid, savedCourseIds);
+    writeScopedStorage(storage, STORAGE_KEYS.followedSchools, uid, followedSchoolIds);
+    writeScopedStorage(storage, STORAGE_KEYS.visitBookings, uid, visitBookings);
+    writeScopedStorage(storage, STORAGE_KEYS.eventRegs, uid, eventRegistrations);
+    writeScopedStorage(storage, STORAGE_KEYS.issuedCerts, uid, issuedCertificates);
+    writeScopedStorage(storage, STORAGE_KEYS.flashClaims, uid, flashClaims);
+    writeScopedStorage(storage, STORAGE_KEYS.b2bRequests, uid, b2bRequests);
+    writeScopedStorage(storage, STORAGE_KEYS.affiliateProfile, uid, affiliateProfile);
+    writeScopedStorage(storage, STORAGE_KEYS.lmsEnrollments, uid, lmsEnrollments);
+    writeScopedStorage(storage, STORAGE_KEYS.savedExamIds, uid, savedExamIds);
+    writeScopedStorage(storage, STORAGE_KEYS.mentorBookings, uid, mentorBookings);
+    writeScopedStorage(storage, STORAGE_KEYS.appliedJobIds, uid, appliedJobIds);
+    writeScopedStorage(storage, STORAGE_KEYS.trialPasses, uid, trialPasses);
+    writeScopedStorage(storage, STORAGE_KEYS.watchedCourseIds, uid, watchedCourseIds);
+    writeScopedStorage(storage, STORAGE_KEYS.seatAlertPrefs, uid, seatAlertPrefs);
+  }, [
+    user?.uid,
+    savedCourseIds,
+    followedSchoolIds,
+    visitBookings,
     eventRegistrations,
     issuedCertificates,
-    flashDeals,
     flashClaims,
     b2bRequests,
     affiliateProfile,
     lmsEnrollments,
     savedExamIds,
-    verifiedReviews,
-    studyGroups,
     mentorBookings,
     appliedJobIds,
     trialPasses,
-    groupBuyCohorts,
     watchedCourseIds,
     seatAlertPrefs,
   ]);
@@ -793,37 +841,40 @@ export default function App() {
     await signOut(auth);
   };
 
-  // Active merged catalog: base (Firestore or seed) + live School Storefront updates
+  // Strictly separate LIVE Firestore catalog from explicit Editorial Reference catalog.
+  // When live succeeds with 0 courses (even if institutions exist), return 0 — NEVER substitute INITIAL_COURSES.
+  const usingReferenceCatalog = showReferenceCatalog || !isFirestoreLive;
+
   const activeInstitutions: Institution[] = useMemo(() => {
-    const base =
-      isFirestoreSeeded && firestoreInstitutions.length > 0
-        ? firestoreInstitutions
-        : INSTITUTIONS;
+    if (!usingReferenceCatalog) {
+      return firestoreInstitutions;
+    }
     const mergedMap = new Map<string, Institution>();
-    base.forEach((inst) => mergedMap.set(inst.id, inst));
-    Object.values(customInstitutions).forEach((inst) => mergedMap.set(inst.id, inst));
+    INSTITUTIONS.forEach((inst) => mergedMap.set(inst.id, inst));
+    if (showReferenceCatalog) {
+      Object.values(customInstitutions).forEach((inst) => mergedMap.set(inst.id, inst));
+    }
     return Array.from(mergedMap.values());
-  }, [isFirestoreSeeded, firestoreInstitutions, customInstitutions]);
+  }, [usingReferenceCatalog, showReferenceCatalog, firestoreInstitutions, customInstitutions]);
 
   const allCourses: CourseProgram[] = useMemo(() => {
-    const base =
-      isFirestoreSeeded && firestoreCourses.length > 0
-        ? firestoreCourses
-        : [...localCourses, ...INITIAL_COURSES];
+    if (!usingReferenceCatalog) {
+      return firestoreCourses;
+    }
+    if (!showReferenceCatalog) {
+      // Loading/error fallback without merging local overrides into production numbers
+      return [];
+    }
     const mergedMap = new Map<string, CourseProgram>();
-    base.forEach((c) => {
+    [...localCourses, ...INITIAL_COURSES].forEach((c) => {
       if (!deletedCourseIds.includes(c.id)) {
         mergedMap.set(c.id, courseOverrides[c.id] || c);
       }
     });
-    Object.values(courseOverrides).forEach((c) => {
-      if (!deletedCourseIds.includes(c.id) && !mergedMap.has(c.id)) {
-        mergedMap.set(c.id, c);
-      }
-    });
     return Array.from(mergedMap.values());
   }, [
-    isFirestoreSeeded,
+    usingReferenceCatalog,
+    showReferenceCatalog,
     firestoreCourses,
     localCourses,
     courseOverrides,
@@ -892,11 +943,16 @@ export default function App() {
 
   const catalogMetrics = useMemo(
     () =>
-      computeCatalogMetrics(allCoursesWithDistance, activeInstitutions, {
-        searchQuery: '',
-        onlyRecruiting: true,
-      }),
-    [allCoursesWithDistance, activeInstitutions]
+      computeCatalogMetrics(
+        allCoursesWithDistance,
+        activeInstitutions,
+        {
+          searchQuery: '',
+          onlyRecruiting: true,
+        },
+        catalogClockIso
+      ),
+    [allCoursesWithDistance, activeInstitutions, catalogClockIso]
   );
 
   // Shared filter predicate for list rendering AND counts
@@ -927,7 +983,7 @@ export default function App() {
       if (sortMode === 'tuition') {
         return a.tuitionVnd - b.tuitionVnd;
       }
-      return b.views - a.views;
+      return (b.viewEventCount || 0) - (a.viewEventCount || 0);
     });
   }, [
     allCoursesWithDistance,
@@ -1761,11 +1817,14 @@ export default function App() {
               totalCoursesCount={catalogMetrics.recruitingProgramsCount}
               totalInstitutionsCount={catalogMetrics.recruitingInstitutionsCount}
               loadedCoursesCount={allCourses.length}
+              isCompleteCatalog={isCompleteCourses && isCompleteInstitutions}
               catalogLoadState={catalogLoadState}
               catalogError={catalogError}
               onRetryCatalog={refreshPublicCatalog}
               hasUserSelectedLocation={hasUserSelectedLocation}
-              isSeedCatalog={!isFirestoreSeeded}
+              isSeedCatalog={usingReferenceCatalog}
+              showReferenceCatalog={showReferenceCatalog}
+              onToggleReferenceCatalog={() => setShowReferenceCatalog((v) => !v)}
               savedCount={savedCourseIds.length}
               registrationsCount={registrations.length}
               onOpenSavedDrawer={() => setSavedDrawerOpen(true)}

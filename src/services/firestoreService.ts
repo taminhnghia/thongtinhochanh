@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   documentId,
+  getCountFromServer,
   getDoc,
   getDocs,
   limit,
@@ -55,8 +56,10 @@ import {
   canTransitionRegistrationStatus,
   createIdempotencyKey,
   evaluateAtomicSeatTransition,
+  executeCreateFirstRegistration,
   registrationIdFromIdempotencyKey,
 } from '../utils/submissionGuard';
+import { parseToUtcMs } from '../utils/catalogCounting';
 
 function clip(value: string | undefined, maxLen: number): string {
   return (value || '').trim().slice(0, maxLen);
@@ -213,9 +216,15 @@ export interface PublicCatalogResult {
   courses: CourseProgram[];
   editorialPosts: EditorialPostRecord[];
   isSeeded: boolean;
+  /** True when live Firestore query succeeded (even if 0 courses returned). */
+  isFirestoreLive: boolean;
   hasMoreCourses: boolean;
   hasMoreInstitutions: boolean;
   hasMorePosts: boolean;
+  isCompleteCourses: boolean;
+  isCompleteInstitutions: boolean;
+  serverTotalCourses: number | null;
+  serverTotalInstitutions: number | null;
   loadedAtIso: string;
   offline?: boolean;
 }
@@ -256,24 +265,49 @@ async function fetchAllCursorPages<T>(
   return { items: Array.from(deduped.values()), hasMore };
 }
 
+async function safeGetCollectionCount(
+  collectionName: string,
+  baseConstraints: ReturnType<typeof where>[] = []
+): Promise<number | null> {
+  try {
+    const agg = await getCountFromServer(
+      query(collection(db, collectionName), ...baseConstraints)
+    );
+    const count = agg.data().count;
+    return Number.isFinite(count) ? count : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function loadPublicCatalog(): Promise<PublicCatalogResult> {
   try {
-    const [instRes, courseRes, postRes] = await Promise.all([
-      fetchAllCursorPages<Institution>('institutions', 100, 10),
-      fetchAllCursorPages<CourseProgram>('courses', 100, 20, [
-        where('approvalStatus', '==', 'approved'),
-      ]),
-      fetchAllCursorPages<EditorialPostRecord>('editorialPosts', 50, 10),
+    const approvedFilter = [where('approvalStatus', '==', 'approved')];
+    const [instRes, courseRes, postRes, instCount, courseCount] = await Promise.all([
+      fetchAllCursorPages<Institution>('institutions', 200, 200),
+      fetchAllCursorPages<CourseProgram>('courses', 200, 200, approvedFilter),
+      fetchAllCursorPages<EditorialPostRecord>('editorialPosts', 100, 50),
+      safeGetCollectionCount('institutions'),
+      safeGetCollectionCount('courses', approvedFilter),
     ]);
 
     return {
       institutions: instRes.items,
       courses: courseRes.items,
       editorialPosts: postRes.items,
-      isSeeded: instRes.items.length > 0,
+      isSeeded: instRes.items.length > 0 || courseRes.items.length > 0,
+      isFirestoreLive: true,
       hasMoreCourses: courseRes.hasMore,
       hasMoreInstitutions: instRes.hasMore,
       hasMorePosts: postRes.hasMore,
+      isCompleteCourses:
+        !courseRes.hasMore &&
+        (courseCount === null || courseCount <= courseRes.items.length),
+      isCompleteInstitutions:
+        !instRes.hasMore &&
+        (instCount === null || instCount <= instRes.items.length),
+      serverTotalCourses: courseCount,
+      serverTotalInstitutions: instCount,
       loadedAtIso: new Date().toISOString(),
     };
   } catch (error) {
@@ -283,9 +317,14 @@ export async function loadPublicCatalog(): Promise<PublicCatalogResult> {
         courses: [],
         editorialPosts: [],
         isSeeded: false,
+        isFirestoreLive: false,
         hasMoreCourses: false,
         hasMoreInstitutions: false,
         hasMorePosts: false,
+        isCompleteCourses: false,
+        isCompleteInstitutions: false,
+        serverTotalCourses: null,
+        serverTotalInstitutions: null,
         loadedAtIso: new Date().toISOString(),
         offline: true,
       };
@@ -420,10 +459,10 @@ export async function seedInitialCatalog(adminUser: User): Promise<{
           lng: Number(c.lng),
           isOnline: Boolean(c.isOnline),
           featured: Boolean(c.featured),
-          mostViewed: Boolean(c.mostViewed),
-          views: Number(c.views) || 0,
-          rating: Number(c.rating) || 0,
-          seatsLeft: Number(c.seatsLeft) || 0,
+          mostViewed: false,
+          views: 0,
+          rating: 0,
+          seatsLeft: 0,
           ...(c.image ? { image: clip(c.image, 240) } : {}),
           ...(c.programId ? { programId: clip(c.programId, 128) } : {}),
           ...(c.cohortId ? { cohortId: clip(c.cohortId, 128) } : {}),
@@ -432,6 +471,9 @@ export async function seedInitialCatalog(adminUser: User): Promise<{
           ...(c.educationLevel ? { educationLevel: clip(c.educationLevel, 32) } : {}),
           ...(c.openAt ? { openAt: clip(c.openAt, 40) } : {}),
           ...(c.closeAt ? { closeAt: clip(c.closeAt, 40) } : {}),
+          ...(typeof c.windowConfirmed === 'boolean'
+            ? { windowConfirmed: c.windowConfirmed }
+            : {}),
           ...(typeof c.isContinuous === 'boolean' ? { isContinuous: c.isContinuous } : {}),
           ...(typeof c.isPaused === 'boolean' ? { isPaused: c.isPaused } : {}),
           ...(typeof c.isHidden === 'boolean' ? { isHidden: c.isHidden } : {}),
@@ -443,7 +485,7 @@ export async function seedInitialCatalog(adminUser: User): Promise<{
           dataSource: c.dataSource || 'editorial_seed',
           verificationStatus: c.verificationStatus || 'pending',
           postedDate: clip(c.postedDate, 20),
-          approvalStatus: 'approved',
+          approvalStatus: 'pending',
           createdBy: adminUser.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -586,10 +628,18 @@ export async function createCourseInFirestore(
     isOnline: Boolean(course.isOnline),
     featured: Boolean(course.featured && actorRole !== 'school_manager'),
     mostViewed: false,
-    views: 1,
-    rating: 4.8,
-    seatsLeft: Math.max(0, Math.min(1000, Number(course.seatsLeft) || 15)),
-    postedDate: clip(course.postedDate || '17/12/2026', 20),
+    views: 0,
+    rating: 0,
+    seatsLeft: Math.max(0, Math.min(1000, Number(course.seatsLeft) || 0)),
+    ...(course.openAt ? { openAt: clip(course.openAt, 40) } : {}),
+    ...(course.closeAt ? { closeAt: clip(course.closeAt, 40) } : {}),
+    ...(typeof course.windowConfirmed === 'boolean'
+      ? { windowConfirmed: course.windowConfirmed }
+      : {}),
+    ...(typeof course.isContinuous === 'boolean'
+      ? { isContinuous: course.isContinuous }
+      : {}),
+    postedDate: clip(course.postedDate || new Date().toISOString().slice(0, 10), 20),
     approvalStatus,
     createdBy: actorUid,
     createdAt: serverTimestamp(),
@@ -727,7 +777,11 @@ function mapRegistrationDoc(
     email: String(data.email || ''),
     preferredSlot: String(data.preferredSlot || ''),
     intent:
-      data.intent === 'trial' || data.intent === 'callback' || data.intent === 'enroll'
+      data.intent === 'consult' ||
+      data.intent === 'callback' ||
+      data.intent === 'trial' ||
+      data.intent === 'hold' ||
+      data.intent === 'enroll'
         ? data.intent
         : undefined,
     trialMode: data.trialMode ? String(data.trialMode) : undefined,
@@ -756,39 +810,46 @@ export async function createRegistrationInFirestore(
 ): Promise<CourseRegistration> {
   const safeCourseId = sanitizeId(reg.courseId, 'course');
   const safeInstId = sanitizeId(reg.institutionId, 'inst');
-  const idempotencyKey =
-    (reg.idempotencyKey || createIdempotencyKey('reg'))
-      .replace(/[^a-zA-Z0-9_-]/g, '-')
-      .slice(0, 64);
-  const regId = registrationIdFromIdempotencyKey(idempotencyKey);
+  const safeCohortId = reg.cohortId ? sanitizeId(reg.cohortId, 'coh') : undefined;
+  const idempotencyKey = (reg.idempotencyKey || createIdempotencyKey('reg'))
+    .replace(/[^a-zA-Z0-9_-]/g, '-')
+    .slice(0, 64);
+  const regId = registrationIdFromIdempotencyKey(idempotencyKey, learnerUid);
   const path = `registrations/${regId}`;
 
   try {
-    // 1. Check if this idempotency key already committed (handles ambiguous network retries)
-    const existingRef = doc(db, 'registrations', regId);
-    const existingSnap = await getDoc(existingRef);
-    if (existingSnap.exists()) {
-      const existingData = existingSnap.data();
-      if (existingData.learnerUid === learnerUid) {
-        return mapRegistrationDoc(existingSnap.id, existingData);
-      }
-      throw new Error('Mã yêu cầu bị trùng với phiên khác. Vui lòng thử gửi lại.');
-    }
-
-    // 2. Verify target course exists and is open/approved
+    // 1. Verify target course exists, matches institution/cohort, is approved, active, and open now.
+    //    NEVER call getDoc on the non-existent registration ID prior to create (rules deny resource == null).
     const courseSnap = await getDoc(doc(db, 'courses', safeCourseId));
-    if (!courseSnap.exists()) {
-      throw new Error('Khóa học chưa tồn tại trên hệ thống Firestore. Không thể gửi yêu cầu.');
-    }
-    const courseData = courseSnap.data();
-    if (courseData.approvalStatus && courseData.approvalStatus !== 'approved') {
-      throw new Error('Khóa học hiện chưa mở tuyển công khai.');
-    }
-    if (courseData.isPaused || courseData.isHidden || courseData.isDeleted) {
-      throw new Error('Đợt tuyển sinh này đã tạm dừng hoặc đã đóng.');
-    }
+    const courseData = courseSnap.exists() ? courseSnap.data() : undefined;
+    const nowMs = Date.now();
+    const isWindowOpen = (() => {
+      if (!courseData) return false;
+      if (courseData.isContinuous === true) return true;
+      if (courseData.windowConfirmed === false) return false;
+      const openMs = parseToUtcMs(
+        typeof courseData.openAt === 'string' ? courseData.openAt : undefined,
+        'start'
+      );
+      const closeMs = parseToUtcMs(
+        typeof courseData.closeAt === 'string' ? courseData.closeAt : undefined,
+        'end'
+      );
+      if (openMs === null || closeMs === null || closeMs <= openMs) return false;
+      return nowMs >= openMs && nowMs < closeMs;
+    })();
 
+    const existingRef = doc(db, 'registrations', regId);
     const nowIso = new Date().toISOString();
+    const intent =
+      reg.intent === 'consult' ||
+      reg.intent === 'callback' ||
+      reg.intent === 'trial' ||
+      reg.intent === 'hold' ||
+      reg.intent === 'enroll'
+        ? reg.intent
+        : 'consult';
+
     const docPayload: Record<string, unknown> = {
       courseId: safeCourseId,
       courseTitle: clip(reg.courseTitle, 200),
@@ -803,8 +864,8 @@ export async function createRegistrationInFirestore(
       status: 'new',
       staffNote: '', // Kept empty for legacy rule compatibility; real staff notes live in registrationInternalNotes
       ...(reg.programId ? { programId: sanitizeId(reg.programId, 'prog') } : {}),
-      ...(reg.cohortId ? { cohortId: sanitizeId(reg.cohortId, 'coh') } : {}),
-      ...(reg.intent ? { intent: reg.intent } : {}),
+      ...(safeCohortId ? { cohortId: safeCohortId } : {}),
+      intent,
       ...(reg.trialMode ? { trialMode: clip(reg.trialMode, 120) } : {}),
       ...(reg.callbackSlot ? { callbackSlot: clip(reg.callbackSlot, 80) } : {}),
       ...(reg.voucherId ? { voucherId: sanitizeId(reg.voucherId, 'vc') } : {}),
@@ -818,20 +879,58 @@ export async function createRegistrationInFirestore(
           status: 'new',
           changedBy: learnerUid,
           changedAtIso: nowIso,
-          reason: 'learner_submitted',
+          reason: `learner_${intent}`,
         },
       ],
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
 
-    await setDoc(existingRef, docPayload);
+    const outcome = await executeCreateFirstRegistration<CourseRegistration>(
+      learnerUid,
+      safeInstId,
+      safeCohortId,
+      {
+        courseExists: courseSnap.exists(),
+        courseInstitutionId: courseData?.institutionId
+          ? String(courseData.institutionId)
+          : undefined,
+        courseCohortId: courseData?.cohortId ? String(courseData.cohortId) : undefined,
+        courseApprovalStatus: courseData?.approvalStatus
+          ? String(courseData.approvalStatus)
+          : undefined,
+        coursePausedOrHidden: Boolean(
+          courseData?.isPaused || courseData?.isHidden || courseData?.isDeleted
+        ),
+        courseWindowOpen: isWindowOpen,
+        writeCreate: async () => {
+          await setDoc(existingRef, docPayload);
+        },
+        readExistingAfterError: async () => {
+          const snap = await getDoc(existingRef);
+          if (!snap.exists()) return { exists: false };
+          const d = snap.data();
+          return {
+            exists: true,
+            learnerUid: String(d.learnerUid || ''),
+            record: mapRegistrationDoc(snap.id, d),
+          };
+        },
+      }
+    );
+
+    if (outcome.status === 'recovered') {
+      return outcome.record;
+    }
+
     return {
       ...reg,
       id: regId,
       courseId: safeCourseId,
       institutionId: safeInstId,
+      cohortId: safeCohortId,
       recipientInstitutionId: safeInstId,
+      intent,
       idempotencyKey,
       learnerUid,
       seatHeld: false,

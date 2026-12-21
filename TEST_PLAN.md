@@ -1,63 +1,82 @@
-# TEST_PLAN — ThôngTinHọcHành / Học Hành Asia (`v4.0.0`)
+# TEST_PLAN — ThôngTinHọcHành / Học Hành Asia (`v4.1.1`)
 
-Mục tiêu: Kiểm chứng đầy đủ tính chính xác số liệu, cách ly tài khoản, an toàn bảo mật Firestore Rules, độ tin cậy đăng ký idempotent, định tuyến chia sẻ và AI backend trên **dữ liệu tổng hợp (synthetic)** — **tuyệt đối không dùng dữ liệu người dùng thật**.
+Mục tiêu bản `v4.1.1`: bảo đảm **số liệu thật, không bịa/không cắt cụt**, **hồ sơ học viên đến đúng trường không lỗi lần đầu**, **cách ly tài khoản A → B**, và **không trả SPA HTML cho route `/api/*`**. Kiểm thử chỉ dùng **dữ liệu tổng hợp (synthetic)** và emulator độc lập (`demo-hochanh-rules-test`) — tuyệt đối không deploy hay xóa dữ liệu production.
 
 ---
 
-## 1. Tài khoản kiểm thử tổng hợp (Synthetic Test Roles)
+## 1. Môi trường & Phiên bản đã ghi nhận
+
+- Node.js: `v22.24.0`
+- npm: `10.9.9`
+- `firebase-tools`: `16.0.1` (`devDependencies`)
+- `@firebase/rules-unit-testing`: đã cài trong `devDependencies`
+- Java trong container AI Studio: **Không có (`NO_JAVA`)** → Chạy CI bằng Java 21 (`temurin`) qua `.github/workflows/ci.yml`
+- Firestore Emulator config: `/firebase.json` (project `demo-hochanh-rules-test`, port `127.0.0.1:8080`, `singleProjectMode: true`)
+- Git history: thư mục workspace không chứa `.git` (không có git commit log tại chỗ; diff được thống kê theo tệp chỉnh sửa)
+
+---
+
+## 2. Tài khoản kiểm thử tổng hợp (Synthetic Test Roles)
 
 | Vai trò | UID giả lập | Email giả lập | `email_verified` | Quyền phạm vi |
 | --- | --- | --- | --- | --- |
-| Guest | *(chưa đăng nhập)* | — | — | Xem danh mục đã duyệt, giữ bản nháp đăng ký trong bộ nhớ |
+| Guest | *(chưa đăng nhập)* | — | — | Xem danh mục đã duyệt; không ghi dữ liệu cá nhân vào storage dùng chung |
 | Learner A | `learner-a` | `learner-a@example.test` | `true` | Tạo/xem/hủy phiếu của chính `learner-a` |
-| Learner B | `learner-b` | `learner-b@example.test` | `true` | Không đọc/sửa được phiếu của `learner-a` |
+| Learner B | `learner-b` | `learner-b@example.test` | `true` | Không đọc/sửa/khôi phục được phiếu của `learner-a` |
 | Spoofed Admin | `spoof` | `tmn26101980@gmail.com` | `false` | Bị từ chối quyền quản trị vì chưa xác minh email |
-| School Manager UEH | `mgr-ueh` | `mgr-ueh@example.test` | `true` | Chỉ quản lý khóa & lead của `managedInstitutionId: "ueh"` |
+| School Manager UEH | `mgr-ueh` | `mgr-ueh@example.test` | `true` | Chỉ xem/cập nhật khóa & hồ sơ của `managedInstitutionId: "ueh"` |
+| School Manager FTU | `mgr-ftu` | `mgr-ftu@example.test` | `true` | Không đọc được hồ sơ gửi cho `ueh` |
 | Editor | `editor-1` | `editor@example.test` | `true` | Duyệt khóa, xem/cập nhật ghi chú nội bộ & audit log |
 | Super Admin | `admin-1` | `tmn26101980@gmail.com` | `true` | Toàn quyền CMS & đối soát |
 
 ---
 
-## 2. Thiết lập & Dọn dẹp Emulator Fixture
+## 3. Lệnh tái hiện kiểm thử
 
 ```bash
-# Yêu cầu: Java 17+, Firebase CLI, @firebase/rules-unit-testing
-npm install -D @firebase/rules-unit-testing
-npm run test:rules
+# 1. Kiểm tra cú pháp Firestore rules
+npx eslint firestore.rules
+
+# 2. TypeScript strict check
+npm run lint
+
+# 3. Unit & integration tests (14/14 ca)
+npm test
+
+# 4. Build production bundle
+npm run build
+
+# 5. Kiểm thử 16+ ca bảo mật thực trên Firestore Emulator (yêu cầu Java 21)
+CI=true npm run test:rules
 ```
 
-- Project ID cô lập: `demo-hochanh-rules-test` (không bao giờ trỏ vào production).
-- `testEnv.withSecurityRulesDisabled(...)` nạp dữ liệu mẫu: `institutions/ueh`, `courses/course-approved`, `courses/course-draft`, `registrations/reg-learner-a`, `registrationInternalNotes/reg-learner-a`, `auditLogs/log-1`.
-- Trong `finally`, luôn gọi `await testEnv.cleanup()` để xóa sạch bộ nhớ/dữ liệu tạm sau mỗi lần chạy.
+- Khi `CI=true` hoặc `REQUIRE_EMULATOR=1` mà thiếu `FIRESTORE_EMULATOR_HOST`, `firestore.rules.test.ts` **báo lỗi cứng (FAIL)** thay vì âm thầm skip.
 
 ---
 
-## 3. Ma trận kịch bản kiểm thử
+## 4. Ma trận kết quả `v4.1.1`
 
-### A. Unit Tests tự động (`npm test` — ĐÃ CHẠY & PASS 8/8)
-1. **Đếm phân cấp**: 1 trường / 2 cơ sở / 1 chương trình / 2 đợt mở / 3 lớp → đóng 1 đợt → đóng cả 2 đợt.
-2. **Loại trừ & khung thời gian**: Loại `draft`, `demo`, ID trùng, `deleted`, `hidden`; kiểm chứng biên `[openAt, closeAt)` theo `Asia/Ho_Chi_Minh`.
-3. **81 khóa duyệt + 2 nháp**: Đếm đúng `81`, không lộ nháp; tìm kiếm không dấu tìm thấy khóa `#81`.
-4. **Không bịa số**: Tỷ lệ mẫu số `0` → `"Chưa đủ dữ liệu"`; học phí chưa xác nhận không hiện `"Miễn phí"`; thiếu quota → `"Liên hệ trường"`; outcome chưa kiểm duyệt trả `null`.
-5. **Epoch đổi tài khoản**: Response chậm của Account A bị hủy khi phiên đã chuyển sang Account B.
-6. **Idempotency chống double-click**: Tái sử dụng cùng key khi retry thất bại; xóa key sau khi thành công.
-7. **Giao dịch giữ/trả ghế cuối**: Tư vấn không trừ ghế; 2 yêu cầu tranh ghế cuối chỉ 1 được xác nhận; hủy trả đúng 1 ghế duy nhất.
-8. **Shareable URL & hash cũ**: Parse `/truong/:id`, `/chuong-trinh/:id`, `/dot/:id`, `/cong-truong/:id`, `#/` legacy, và query bộ lọc.
+| Hạng mục | Lệnh / Kịch bản | Trạng thái | Ghi chú thực tế |
+| --- | --- | --- | --- |
+| Rules syntax | `npx eslint firestore.rules` | **PASS** | Exit 0, 0 lỗi, 0 cảnh báo sau khi tách `isValidCourse` thành 7 helper nhỏ |
+| Rules Emulator (16+ case thực) | `npm run test:rules` | **BLOCKED (NO_JAVA)** | Container thiếu Java (`Error: Could not spawn java -version. Please make sure Java is installed and on your system PATH.`). Đã thêm `.github/workflows/ci.yml` dùng Java 21 |
+| Unit & integration tests | `npm test` | **PASS (14/14)** | Bao phủ: hierarchy counting, `[openAt, closeAt)` ICT, 81+2 draft, no-fake-rate/tuition/seat, epoch A→B, double-click idempotency, last-seat atomic, URL routing, radius filter, create-first registration & retry recovery, strict `missingApproval`/`missingWindow`, `0` khóa với trường có sẵn, `2001` khóa / `1001` trường, UID-scoped storage A→B, kiểm chứng `INITIAL_COURSES` không còn `mostViewed` giả |
+| TypeScript check | `npm run lint` (`tsc --noEmit`) | **PASS** | Sau khi sửa narrowing kiểu `recovered` trong `src/utils/submissionGuard.ts` |
+| Production build | `npm run build` | **PASS** | Xem log kiểm chứng trong `UPGRADE_REPORT.md` |
+| Smoke test server Express | `/`, `/robots.txt`, `/sitemap.xml`, `/api/nonexistent`, `POST /api/ai/skill-gap` | **PASS** | `/api/*` trả JSON 404/400, không trả SPA HTML |
+| Production Firestore live check | Đối soát trực tiếp DB production & 2 phiên thật học viên/trường | **UNVERIFIED (Production)** | Không tự deploy, không đọc/ghi/xóa dữ liệu production trong phiên này |
 
-### B. Kiểm thử Firestore Rules (`firestore.rules.test.ts` — STATIC PASS 1/1; EMULATOR SKIP)
-- Kiểm tra tĩnh 16 case đối kháng (Dirty Dozen + 4 case v4.0.0: cách ly `/registrationInternalNotes`, chặn đăng ký khóa `draft/pending/rejected`, `/auditLogs` append-only, chặn guest list `/registrations`).
-- **Cần chạy trên môi trường có Java**: Case live emulator xác thực trực tiếp `assertSucceeds` / `assertFails` đối với `learner-a`, `learner-b`, `spoof`, `admin-1`.
+---
 
-### C. Kiểm thử tích hợp thủ công / E2E trên Staging (Chưa chạy tự động)
+## 5. Kịch bản E2E cần chạy trên Staging / Emulator có Java 21
+
 | ID | Kịch bản | Kết quả mong đợi |
 | --- | --- | --- |
-| E2E-01 | Mở trang ẩn danh (chưa chọn vị trí) | Không tự gán Quận 1, không hiện khoảng cách km giả; banner hiện đúng số lượng đã tải/nguồn dữ liệu. |
-| E2E-02 | Gửi form đăng ký khi chưa đăng nhập | Giữ nguyên bản nháp trong bộ nhớ, hiển thị yêu cầu đăng nhập, **không** xác nhận thành công giả hay lưu vào `localStorage`. |
-| E2E-03 | Đăng nhập Learner A, gửi đăng ký (bấm đúp 2 lần nhanh) | Chỉ tạo **1** document Firestore với cùng `idempotencyKey` / doc ID, chỉ hiện xác nhận khi server trả về ID. |
-| E2E-04 | Đổi tài khoản sang Learner B trên cùng trình duyệt | Danh sách `registrations` của Learner A biến mất ngay lập tức; nếu có bản ghi cũ trong `localStorage`, `SavedDrawer` chỉ hiện thông báo read-only. |
-| E2E-05 | Learner A mở xem chi tiết phiếu | Không thấy `staffNote` nội bộ (luôn `''`); không đọc được `/registrationInternalNotes/{regId}`. |
-| E2E-06 | School Manager UEH mở Admin CMS | Chỉ thấy khóa/lead/ghi chú nội bộ của `ueh`; thử cập nhật khóa trường khác bị từ chối rõ ràng. |
-| E2E-07 | Gửi AI Skill Gap không tích ô đồng ý | Nút gửi bị khóa hoặc server trả `HTTP 400` với thông báo rõ ràng; không gửi nội dung CV đi. |
-| E2E-08 | Tải trực tiếp URL `/truong/ueh`, `/chuong-trinh/...`, `/sitemap.xml` | Mở đúng view, cập nhật `<title>`/`<meta>`; `/sitemap.xml` trả XML hợp lệ (trên deployment có Node `server.ts` hoặc serverless function). |
-| E2E-09 | Ngắt mạng khi tải catalog / hủy phiếu | Hiện trạng thái lỗi + nút Thử lại (**không** hiện `0` khóa); hủy phiếu lỗi thì giữ nguyên phiếu trên UI. |
-| E2E-10 | Admin mở tab **Đối soát dữ liệu** | Hiện rõ nguồn dữ liệu, thời điểm snapshot `Asia/Ho_Chi_Minh`, bảng breakdown loại trừ; khi không ở chế độ live Firestore hiện cảnh báo `"Chưa xác minh số lượng production"`. |
+| E2E-01 | Học viên lần đầu gửi đăng ký (ID mới chưa tồn tại) | Không gọi `getDoc` trước `setDoc`; tạo thành công ngay lần đầu; cùng mã sau tải lại |
+| E2E-02 | Nhấn đúp / mất phản hồi mạng khi gửi đăng ký | Tái sử dụng cùng `idempotencyKey` (UID-scoped ID); không tạo trùng; khôi phục đúng bản ghi cùng UID |
+| E2E-03 | Trường khác (`mgr-ftu`) cố đọc hồ sơ gửi cho `ueh` | Bị rules từ chối (`PERMISSION_DENIED`) |
+| E2E-04 | Phân biệt 5 loại yêu cầu | `consult`, `callback`, `trial`, `hold`, `enroll` lưu đúng field `intent` và `reason` |
+| E2E-05 | Firestore live trả `0` khóa dù có sẵn trường | Trang chủ hiển thị đúng `0`, **không** tự thay bằng `INITIAL_COURSES`; chỉ mở danh mục biên tập tham khảo khi bấm nút riêng |
+| E2E-06 | Qua mốc `openAt` / `closeAt` khi để mở tab không thao tác | `catalogClockIso` tự cập nhật mỗi 60s và khi `visibilitychange` |
+| E2E-07 | Đổi tài khoản A → B trên cùng thiết bị | Toàn bộ `registrations`, `eventRegs`, `issuedCerts`, `flashClaims`, `b2bRequests`, `visitBookings`, `mentorBookings`, `appliedJobIds`, `trialPasses`, `savedCourseIds`, `followedSchoolIds` của A bị xóa sạch ngay trước khi nạp key `::uid::B` |
+| E2E-08 | Truy cập `/api/nonexistent` trên Vercel / Node | Không trả SPA HTML; `vercel.json` loại trừ `/api/` khỏi rewrite |

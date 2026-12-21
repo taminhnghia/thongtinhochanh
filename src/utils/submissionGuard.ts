@@ -1,4 +1,12 @@
-import type { RegistrationStatus } from '../types/education';
+import type { RegistrationIntent, RegistrationStatus } from '../types/education';
+
+export const REGISTRATION_INTENT_LABELS: Record<RegistrationIntent, string> = {
+  consult: 'Yêu cầu tư vấn',
+  callback: 'Hẹn gọi lại tư vấn',
+  trial: 'Đăng ký học thử',
+  hold: 'Yêu cầu giữ chỗ',
+  enroll: 'Xác nhận nhập học',
+};
 
 export const ALLOWED_REGISTRATION_TRANSITIONS: Record<
   RegistrationStatus,
@@ -28,10 +36,75 @@ export function createIdempotencyKey(prefix = 'req'): string {
   return `${safePrefix}-${rand}`;
 }
 
-/** Derive a deterministic Firestore document ID from an idempotency key so retries never duplicate records. */
-export function registrationIdFromIdempotencyKey(idempotencyKey: string): string {
-  const clean = idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 80);
+/** Derive a deterministic Firestore document ID from an idempotency key (optionally UID-scoped) so retries never duplicate records. */
+export function registrationIdFromIdempotencyKey(
+  idempotencyKey: string,
+  learnerUid?: string
+): string {
+  const clean = idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 64);
+  if (learnerUid) {
+    const uidPart = learnerUid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 12);
+    if (uidPart) {
+      return `reg-${uidPart}-${clean}`.slice(0, 120);
+    }
+  }
   return `reg-${clean}`;
+}
+
+export interface CreateRegistrationDeps {
+  courseExists: boolean;
+  courseInstitutionId?: string;
+  courseCohortId?: string;
+  courseApprovalStatus?: string;
+  coursePausedOrHidden?: boolean;
+  courseWindowOpen?: boolean;
+  writeCreate: () => Promise<void>;
+  readExistingAfterError: () => Promise<{ exists: boolean; learnerUid?: string; record?: unknown }>;
+}
+
+/**
+ * Pure create-first idempotent registration coordinator:
+ * - NEVER calls getDoc on a non-existent registration ID prior to create (which rules deny).
+ * - Validates course eligibility before attempting write.
+ * - On write failure (e.g. ambiguous retry where the first request actually committed),
+ *   reads the deterministic ID strictly for same-UID recovery and rethrows genuine denials.
+ */
+export async function executeCreateFirstRegistration<T>(
+  learnerUid: string,
+  expectedInstitutionId: string,
+  expectedCohortId: string | undefined,
+  deps: CreateRegistrationDeps
+): Promise<{ status: 'created' } | { status: 'recovered'; record: T }> {
+  if (!deps.courseExists) {
+    throw new Error('Khóa học chưa tồn tại trên hệ thống Firestore. Không thể gửi yêu cầu.');
+  }
+  if (deps.courseInstitutionId && deps.courseInstitutionId !== expectedInstitutionId) {
+    throw new Error('Thông tin cơ sở đào tạo không khớp với khóa học đã chọn.');
+  }
+  if (deps.courseApprovalStatus !== 'approved') {
+    throw new Error('Khóa học hiện chưa được duyệt mở tuyển công khai.');
+  }
+  if (deps.coursePausedOrHidden) {
+    throw new Error('Đợt tuyển sinh này đã tạm dừng hoặc đã đóng.');
+  }
+  if (deps.courseWindowOpen === false) {
+    throw new Error('Khóa học đang ngoài thời hạn nhận hồ sơ tuyển sinh.');
+  }
+  if (expectedCohortId && deps.courseCohortId && expectedCohortId !== deps.courseCohortId) {
+    throw new Error('Mã đợt tuyển sinh không khớp với khóa học đang mở.');
+  }
+
+  try {
+    await deps.writeCreate();
+    return { status: 'created' };
+  } catch (writeError) {
+    const recovered: { exists: boolean; learnerUid?: string; record?: unknown } =
+      await deps.readExistingAfterError().catch(() => ({ exists: false }));
+    if (recovered.exists && recovered.learnerUid === learnerUid && recovered.record) {
+      return { status: 'recovered', record: recovered.record as T };
+    }
+    throw writeError;
+  }
 }
 
 /** Client-side in-flight lock to block double-clicks and preserve one idempotency key per intent. */

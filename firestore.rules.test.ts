@@ -1,13 +1,11 @@
 /**
- * Firestore Security Rules Test Suite (v4.0.0)
+ * Firestore Security Rules Test Suite (v4.1.1)
  *
- * Run with Firestore Emulator + @firebase/rules-unit-testing installed:
+ * Run with Firestore Emulator + @firebase/rules-unit-testing (Java 21 required):
  *   npm run test:rules
  *
- * Preserves the full adversarial security matrix (16 cases covering v3.x
- * Dirty Dozen + v4.0.0 internal staff notes isolation, unapproved course
- * registration denial, learner-readable staffNote locking, and append-only
- * auditLogs).
+ * In CI (CI=true or REQUIRE_EMULATOR=1), missing FIRESTORE_EMULATOR_HOST causes
+ * a hard FAIL so emulator security checks can never be silently skipped.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,170 +20,44 @@ export interface SecurityRuleCase {
   operation: 'get' | 'list' | 'create' | 'update' | 'delete';
   expected: 'PERMISSION_DENIED' | 'ALLOWED';
   guardRule: string;
-  payload?: Record<string, unknown>;
 }
 
 export const DIRTY_DOZEN_SECURITY_CASES: SecurityRuleCase[] = [
-  {
-    id: 1,
-    name: 'Self-Assign Super Admin Role',
-    actor: 'learner_uid_1 (verified)',
-    path: '/userRoles/learner_uid_1',
-    operation: 'create',
-    expected: 'PERMISSION_DENIED',
-    guardRule: 'match /userRoles/{userId}: allow create requires isSuperAdmin()',
-    payload: { uid: 'learner_uid_1', role: 'super_admin', status: 'active' },
-  },
-  {
-    id: 2,
-    name: 'Admin Email Spoofing (email_verified: false)',
-    actor: 'spoofed (email: tmn26101980@gmail.com, email_verified: false)',
-    path: '/userRoles/target_uid',
-    operation: 'update',
-    expected: 'PERMISSION_DENIED',
-    guardRule: 'isBootstrappedSuperAdmin() enforces isVerifiedUser() -> email_verified == true',
-  },
-  {
-    id: 3,
-    name: 'Shadow Field Injection on User Profile',
-    actor: 'learner_uid_1 (owner)',
-    path: '/users/learner_uid_1',
-    operation: 'update',
-    expected: 'PERMISSION_DENIED',
-    guardRule: 'isValidUserProfile().hasOnly() + affectedKeys().hasOnly()',
-    payload: { isAdmin: true, role: 'super_admin' },
-  },
-  {
-    id: 4,
-    name: 'Cross-Learner Registration PII Snooping',
-    actor: 'learner_uid_2 (verified)',
-    path: '/registrations/reg_owned_by_1',
-    operation: 'get',
-    expected: 'PERMISSION_DENIED',
-    guardRule: 'existing().learnerUid == request.auth.uid',
-  },
-  {
-    id: 5,
-    name: 'Cross-School Lead List Snooping',
-    actor: 'school_manager (managedInstitutionId: ueh)',
-    path: '/registrations',
-    operation: 'list',
-    expected: 'PERMISSION_DENIED',
-    guardRule: 'isSchoolManagerFor(existing().institutionId)',
-  },
-  {
-    id: 6,
-    name: 'School Manager Self-Approving Course',
-    actor: 'school_manager (managedInstitutionId: ueh)',
-    path: '/courses/c-new-ueh',
-    operation: 'create',
-    expected: 'PERMISSION_DENIED',
-    guardRule: "isSchoolManagerFor(incoming().institutionId) && incoming().approvalStatus == 'pending'",
-    payload: { institutionId: 'ueh', approvalStatus: 'approved' },
-  },
-  {
-    id: 7,
-    name: 'Cross-School Course Hijacking',
-    actor: 'school_manager (managedInstitutionId: ueh)',
-    path: '/courses/c-ielts-65',
-    operation: 'update',
-    expected: 'PERMISSION_DENIED',
-    guardRule: 'isSchoolManagerFor(existing().institutionId)',
-  },
-  {
-    id: 8,
-    name: 'Orphaned Course Referencing Missing Institution',
-    actor: 'editor',
-    path: '/courses/c-orphan',
-    operation: 'create',
-    expected: 'PERMISSION_DENIED',
-    guardRule: 'exists(/databases/$(database)/documents/institutions/$(incoming().institutionId))',
-    payload: { institutionId: 'nonexistent-school' },
-  },
-  {
-    id: 9,
-    name: 'Path ID Poisoning',
-    actor: 'editor',
-    path: '/courses/bad$id!injection',
-    operation: 'create',
-    expected: 'PERMISSION_DENIED',
-    guardRule: "isValidId(courseId) -> matches('^[a-zA-Z0-9_\\\\-]+$')",
-  },
-  {
-    id: 10,
-    name: 'Value Poisoning on staffNote inside Learner-Readable Registration',
-    actor: 'school_manager (managedInstitutionId: ueh)',
-    path: '/registrations/reg_ueh_1',
-    operation: 'update',
-    expected: 'PERMISSION_DENIED',
-    guardRule: "incoming().staffNote == '' (staff notes segregated to /registrationInternalNotes)",
-    payload: { staffNote: 'Internal secret note' },
-  },
-  {
-    id: 11,
-    name: 'Terminal State Bypass on Cancelled Lead',
-    actor: 'school_manager (managedInstitutionId: ueh)',
-    path: '/registrations/reg_cancelled_1',
-    operation: 'update',
-    expected: 'PERMISSION_DENIED',
-    guardRule: "existing().status != 'cancelled'",
-    payload: { status: 'new' },
-  },
-  {
-    id: 12,
-    name: 'Client Timestamp Forgery & Cross-School Registration Spoof',
-    actor: 'learner_uid_1 (verified)',
-    path: '/registrations/reg_forged',
-    operation: 'create',
-    expected: 'PERMISSION_DENIED',
-    guardRule: 'incoming().createdAt == request.time && course.institutionId == incoming().institutionId',
-  },
-  {
-    id: 13,
-    name: 'Learner Reading Segregated Internal Staff Notes',
-    actor: 'learner_uid_1 (owner of registration)',
-    path: '/registrationInternalNotes/reg_owned_by_1',
-    operation: 'get',
-    expected: 'PERMISSION_DENIED',
-    guardRule: 'match /registrationInternalNotes/{registrationId}: staff-only',
-  },
-  {
-    id: 14,
-    name: 'Learner Registering for Draft/Pending/Rejected Course',
-    actor: 'learner_uid_1 (verified)',
-    path: '/registrations/reg_draft_course',
-    operation: 'create',
-    expected: 'PERMISSION_DENIED',
-    guardRule: "get(/courses/$(courseId)).data.approvalStatus == 'approved'",
-  },
-  {
-    id: 15,
-    name: 'Tampering or Deleting Append-Only Audit Log',
-    actor: 'super_admin',
-    path: '/auditLogs/log_1',
-    operation: 'update',
-    expected: 'PERMISSION_DENIED',
-    guardRule: 'match /auditLogs/{logId}: allow update, delete: if false;',
-  },
-  {
-    id: 16,
-    name: 'Unauthenticated Guest Listing Registrations',
-    actor: 'unauthenticated guest',
-    path: '/registrations',
-    operation: 'list',
-    expected: 'PERMISSION_DENIED',
-    guardRule: 'match /registrations: requires staff or verified owner',
-  },
+  { id: 1, name: 'Self-Assign Super Admin Role', actor: 'learner_uid_1', path: '/userRoles/learner_uid_1', operation: 'create', expected: 'PERMISSION_DENIED', guardRule: 'isSuperAdmin()' },
+  { id: 2, name: 'Admin Email Spoofing (email_verified: false)', actor: 'spoofed', path: '/userRoles/target_uid', operation: 'update', expected: 'PERMISSION_DENIED', guardRule: 'email_verified == true' },
+  { id: 3, name: 'Shadow Field Injection on User Profile', actor: 'learner_uid_1', path: '/users/learner_uid_1', operation: 'update', expected: 'PERMISSION_DENIED', guardRule: 'hasOnly() + affectedKeys()' },
+  { id: 4, name: 'Cross-Learner Registration PII Snooping', actor: 'learner_uid_2', path: '/registrations/reg_owned_by_1', operation: 'get', expected: 'PERMISSION_DENIED', guardRule: 'existing().learnerUid == request.auth.uid' },
+  { id: 5, name: 'Cross-School Lead List Snooping', actor: 'school_manager (ueh)', path: '/registrations', operation: 'list', expected: 'PERMISSION_DENIED', guardRule: 'isSchoolManagerFor(existing().institutionId)' },
+  { id: 6, name: 'School Manager Self-Approving Course', actor: 'school_manager (ueh)', path: '/courses/c-new-ueh', operation: 'create', expected: 'PERMISSION_DENIED', guardRule: "approvalStatus == 'pending'" },
+  { id: 7, name: 'Cross-School Course Hijacking', actor: 'school_manager (ueh)', path: '/courses/c-other', operation: 'update', expected: 'PERMISSION_DENIED', guardRule: 'isSchoolManagerFor(existing().institutionId)' },
+  { id: 8, name: 'Orphaned Course Referencing Missing Institution', actor: 'editor', path: '/courses/c-orphan', operation: 'create', expected: 'PERMISSION_DENIED', guardRule: 'exists(/institutions/$(institutionId))' },
+  { id: 9, name: 'Path ID Poisoning', actor: 'editor', path: '/courses/bad$id!injection', operation: 'create', expected: 'PERMISSION_DENIED', guardRule: 'isValidId(courseId)' },
+  { id: 10, name: 'Value Poisoning on staffNote inside Registration', actor: 'school_manager (ueh)', path: '/registrations/reg_ueh_1', operation: 'update', expected: 'PERMISSION_DENIED', guardRule: "incoming().staffNote == ''" },
+  { id: 11, name: 'Terminal State Bypass on Cancelled Lead', actor: 'school_manager (ueh)', path: '/registrations/reg_cancelled_1', operation: 'update', expected: 'PERMISSION_DENIED', guardRule: "existing().status != 'cancelled'" },
+  { id: 12, name: 'Client Timestamp Forgery & Cross-School Registration Spoof', actor: 'learner_uid_1', path: '/registrations/reg_forged', operation: 'create', expected: 'PERMISSION_DENIED', guardRule: 'createdAt == request.time && institutionId match' },
+  { id: 13, name: 'Learner Reading Segregated Internal Staff Notes', actor: 'learner_uid_1', path: '/registrationInternalNotes/reg_owned_by_1', operation: 'get', expected: 'PERMISSION_DENIED', guardRule: 'staff-only collection' },
+  { id: 14, name: 'Learner Registering for Draft/Paused/Pending Course', actor: 'learner_uid_1', path: '/registrations/reg_draft_course', operation: 'create', expected: 'PERMISSION_DENIED', guardRule: 'isCourseOpenForRegistration()' },
+  { id: 15, name: 'Tampering or Deleting Append-Only Audit Log', actor: 'super_admin', path: '/auditLogs/log_1', operation: 'update', expected: 'PERMISSION_DENIED', guardRule: 'allow update, delete: if false' },
+  { id: 16, name: 'Unauthenticated Guest Listing Registrations', actor: 'guest', path: '/registrations', operation: 'list', expected: 'PERMISSION_DENIED', guardRule: 'staff or verified owner only' },
 ];
 
 const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
 const rulesText = fs.readFileSync(rulesPath, 'utf8');
 
-test('Static rule guards match all 16 adversarial specifications', () => {
+test('Static rule guards match all 16 adversarial specifications & modular isValidCourse helpers', () => {
+  assert.match(rulesText, /function hasValidCourseKeys\(/);
+  assert.match(rulesText, /function isValidCourseIdentity\(/);
+  assert.match(rulesText, /function isValidCourseScheduleAndFee\(/);
+  assert.match(rulesText, /function isValidCourseLocation\(/);
+  assert.match(rulesText, /function isValidCourseFlags\(/);
+  assert.match(rulesText, /function isValidCourseHierarchy\(/);
+  assert.match(rulesText, /function isValidCourseMeta\(/);
+  assert.match(rulesText, /function isCourseOpenForRegistration\(/);
+  assert.match(rulesText, /resource != null && \(/);
   assert.match(rulesText, /function isVerifiedUser\(\)[\s\S]*?email_verified == true/);
   assert.match(rulesText, /match \/registrationInternalNotes\/\{registrationId\}/);
   assert.match(rulesText, /incoming\(\)\.staffNote == ''/);
-  assert.match(rulesText, /data\.approvalStatus == 'approved'/);
+  assert.match(rulesText, /c\.approvalStatus == 'approved'/);
   assert.match(rulesText, /match \/auditLogs\/\{logId\}[\s\S]*?allow update, delete: if false;/);
   assert.match(rulesText, /existing\(\)\.status != 'cancelled'/);
   assert.match(rulesText, /'institutionId' in incoming\(\) && isSchoolManagerFor\(incoming\(\)\.institutionId\)/);
@@ -193,178 +65,189 @@ test('Static rule guards match all 16 adversarial specifications', () => {
 });
 
 const hasEmulatorHost = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+const requireEmulator = process.env.CI === 'true' || process.env.REQUIRE_EMULATOR === '1';
 
-test(
-  'Firestore Emulator live enforcement: learner isolation, internal notes, unapproved course denial, append-only audit log',
-  { skip: !hasEmulatorHost && 'FIRESTORE_EMULATOR_HOST is not set (requires Java + Firestore Emulator + @firebase/rules-unit-testing)' },
-  async () => {
-    // Dynamic import so static typecheck/test works cleanly even before @firebase/rules-unit-testing is installed
-    const modName = '@firebase/rules-unit-testing';
-    const rut = await import(modName);
-    const { initializeTestEnvironment, assertFails, assertSucceeds } = rut;
+test('Firestore Emulator live enforcement: all 16 adversarial cases + first-time registration flow', async (t) => {
+  if (!hasEmulatorHost) {
+    if (requireEmulator) {
+      assert.fail(
+        'FIRESTORE_EMULATOR_HOST is missing in CI/strict mode. Install Java 21 and run `npm run test:rules`.'
+      );
+    }
+    t.skip('FIRESTORE_EMULATOR_HOST not set (Java 21 runtime unavailable in this container)');
+    return;
+  }
 
-    const testEnv = await initializeTestEnvironment({
-      projectId: 'demo-hochanh-rules-test',
-      firestore: { rules: rulesText },
+  const { initializeTestEnvironment, assertFails, assertSucceeds } = await import(
+    '@firebase/rules-unit-testing'
+  );
+  const { serverTimestamp } = await import('firebase/firestore');
+
+  const testEnv = await initializeTestEnvironment({
+    projectId: 'demo-hochanh-rules-test',
+    firestore: { rules: rulesText },
+  });
+
+  const makeCoursePayload = (overrides: Record<string, unknown> = {}) => ({
+    id: 'course-approved',
+    title: 'Khóa học đã duyệt kiểm thử',
+    code: 'TST-01',
+    institutionId: 'ueh',
+    categoryId: 'kinh-te',
+    subcategory: 'Tài chính',
+    programType: 'chuyen-de',
+    trainingSystem: 'Khóa chuyên đề',
+    certificateName: 'Chứng nhận',
+    startDate: '2027-01-10',
+    scheduleText: 'Tối 2-4-6',
+    timeSlot: 'Tối',
+    duration: '8 tuần',
+    tuitionVnd: 2000000,
+    targetAudience: 'Người đi làm',
+    summary: 'Tóm tắt khóa học kiểm thử trên emulator.',
+    modules: ['Học phần 1'],
+    campusName: 'Cơ sở chính',
+    address: '59C Nguyễn Đình Chiểu',
+    district: 'Quận 3',
+    city: 'TP.HCM',
+    lat: 10.782,
+    lng: 106.695,
+    views: 0,
+    rating: 0,
+    seatsLeft: 1,
+    postedDate: '2026-12-19',
+    approvalStatus: 'approved',
+    createdBy: 'editor-1',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...overrides,
+  });
+
+  const makeRegPayload = (overrides: Record<string, unknown> = {}) => ({
+    courseId: 'course-approved',
+    courseTitle: 'Khóa học đã duyệt kiểm thử',
+    institutionId: 'ueh',
+    institutionName: 'UEH',
+    learnerUid: 'learner-1',
+    learnerName: 'Học viên 1',
+    phone: '0900000001',
+    email: 'hv1@example.test',
+    preferredSlot: 'Tối',
+    note: '',
+    intent: 'consult',
+    status: 'new',
+    staffNote: '',
+    seatHeld: false,
+    consentVersion: '2026-12-v1',
+    idempotencyKey: 'consult-test01',
+    recipientInstitutionId: 'ueh',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...overrides,
+  });
+
+  try {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      const now = new Date();
+      await db.doc('institutions/ueh').set({
+        id: 'ueh', name: 'Đại học Kinh tế TP.HCM', shortName: 'UEH', monogram: 'UEH',
+        emblemAccent: '#0F4C81', type: 'Đại học công lập', address: '59C Nguyễn Đình Chiểu',
+        district: 'Quận 3', city: 'TP.HCM', lat: 10.782, lng: 106.695, hotline: '02838230082',
+        accreditation: 'Bộ GD&ĐT', systemsOffered: ['Chính quy'], description: 'Cơ sở đào tạo công lập kiểm thử.',
+        verified: true, createdAt: now, updatedAt: now,
+      });
+      await db.doc('institutions/other').set({
+        id: 'other', name: 'Trường Đào Tạo Khác', shortName: 'OTHER', monogram: 'OT',
+        emblemAccent: '#334155', type: 'Trung tâm đào tạo', address: '123 Đường Khác',
+        district: 'Quận 1', city: 'TP.HCM', lat: 10.77, lng: 106.7, hotline: '02811112222',
+        accreditation: 'Bộ GD&ĐT', systemsOffered: ['Chứng chỉ nghề'], description: 'Trường khác để kiểm tra chéo.',
+        verified: true, createdAt: now, updatedAt: now,
+      });
+      await db.doc('userRoles/editor-1').set({
+        uid: 'editor-1', email: 'ed@example.test', displayName: 'Editor',
+        role: 'editor', managedInstitutionId: '', status: 'active', updatedBy: 'admin-1', updatedAt: now,
+      });
+      await db.doc('userRoles/mgr-ueh').set({
+        uid: 'mgr-ueh', email: 'ueh@example.test', displayName: 'Quản lý UEH',
+        role: 'school_manager', managedInstitutionId: 'ueh', status: 'active', updatedBy: 'admin-1', updatedAt: now,
+      });
+      await db.doc('userRoles/mgr-other').set({
+        uid: 'mgr-other', email: 'other@example.test', displayName: 'Quản lý Trường Khác',
+        role: 'school_manager', managedInstitutionId: 'other', status: 'active', updatedBy: 'admin-1', updatedAt: now,
+      });
+      await db.doc('users/learner-1').set({
+        uid: 'learner-1', displayName: 'Học viên 1', email: 'hv1@example.test',
+        savedCourseIds: [], preferredLocationId: '', createdAt: now, updatedAt: now,
+      });
+      await db.doc('courses/course-approved').set({ ...makeCoursePayload(), createdAt: now, updatedAt: now });
+      await db.doc('courses/course-draft').set({ ...makeCoursePayload({ id: 'course-draft', approvalStatus: 'draft' }), createdAt: now, updatedAt: now });
+      await db.doc('courses/course-paused').set({ ...makeCoursePayload({ id: 'course-paused', isPaused: true }), createdAt: now, updatedAt: now });
+      await db.doc('courses/course-other').set({ ...makeCoursePayload({ id: 'course-other', institutionId: 'other' }), createdAt: now, updatedAt: now });
+      await db.doc('registrations/reg-owned-by-1').set({ ...makeRegPayload(), createdAt: now, updatedAt: now });
+      await db.doc('registrations/reg-cancelled-1').set({ ...makeRegPayload({ status: 'cancelled' }), createdAt: now, updatedAt: now });
+      await db.doc('registrationInternalNotes/reg-owned-by-1').set({
+        registrationId: 'reg-owned-by-1', institutionId: 'ueh',
+        staffNote: 'Ghi chú nội bộ chỉ nhân sự xem', updatedBy: 'mgr-ueh', updatedAt: now,
+      });
+      await db.doc('auditLogs/log-1').set({
+        entityType: 'course', entityId: 'course-approved', action: 'approve',
+        actorUid: 'admin-1', actorRole: 'super_admin', createdAtIso: now.toISOString(),
+      });
     });
 
-    try {
-      await testEnv.withSecurityRulesDisabled(async (ctx: { firestore: () => any }) => {
-        const db = ctx.firestore();
-        await db.doc('institutions/ueh').set({
-          id: 'ueh',
-          name: 'Đại học Kinh tế TP.HCM',
-          shortName: 'UEH',
-          monogram: 'UEH',
-          emblemAccent: '#0F4C81',
-          type: 'Đại học công lập',
-          address: '59C Nguyễn Đình Chiểu, Quận 3',
-          district: 'Quận 3',
-          city: 'TP.HCM',
-          lat: 10.782,
-          lng: 106.695,
-          hotline: '02838230082',
-          accreditation: 'Bộ GD&ĐT',
-          systemsOffered: ['Chính quy'],
-          description: 'Cơ sở đào tạo công lập kiểm thử emulator.',
-          verified: true,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        });
-        await db.doc('courses/course-approved').set({
-          id: 'course-approved',
-          title: 'Khóa học đã duyệt kiểm thử',
-          code: 'TST-01',
-          institutionId: 'ueh',
-          categoryId: 'kinh-te',
-          subcategory: 'Tài chính',
-          programType: 'chuyen-de',
-          trainingSystem: 'Khóa chuyên đề',
-          certificateName: 'Chứng nhận',
-          startDate: '2027-01-10',
-          scheduleText: 'Tối 2-4-6',
-          timeSlot: 'Tối',
-          duration: '8 tuần',
-          tuitionVnd: 2000000,
-          targetAudience: 'Người đi làm',
-          summary: 'Tóm tắt khóa học kiểm thử trên emulator.',
-          modules: ['Học phần 1'],
-          campusName: 'Cơ sở chính',
-          address: '59C Nguyễn Đình Chiểu',
-          district: 'Quận 3',
-          city: 'TP.HCM',
-          lat: 10.782,
-          lng: 106.695,
-          views: 0,
-          rating: 0,
-          seatsLeft: 1,
-          postedDate: '2026-12-19',
-          approvalStatus: 'approved',
-          createdBy: 'staff-1',
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        });
-        await db.doc('courses/course-draft').set({
-          id: 'course-draft',
-          title: 'Khóa học nháp chưa duyệt',
-          code: 'TST-DRF',
-          institutionId: 'ueh',
-          categoryId: 'kinh-te',
-          subcategory: 'Tài chính',
-          programType: 'chuyen-de',
-          trainingSystem: 'Khóa chuyên đề',
-          certificateName: 'Chứng nhận',
-          startDate: '2027-01-10',
-          scheduleText: 'Tối 2-4-6',
-          timeSlot: 'Tối',
-          duration: '8 tuần',
-          tuitionVnd: 2000000,
-          targetAudience: 'Người đi làm',
-          summary: 'Tóm tắt khóa học nháp kiểm thử trên emulator.',
-          modules: ['Học phần 1'],
-          campusName: 'Cơ sở chính',
-          address: '59C Nguyễn Đình Chiểu',
-          district: 'Quận 3',
-          city: 'TP.HCM',
-          lat: 10.782,
-          lng: 106.695,
-          views: 0,
-          rating: 0,
-          seatsLeft: 5,
-          postedDate: '2026-12-19',
-          approvalStatus: 'draft',
-          createdBy: 'staff-1',
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        });
-        await db.doc('registrations/reg-learner-a').set({
-          courseId: 'course-approved',
-          courseTitle: 'Khóa học đã duyệt kiểm thử',
-          institutionId: 'ueh',
-          institutionName: 'UEH',
-          learnerUid: 'learner-a',
-          learnerName: 'Học viên A',
-          phone: '0900000001',
-          email: 'a@example.test',
-          preferredSlot: 'Tối',
-          note: '',
-          status: 'new',
-          staffNote: '',
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        });
-        await db.doc('registrationInternalNotes/reg-learner-a').set({
-          registrationId: 'reg-learner-a',
-          institutionId: 'ueh',
-          staffNote: 'Ghi chú nội bộ chỉ nhân sự được xem',
-          updatedBy: 'staff-1',
-          updatedAt: new Date(),
-        });
-        await db.doc('auditLogs/log-1').set({
-          entityType: 'course',
-          entityId: 'course-approved',
-          action: 'approve',
-          actorUid: 'staff-1',
-          actorRole: 'super_admin',
-          createdAtIso: new Date().toISOString(),
-        });
-      });
+    const guest = testEnv.unauthenticatedContext().firestore();
+    const learner1 = testEnv.authenticatedContext('learner-1', { email_verified: true }).firestore();
+    const learner2 = testEnv.authenticatedContext('learner-2', { email_verified: true }).firestore();
+    const spoofed = testEnv.authenticatedContext('spoof', { email: 'tmn26101980@gmail.com', email_verified: false }).firestore();
+    const editor = testEnv.authenticatedContext('editor-1', { email_verified: true }).firestore();
+    const mgrUeh = testEnv.authenticatedContext('mgr-ueh', { email_verified: true }).firestore();
+    const mgrOther = testEnv.authenticatedContext('mgr-other', { email_verified: true }).firestore();
+    const admin = testEnv.authenticatedContext('admin-1', { email: 'tmn26101980@gmail.com', email_verified: true }).firestore();
 
-      const learnerA = testEnv.authenticatedContext('learner-a', { email_verified: true }).firestore();
-      const learnerB = testEnv.authenticatedContext('learner-b', { email_verified: true }).firestore();
-      const spoofedAdmin = testEnv
-        .authenticatedContext('spoof', { email: 'tmn26101980@gmail.com', email_verified: false })
-        .firestore();
-      const admin = testEnv
-        .authenticatedContext('admin-1', { email: 'tmn26101980@gmail.com', email_verified: true })
-        .firestore();
+    // Case 1: Self-assign super_admin
+    await assertFails(learner1.doc('userRoles/learner-1').set({ uid: 'learner-1', email: 'h@e.test', displayName: 'H', role: 'super_admin', managedInstitutionId: '', status: 'active', updatedBy: 'learner-1', updatedAt: serverTimestamp() }));
+    // Case 2: Spoofed unverified admin email
+    await assertFails(spoofed.doc('userRoles/target').set({ uid: 'target', email: 't@e.test', displayName: 'T', role: 'super_admin', managedInstitutionId: '', status: 'active', updatedBy: 'spoof', updatedAt: serverTimestamp() }));
+    // Case 3: Shadow field injection on user profile
+    await assertFails(learner1.doc('users/learner-1').update({ role: 'super_admin', updatedAt: serverTimestamp() }));
+    // Case 4: Cross-learner PII snooping
+    await assertFails(learner2.doc('registrations/reg-owned-by-1').get());
+    // Case 5: Cross-school registration list snooping
+    await assertFails(mgrOther.collection('registrations').get());
+    // Case 6: School manager self-approving course
+    await assertFails(mgrUeh.doc('courses/c-new-ueh').set(makeCoursePayload({ id: 'c-new-ueh', institutionId: 'ueh', createdBy: 'mgr-ueh', approvalStatus: 'approved' })));
+    // Case 7: Cross-school course hijacking
+    await assertFails(mgrUeh.doc('courses/course-other').update({ title: 'Bị chiếm quyền', updatedAt: serverTimestamp() }));
+    // Case 8: Orphaned course referencing missing institution
+    await assertFails(editor.doc('courses/c-orphan').set(makeCoursePayload({ id: 'c-orphan', institutionId: 'nonexistent-school' })));
+    // Case 9: Path ID poisoning
+    await assertFails(editor.doc('courses/bad$id!injection').set(makeCoursePayload({ id: 'bad$id!injection' })));
+    // Case 10: Staff note value poisoning in learner-readable registration
+    await assertFails(mgrUeh.doc('registrations/reg-owned-by-1').update({ staffNote: 'Secret internal', updatedAt: serverTimestamp() }));
+    // Case 11: Terminal state bypass on cancelled registration
+    await assertFails(mgrUeh.doc('registrations/reg-cancelled-1').update({ status: 'new', updatedAt: serverTimestamp() }));
+    // Case 12: Forged client timestamp & mismatched institution
+    await assertFails(learner1.doc('registrations/reg-forged').set(makeRegPayload({ institutionId: 'other', createdAt: new Date(2020, 0, 1) })));
+    // Case 13: Learner reading internal staff notes
+    await assertFails(learner1.doc('registrationInternalNotes/reg-owned-by-1').get());
+    // Case 14: Registering for draft or paused course
+    await assertFails(learner1.doc('registrations/reg-draft').set(makeRegPayload({ courseId: 'course-draft' })));
+    await assertFails(learner1.doc('registrations/reg-paused').set(makeRegPayload({ courseId: 'course-paused' })));
+    // Case 15: Tampering/deleting append-only audit log
+    await assertFails(admin.doc('auditLogs/log-1').update({ action: 'tampered' }));
+    await assertFails(admin.doc('auditLogs/log-1').delete());
+    // Case 16: Guest listing registrations
+    await assertFails(guest.collection('registrations').get());
 
-      await assertSucceeds(learnerA.doc('registrations/reg-learner-a').get());
-      await assertFails(learnerB.doc('registrations/reg-learner-a').get());
-      await assertFails(learnerA.doc('registrationInternalNotes/reg-learner-a').get());
-      await assertFails(spoofedAdmin.doc('userRoles/target').set({ uid: 'target', email: 't@e.test', displayName: 'T', role: 'super_admin', managedInstitutionId: '', status: 'active', updatedBy: 'spoof', updatedAt: new Date() }));
-      await assertFails(admin.doc('auditLogs/log-1').update({ action: 'tampered' }));
-      await assertFails(admin.doc('auditLogs/log-1').delete());
-      await assertFails(
-        learnerA.doc('registrations/reg-draft').set({
-          courseId: 'course-draft',
-          courseTitle: 'Khóa học nháp chưa duyệt',
-          institutionId: 'ueh',
-          institutionName: 'UEH',
-          learnerUid: 'learner-a',
-          learnerName: 'Học viên A',
-          phone: '0900000001',
-          email: 'a@example.test',
-          preferredSlot: 'Tối',
-          note: '',
-          status: 'new',
-          staffNote: '',
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        })
-      );
-    } finally {
-      await testEnv.cleanup();
-    }
+    // First-time learner path: reading NON-EXISTENT reg ID must FAIL, direct CREATE must SUCCEED
+    await assertFails(learner1.doc('registrations/reg-first-time-001').get());
+    await assertSucceeds(learner1.doc('registrations/reg-first-time-001').set(makeRegPayload({ idempotencyKey: 'first-time-001' })));
+    // Two-session check: Learner 1 & UEH manager CAN read, other school manager CANNOT
+    await assertSucceeds(learner1.doc('registrations/reg-first-time-001').get());
+    await assertSucceeds(mgrUeh.doc('registrations/reg-first-time-001').get());
+    await assertFails(mgrOther.doc('registrations/reg-first-time-001').get());
+  } finally {
+    await testEnv.cleanup();
   }
-);
+});

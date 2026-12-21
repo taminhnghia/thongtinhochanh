@@ -38,11 +38,14 @@ interface HeroMastheadProps {
   totalCoursesCount: number;
   totalInstitutionsCount: number;
   loadedCoursesCount?: number;
+  isCompleteCatalog?: boolean;
   catalogLoadState?: CatalogLoadState;
   catalogError?: string;
   onRetryCatalog?: () => void;
   hasUserSelectedLocation?: boolean;
   isSeedCatalog?: boolean;
+  showReferenceCatalog?: boolean;
+  onToggleReferenceCatalog?: () => void;
   savedCount: number;
   registrationsCount: number;
   onOpenSavedDrawer: () => void;
@@ -93,11 +96,14 @@ export default function HeroMasthead({
   totalCoursesCount,
   totalInstitutionsCount,
   loadedCoursesCount,
+  isCompleteCatalog = true,
   catalogLoadState = 'ready',
   catalogError,
   onRetryCatalog,
   hasUserSelectedLocation = false,
   isSeedCatalog = false,
+  showReferenceCatalog = false,
+  onToggleReferenceCatalog,
   savedCount,
   registrationsCount,
   onOpenSavedDrawer,
@@ -185,19 +191,60 @@ export default function HeroMasthead({
               </span>
             ) : (
               <>
-                <strong className="font-semibold text-[#0F172A]">
-                  {totalCoursesCount.toLocaleString(lang === 'en' ? 'en-US' : 'vi-VN')}
-                </strong>{' '}
-                {t.coursesAcrossPrefix} {totalInstitutionsCount.toLocaleString(lang === 'en' ? 'en-US' : 'vi-VN')} {t.coursesAcrossSuffix}
-                {typeof loadedCoursesCount === 'number' && loadedCoursesCount !== totalCoursesCount ? (
-                  <span className="text-[#64748B]">
-                    {' '}({lang === 'en' ? `Loaded ${loadedCoursesCount}` : `Đã tải ${loadedCoursesCount}`})
+                {showReferenceCatalog ? (
+                  <span className="text-[#B45309] font-medium">
+                    {lang === 'en'
+                      ? `Reference catalog (not live): ${loadedCoursesCount ?? 0} entries`
+                      : `Danh mục biên tập tham khảo (không cộng vào số tuyển thật): ${loadedCoursesCount ?? 0} mục`}
                   </span>
-                ) : null}
-                {isSeedCatalog ? (
-                  <span className="text-[#94A3B8]">
-                    {' '}· {lang === 'en' ? 'Curated catalog' : 'Danh mục biên tập'}
-                  </span>
+                ) : !isCompleteCatalog ? (
+                  <>
+                    <strong className="font-semibold text-[#0F172A]">
+                      {lang === 'en'
+                        ? `Loaded ${(loadedCoursesCount ?? totalCoursesCount).toLocaleString('en-US')}`
+                        : `Đã tải ${(loadedCoursesCount ?? totalCoursesCount).toLocaleString('vi-VN')}`}
+                    </strong>{' '}
+                    · {lang === 'en' ? 'Total pending pagination' : 'Chưa thể chốt tổng toàn hệ thống'}
+                  </>
+                ) : (
+                  <>
+                    <strong className="font-semibold text-[#0F172A]">
+                      {totalCoursesCount.toLocaleString(lang === 'en' ? 'en-US' : 'vi-VN')}
+                    </strong>{' '}
+                    {t.coursesAcrossPrefix}{' '}
+                    {totalInstitutionsCount.toLocaleString(lang === 'en' ? 'en-US' : 'vi-VN')}{' '}
+                    {t.coursesAcrossSuffix}
+                    {typeof loadedCoursesCount === 'number' && loadedCoursesCount !== totalCoursesCount ? (
+                      <span className="text-[#64748B]">
+                        {' '}({lang === 'en' ? `Loaded ${loadedCoursesCount}` : `Đã tải ${loadedCoursesCount}`})
+                      </span>
+                    ) : null}
+                  </>
+                )}
+                {isSeedCatalog && !showReferenceCatalog && onToggleReferenceCatalog ? (
+                  <button
+                    type="button"
+                    onClick={onToggleReferenceCatalog}
+                    className="ml-2 underline text-[#0B3B8C] font-medium cursor-pointer"
+                  >
+                    {lang === 'en' ? 'Open reference catalog' : 'Xem danh mục tham khảo'}
+                  </button>
+                ) : showReferenceCatalog && onToggleReferenceCatalog ? (
+                  <button
+                    type="button"
+                    onClick={onToggleReferenceCatalog}
+                    className="ml-2 underline text-[#0B3B8C] font-medium cursor-pointer"
+                  >
+                    {lang === 'en' ? 'Back to live data' : 'Quay lại số liệu live'}
+                  </button>
+                ) : totalCoursesCount === 0 && !isSeedCatalog && onToggleReferenceCatalog ? (
+                  <button
+                    type="button"
+                    onClick={onToggleReferenceCatalog}
+                    className="ml-2 underline text-[#64748B] hover:text-[#0B3B8C] font-medium cursor-pointer"
+                  >
+                    {lang === 'en' ? 'View reference list' : 'Xem danh mục biên tập tham khảo'}
+                  </button>
                 ) : null}
               </>
             )}

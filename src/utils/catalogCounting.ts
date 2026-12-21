@@ -50,6 +50,8 @@ export interface SafeRateResult {
 }
 
 export interface ExclusionBreakdown {
+  missingApproval: number;
+  missingWindow: number;
   draftOrPending: number;
   rejectedOrFlagged: number;
   demo: number;
@@ -251,6 +253,8 @@ export type CourseExclusionReason =
   | 'demo'
   | 'hidden'
   | 'paused'
+  | 'missing_approval'
+  | 'missing_window'
   | 'draft_or_pending'
   | 'rejected_or_flagged'
   | 'inactive_institution'
@@ -272,7 +276,11 @@ export function evaluateRecruitingStatus(
   if (course.isHidden) return { recruiting: false, waitlist: false, reason: 'hidden' };
   if (course.isPaused) return { recruiting: false, waitlist: false, reason: 'paused' };
 
-  const status = course.approvalStatus || 'approved';
+  // STRICT: Missing approvalStatus MUST NOT default to 'approved'
+  const status = course.approvalStatus;
+  if (!status) {
+    return { recruiting: false, waitlist: false, reason: 'missing_approval' };
+  }
   if (status === 'draft' || status === 'pending') {
     return { recruiting: false, waitlist: false, reason: 'draft_or_pending' };
   }
@@ -281,6 +289,9 @@ export function evaluateRecruitingStatus(
   }
   if (status === 'expired') {
     return { recruiting: false, waitlist: false, reason: 'expired' };
+  }
+  if (status !== 'approved') {
+    return { recruiting: false, waitlist: false, reason: 'missing_approval' };
   }
 
   const inst = institutionMap.get(course.institutionId);
@@ -293,15 +304,20 @@ export function evaluateRecruitingStatus(
     return { recruiting: false, waitlist: false, reason: 'inactive_institution' };
   }
 
-  // Enforce half-open [openAt, closeAt) window when not explicitly continuous
-  if (!course.isContinuous) {
+  // Enforce half-open [openAt, closeAt) window; missing/unconfirmed window awaits reconciliation unless explicitly continuous
+  if (course.isContinuous !== true) {
+    if (course.windowConfirmed === false) {
+      return { recruiting: false, waitlist: false, reason: 'missing_window' };
+    }
     const openMs = parseToUtcMs(course.openAt, 'start');
-    if (openMs !== null && nowMs < openMs) {
+    const closeMs = parseToUtcMs(course.closeAt, 'end');
+    if (openMs === null || closeMs === null || closeMs <= openMs) {
+      return { recruiting: false, waitlist: false, reason: 'missing_window' };
+    }
+    if (nowMs < openMs) {
       return { recruiting: false, waitlist: false, reason: 'not_yet_open' };
     }
-
-    const closeMs = parseToUtcMs(course.closeAt, 'end');
-    if (closeMs !== null && nowMs >= closeMs) {
+    if (nowMs >= closeMs) {
       return { recruiting: false, waitlist: false, reason: 'expired' };
     }
   }
@@ -401,6 +417,8 @@ export function computeCatalogMetrics(
   }
 
   const excluded: ExclusionBreakdown = {
+    missingApproval: 0,
+    missingWindow: 0,
     draftOrPending: 0,
     rejectedOrFlagged: 0,
     demo: 0,
@@ -443,6 +461,12 @@ export function computeCatalogMetrics(
         waitlistCohortIds.add(course.cohortId || course.id);
       }
       switch (status.reason) {
+        case 'missing_approval':
+          excluded.missingApproval += 1;
+          break;
+        case 'missing_window':
+          excluded.missingWindow += 1;
+          break;
         case 'draft_or_pending':
           excluded.draftOrPending += 1;
           break;
@@ -553,12 +577,12 @@ export function buildReconciliationSnapshot(
       cohortId: c.cohortId || `(legacy:${c.id})`,
       mapped: Boolean(c.programId && c.cohortId),
       title: c.title,
-      approvalStatus: c.approvalStatus || 'approved',
+      approvalStatus: c.approvalStatus || 'missing',
       openWindowLabel: c.isContinuous
         ? 'Liên tục'
-        : c.openAt || c.closeAt
-        ? `${c.openAt || '∞'} → ${c.closeAt || '∞'}`
-        : `Khai giảng ${c.startDate}`,
+        : c.openAt && c.closeAt
+        ? `${c.openAt} → ${c.closeAt}`
+        : 'Chờ đối soát thời hạn',
       seatsLabel: seats.label,
       dataSource: c.dataSource || (source === 'editorial_seed' ? 'editorial_seed' : 'firestore'),
     });

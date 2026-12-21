@@ -1,173 +1,75 @@
-# UPGRADE_REPORT — ThôngTinHọcHành / Học Hành Asia
+# UPGRADE_REPORT — ThôngTinHọcHành / Học Hành Asia (`v4.1.1`)
 
-- **Phiên bản bắt đầu**: `v3.5.0` (mốc tham chiếu `https://github.com/taminhnghia/thongtinhochanh` @ `ffd5907`)
-- **Phiên bản kết thúc**: `v4.0.0`
-- **Ngày hoàn tất kiểm thử cục bộ**: `2026-12-19`
+- **Phiên bản trước**: `v4.1.0` (mốc đối chiếu audit commit `37633dde90f7c9de8e3ee4a238274196ce419fef`)
+- **Phiên bản hiện tại**: `v4.1.1`
+- **Ngày hoàn tất cục bộ**: `2026-12-21`
 - **Cơ sở dữ liệu mục tiêu**: Firebase Firestore (`ai-studio-thngtinhchnhchuy-64d7eafb-bd7a-4b83-b613-e850aac61493`)
-- **Trạng thái triển khai production**: **Chưa triển khai** (theo đúng ràng buộc an toàn: không tự deploy rules/app lên production, không sửa quyền production, không ghi đè/xóa dữ liệu thật).
+- **Trạng thái triển khai production**: **CHƯA SẴN SÀNG / CHƯA TRIỂN KHAI** — theo đúng ràng buộc an toàn (không tự deploy, không thêm dữ liệu mẫu vào production, không xóa dữ liệu), và còn 2 mục bắt buộc chưa thể kiểm chứng trong container: (1) chạy thật `npm run test:rules` trên Firestore Emulator vì thiếu Java (`NO_JAVA`), (2) đối soát số liệu & luồng 2 phiên thật trực tiếp trên môi trường Firestore production/staging.
 
 ---
 
-## 1. Bảng trạng thái theo yêu cầu
+## 1. Bảng trạng thái 6 hạng mục `v4.1.1`
 
-| Nhóm | Yêu cầu | Trạng thái | Ghi chú kiểm chứng |
+| # | Hạng mục | Trạng thái | Ghi chú & Bằng chứng |
 | --- | --- | --- | --- |
-| **Ưu tiên cao nhất** | Loại bỏ số liệu phóng đại/bịa (`+ 30980`, `getAlumniOutcomeForCourse` trên trang khóa học trực tiếp) | `đạt` | Đã xóa `30980 + totalCoursesCount` trong `HeroMasthead.tsx`; gating alumni outcome theo `getVerifiedOutcomeIfPublishable(course)` trong `CourseModals.tsx`. |
-| **Ưu tiên cao nhất** | Tách đếm theo cấp bậc (`institution → program → cohort → class`), khung `[openAt, closeAt)` lưu UTC / hiển thị `Asia/Ho_Chi_Minh`, loại `draft/demo/duplicate/deleted/hidden` | `đạt` | Triển khai trong `src/utils/catalogCounting.ts`; 4/4 test đếm & lọc xanh trong `tests/catalogAndGuards.test.ts`. |
-| **Ưu tiên cao nhất** | Tách tổng hệ thống vs tổng sau lọc vs số đã tải (`hasMore`), trạng thái `loading / error / empty` rõ ràng (lỗi không hiện `0`) | `đạt` | Wired trong `App.tsx`, `HeroMasthead.tsx`, `ReconciliationPanel.tsx`. |
-| **Ưu tiên cao nhất** | Không giả định Quận 1 / khoảng cách khi chưa chọn vị trí; chỉ hiện `"Miễn phí"` khi xác nhận; ghế trống `capacity - holds - confirmed` hoặc `"Liên hệ trường"`; tỷ lệ mẫu số `0` trả `"Chưa đủ dữ liệu"` | `đạt` | `hasUserSelectedLocation` khởi tạo `false`; `ensureUserProfile` bỏ default `'hcm-q1'`; verified qua unit test #4. |
-| **P0 · Hạng mục 1** | Gửi lead/đăng ký idempotent, chỉ xác nhận sau khi Firestore trả về record ID, không fallback local demo, giữ nháp khi yêu cầu đăng nhập, chặn double-click, kiểm tra khóa đã duyệt/mở, hủy chỉ xóa UI sau khi ghi thành công | `đạt` | Triển khai trong `src/utils/submissionGuard.ts`, `src/services/firestoreService.ts`, `src/components/CourseModals.tsx`, `src/App.tsx`; verified unit test #6 & #7. |
-| **P0 · Hạng mục 2** | Cách ly tài khoản nghiêm ngặt: bỏ lưu `registrations` vào `localStorage` dùng chung, xóa ngay khi đăng xuất/đổi user, epoch guard chống response cũ, thay mảng vô điều kiện kể cả `[]`, tách `registrationInternalNotes` khỏi `registrations` | `đạt` (mã & static rules) / `chưa chạy` (Emulator live) | `AsyncSessionEpoch` + `localStorage` read-only notice trong `SavedDrawer` + `loadRegistrationInternalNotes` trong `AdminCms`. Rules check trên Emulator bị chặn do thiếu Java & `@firebase/rules-unit-testing`. |
-| **P0 · Hạng mục 3** | Gỡ hard cap thầm lặng (`limit(60/80/30)`) bằng cursor pagination (`orderBy(documentId()) + startAfter`) | `đạt` | Triển khai `fetchAllCursorPages` trong `src/services/firestoreService.ts`. |
-| **P1 · Hạng mục 4** | Trường phân cấp tương thích ngược (`programId`, `cohortId`, `branchId`, `classCount`), field đăng ký có cấu trúc thay tiền tố `note`, giao dịch giữ/trả ghế atomic (`runTransaction`), CRM phân trang | `đạt` (unit & compile) / `chưa chạy` (production concurrency test) | Đã cập nhật `education.ts`, `firestoreService.ts`, `CourseModals.tsx`, `firestore.rules`. |
-| **P1 · Hạng mục 5** | URL chia sẻ (`/truong/:id`, `/chuong-trinh/:id`, `/dot/:id`, `/cong-truong/:id?`, `/cms`, tương thích `#/`), đồng bộ bộ lọc URL, `<title>`/`<meta>` động, `/sitemap.xml` | `đạt` | Triển khai `src/utils/appRouting.ts`, `App.tsx`, `server.ts`. Đã smoke-test `GET /sitemap.xml` → `200` XML. |
-| **P1 · Hạng mục 5** | Gia cố AI backend (`/api/ai/skill-gap`, `/api/ai/mock-interview`): consent bắt buộc trước khi gửi CV, không log CV, timeout 30s, chặn HTML fallback, JSON 404 cho `/api/*` không tồn tại | `đạt` | Smoke-test `POST /api/ai/skill-gap` thiếu `consentGiven` → `400 JSON`; `GET /api/nonexistent` → `404 JSON`. |
-| **Tech Notes** | Code splitting bằng `React.lazy` + đo kích thước chunk trước/sau | `đạt` | Xem Mục 4 (giảm 391.29 kB raw / 79.40 kB gzip ở entry bundle). |
-| **Kiểm thử Rules** | `npx eslint firestore.rules` | `đạt` | Exit code `0`, 0 lỗi, 0 cảnh báo. |
-| **Kiểm thử Rules** | `npm run test:rules` trên Firestore Emulator | `chưa chạy` | **Blocker môi trường**: Container không có `java` (`NO_JAVA`) và chưa cài `@firebase/rules-unit-testing`. |
-| **Đối soát Production** | So sánh số lượng DB production thật với UI | `chưa chạy` | **Blocker ngoài AI Studio**: Chưa kết nối/đọc trực tiếp Firestore production trong phiên kiểm thử cục bộ; panel Reconciliation hiển thị rõ `"Chưa xác minh số lượng production"` khi chưa ở chế độ live Firestore. |
+| 1 | Biên dịch `firestore.rules` + cấu hình Emulator + CI không skip | **PASS (static)** / **BLOCKED (emulator runtime: NO_JAVA)** | Đã cài `firebase-tools@16.0.1` & `@firebase/rules-unit-testing`; tạo `firebase.json` trỏ `demo-hochanh-rules-test`; tách `isValidCourse` thành 7 hàm con (`hasValidCourseKeys`, `isValidCourseIdentity`, `isValidCourseScheduleAndFee`, `isValidCourseLocation`, `isValidCourseFlags`, `isValidCourseHierarchy`, `isValidCourseMeta`); `npx eslint firestore.rules` exit `0`. Đã thêm `.github/workflows/ci.yml` chạy Java 21 + `CI=true npm run test:rules`. Runtime emulator bị chặn tại container: `Error: Could not spawn java -version. Please make sure Java is installed and on your system PATH.` |
+| 2 | Sửa đường đi học viên lần đầu (`getDoc` trước `setDoc`) & 5 loại yêu cầu | **PASS (unit & code)** / **UNVERIFIED (emulator live)** | Thêm `executeCreateFirstRegistration` trong `src/utils/submissionGuard.ts` và áp dụng tại `src/services/firestoreService.ts`: kiểm tra khóa tồn tại, đúng `institutionId`, đúng `cohortId`, `approvalStatus == 'approved'`, không paused/hidden/deleted, còn hạn `[openAt, closeAt)` → gọi `setDoc` trực tiếp (KHÔNG `getDoc` ID chưa tồn tại trước khi tạo) → chỉ đọc phục hồi cùng `learnerUid` nếu write lỗi. Mở rộng `intent` thành 5 loại: `consult`, `callback`, `trial`, `hold`, `enroll`. Rules `allow get` bổ sung guard `resource != null`. |
+| 3 | Số thật bắt buộc — bỏ fallback `INITIAL_COURSES`, bỏ mặc định `approved`, gỡ số mô phỏng | **PASS (unit & code)** | `src/App.tsx`: tách `isFirestoreLive` và `showReferenceCatalog` (`false` mặc định); live rỗng trả đúng `0` kể cả khi đã có trường; không trộn `localCourses` / `courseOverrides` vào số live; nút riêng để mở danh mục biên tập tham khảo kèm nhãn không cộng vào số tuyển thật. `src/utils/catalogCounting.ts`: bỏ mặc định `'approved'`, thêm `missingApproval` & `missingWindow`; bắt buộc `[openAt, closeAt)` hợp lệ & `windowConfirmed !== false` trừ `isContinuous === true`. `realCoursesExpansion3.ts`: gỡ `idx % 9` / `idx % 11`, đặt `windowConfirmed: false`, `views: 0`, `rating: 0`, `seatsLeft: 0`. Gỡ `mostViewed: true` ở `educationData.ts` & `realCoursesExpansion.ts`. Ẩn lượt xem/đánh giá/ghế chưa xác thực trong UI (`CourseBoard`, `CompareBar`, `SchoolSubpage`, `SchoolStorefrontHub`, `CourseModals`, `SeatAlertRadarHub`, `AdminCms`, `SchoolGrowthTools`). `seedInitialCatalog` lưu `approvalStatus: 'pending'`, `mostViewed: false`, `views: 0`, `rating: 0`. |
+| 4 | Bỏ cắt cụt `100x20` / `100x10`, đồng hồ sống & đối soát | **PASS (unit & code)** | `loadPublicCatalog` tăng trần an toàn lên `200x200` (40.000 doc/collection) kèm `getCountFromServer` để tính cờ `isCompleteCourses` / `isCompleteInstitutions`. `HeroMasthead` phân biệt rõ **Tổng**, **Đã tải** (khi `!isComplete`), **Khớp lọc**, và **Danh mục tham khảo**. Thêm `catalogClockIso` tự cập nhật mỗi 60s và khi `visibilitychange`. Test `0` khóa với trường có sẵn, `2001` khóa, `1001` trường, thiếu duyệt, nhiều lớp 1 chương trình, xóa, hết hạn đều **PASS**. |
+| 5 | Cách ly tài khoản A → B & đối chiếu `vercel.json` vs `server.ts` | **PASS (unit & code)** | Tạo `src/utils/accountStorage.ts` (`::uid::...`, từ chối ghi khi chưa đăng nhập). `src/App.tsx` xóa sạch toàn bộ state cá nhân (`registrations`, `eventRegs`, `issuedCerts`, `flashClaims`, `b2bRequests`, `visitBookings`, `mentorBookings`, `appliedJobIds`, `trialPasses`, `savedCourseIds`, `followedSchoolIds`, `savedExamIds`, `watchedCourseIds`, `affiliateProfile`, `lmsEnrollments`, `seatAlertPrefs`) ngay trong `onAuthStateChanged` trước khi nạp key của tài khoản mới; bỏ seed `INITIAL_B2B_REQUESTS` cho user đăng nhập. `vercel.json` đổi rewrite thành `"/((?!api/).*)"` để `/api/*` không bị rewrite về SPA `index.html`. |
+| 6 | Lint, Build, Test, Smoke test & Cập nhật tài liệu | **PASS** (trừ emulator `NO_JAVA` & live prod) | `npm test` 14/14 PASS; `npx eslint firestore.rules` exit 0; `npm run lint` PASS; `npm run build` PASS; smoke test Express server PASS. |
 
 ---
 
-## 2. Danh sách tệp đã tạo / chỉnh sửa trong `v4.0.0`
+## 2. Đối chiếu mốc `INITIAL_COURSES` trước và sau khi sửa (KHÔNG phải tổng production)
 
-**Tệp tạo mới:**
-- `src/utils/catalogCounting.ts` — Engine đếm, lọc chung, chuẩn hóa tiếng Việt không dấu, múi giờ `Asia/Ho_Chi_Minh`, kiểm tra `[openAt, closeAt)`, tính ghế trống, tỷ lệ an toàn, snapshot đối soát.
-- `src/utils/submissionGuard.ts` — `InFlightSubmissionGuard`, idempotency key/doc ID, state transition matrix, `evaluateAtomicSeatTransition`, `AsyncSessionEpoch`.
-- `src/utils/appRouting.ts` — Parse/build URL chia sẻ + tương thích `#/` hash + đồng bộ bộ lọc query + cập nhật `<title>`/`<meta>`.
-- `src/components/ReconciliationPanel.tsx` — Bảng đối soát dữ liệu trong Admin CMS.
-- `tests/catalogAndGuards.test.ts` — 8 test case chạy bằng Node built-in `node:test`.
-- `UPGRADE_REPORT.md`, `TEST_PLAN.md` — Báo cáo nâng cấp & kế hoạch kiểm thử.
+Chạy `computeCatalogMetrics(INITIAL_COURSES, INSTITUTIONS, {}, '2026-12-20T05:00:00Z')`:
 
-**Tệp chỉnh sửa:**
-- `src/types/education.ts`
-- `src/data/appVersion.ts` (`v3.5.0` → `v4.0.0`)
-- `src/data/onlineEventsData.ts` (đánh dấu `@deprecated` cho `getAlumniOutcomeForCourse`)
-- `src/services/firestoreService.ts` (cursor pagination, idempotent create, `runTransaction` giữ/trả ghế, `registrationInternalNotes` tách biệt, bỏ default `'hcm-q1'`, sửa type `QueryConstraint`/`QuerySnapshot`)
-- `src/components/HeroMasthead.tsx`
-- `src/components/CourseModals.tsx` (bỏ `getAlumniOutcomeForCourse`, structured registration fields, consent checkbox, idempotency guard, cảnh báo read-only cho `legacyLocalRegistrationsCount` trong `SavedDrawer`)
-- `src/components/AdminCms.tsx` (tab `reconciliation`, load ghi chú nội bộ từ `registrationInternalNotes`, hiển thị số lượng trường/khóa động, bổ sung nhãn `draft`/`expired`/`flagged`)
-- `src/components/AiSkillGapHub.tsx`, `src/components/AiMockInterviewHub.tsx`
-- `src/App.tsx` (`React.lazy`, URL routing/filters, `AsyncSessionEpoch`, bỏ shared `localStorage` cho `registrations`, `handlePublishCourse` / `handleBulkCreateCourses` không nuốt lỗi im lặng)
-- `server.ts` (consent guard, không log payload CV, timeout/504, JSON 404 `/api/*`, `/sitemap.xml`)
-- `firestore.rules` (tách `/registrationInternalNotes`, append-only `/auditLogs`, guard `'institutionId' in incoming()`, kiểm tra `approvalStatus == 'approved'` khi tạo đăng ký, khóa `staffNote == ''` trên `/registrations`)
-- `firebase-blueprint.json`
-- `firestore.rules.test.ts` (nâng cấp thành `node:test` với 16 case đối kháng + emulator test block)
-- `package.json` (thêm script `test` và `test:rules`)
-
----
-
-## 3. Lệnh chạy lại & Kết quả thực tế
-
-```bash
-# 1. Unit tests (Node built-in test runner qua tsx)
-npm test
-# => 8/8 pass (0 fail, duration_ms ~895ms)
-
-# 2. Static check firestore.rules specs + emulator gate
-npx tsx --test firestore.rules.test.ts
-# => tests 2 | pass 1 (16 adversarial static guards) | skip 1 (FIRESTORE_EMULATOR_HOST is not set)
-
-# 3. ESLint cho firestore.rules
-npx eslint firestore.rules
-# => Exit code 0 (0 errors, 0 warnings)
-
-# 4. TypeScript strict check
-npm run lint   # ($ tsc --noEmit)
-# => Exit code 0 (Linting completed successfully)
-
-# 5. Production build (Vite)
-npm run build
-# => Exit code 0 (built in 1.47s)
-
-# 6. Firestore Rules Emulator (cần chạy ngoài container có Java)
-npm run test:rules
-# => CHƯA CHẠY trong container này (NO_JAVA, NO_RULES_UNIT_TESTING)
-```
-
-**Smoke-test HTTP trên dev server cục bộ (`http://127.0.0.1:3000`):**
-- `GET /` → `HTTP 200 (text/html)`
-- `GET /sitemap.xml` → `HTTP 200` (trả XML hợp lệ gồm `/`, `/cong-truong`, `/truong/:id`, ...)
-- `GET /api/nonexistent` → `HTTP 404 (application/json; charset=utf-8)` → `{"error":"API endpoint không tồn tại."}`
-- `POST /api/ai/skill-gap` (thiếu `consentGiven`) → `HTTP 400 (application/json; charset=utf-8)` → `{"error":"Vui lòng xác nhận đồng ý trước khi gửi nội dung CV/JD đến dịch vụ AI để phân tích."}`
-
----
-
-## 4. Đo kích thước Bundle trước & sau `React.lazy`
-
-| Artifact | Trước (`v3.5.0`) | Sau (`v4.0.0`) | Chênh lệch |
+| Chỉ số | Trước sửa (`v4.1.0`) | Sau sửa (`v4.1.1`) | Lý do thay đổi |
 | --- | --- | --- | --- |
-| `dist/index.html` | `3.71 kB` (gzip `1.41 kB`) | `3.71 kB` (gzip `1.41 kB`) | `0` |
-| `dist/assets/index-*.css` | `71.56 kB` (gzip `13.51 kB`) | `71.79 kB` (gzip `13.54 kB`) | `+0.23 kB` |
-| **Entry JS (`index-*.js`)** | **`2,451.34 kB` (gzip `619.88 kB`)** | **`2,060.05 kB` (gzip `540.48 kB`)** | **`-391.29 kB` (-16.0%) / gzip `-79.40 kB` (-12.8%)** |
-| Lazy chunks tách rời | — | `AdminCms` `124.66 kB` (gzip `23.84 kB`), `BookLibraryHub` `101.85 kB` (gzip `28.43 kB`), `SchoolStorefrontHub` `69.93 kB` (gzip `13.00 kB`), `CareerTransitionHub` `42.97 kB` (gzip `8.43 kB`), `EditorialJournalismHub` `40.29 kB` (gzip `10.14 kB`), `ReaderUtilitySuiteHub` `35.96 kB` (gzip `8.31 kB`), `editorialToolsData` `25.17 kB` (gzip `8.74 kB`) | Tải theo nhu cầu |
-
-> Lưu ý: Chunk `index-*.js` vẫn > 500 kB (chủ yếu do Firebase SDK, Lucide icons, và dữ liệu seed lớn trong `src/data/*`). Bước tối ưu tiếp theo khuyến nghị: tách dữ liệu seed/tĩnh (`educationData`, `libraryBooksData`) sang dynamic import hoặc fetch từ Firestore hoàn toàn, và cấu hình `manualChunks` trong `vite.config.ts`.
-
----
-
-## 5. Cảnh báo triển khai `vercel.json` vs `server.ts`
-
-Tệp `vercel.json` hiện cấu hình **static Vite SPA**:
-```json
-{
-  "framework": "vite",
-  "buildCommand": "npm run build",
-  "outputDirectory": "dist",
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
-}
-```
-Với cấu hình này, khi triển khai lên Vercel static hosting:
-- Các route Express trong `server.ts` (`/api/ai/skill-gap`, `/api/ai/mock-interview`, `/sitemap.xml`) **sẽ KHÔNG được thực thi** và mọi request sẽ bị rewrite về `index.html`!
-- Frontend đã có guard `content-type: application/json` nên sẽ báo lỗi rõ ràng thay vì crash JSON parse, nhưng tính năng AI backend & sitemap động sẽ ngưng hoạt động trên Vercel nếu không sửa cách deploy.
-
-**Phương án khắc phục khuyến nghị (chọn 1):**
-1. Chuyển `/api/ai/skill-gap`, `/api/ai/mock-interview`, `/sitemap.xml` thành Vercel Serverless Functions (`/api/*.ts`) và cập nhật `rewrites` trong `vercel.json` để bỏ qua `/api/*` và `/sitemap.xml`.
-2. Hoặc triển khai ứng dụng full-stack dạng Node.js container chạy `"start": "node server.ts"` (ví dụ: Cloud Run, Render, Railway, Fly.io).
+| `platformTotalRows` | `229` | `229` | Tổng bản ghi biên tập tĩnh (không đổi) |
+| `recruitingProgramsCount` | `229` | **`0`** | Bỏ mặc định `approvalStatus \|\| 'approved'` và yêu cầu xác nhận thời hạn hợp lệ (`windowConfirmed !== false`) |
+| `excluded.missingApproval` | *(bị coi là approved)* | **`129`** | 129 bản ghi cũ thiếu `approvalStatus` → chờ duyệt/đối soát |
+| `excluded.missingWindow` | *(bị bỏ qua)* | **`100`** | 100 bản ghi `realCoursesExpansion3.ts` dùng chung thời hạn chưa xác nhận từng trường (`windowConfirmed: false`) |
+| `mostViewed === true` | `16` (`12` bản ghi `views === 0`) | **`0`** | Đã gỡ toàn bộ `idx % 9 === 0` và flag mô phỏng |
 
 ---
 
-## 6. Biến môi trường cần thiết (chỉ tên biến — không chứa giá trị bí mật)
+## 3. Nguồn gốc từng chỉ số hiển thị trên UI
 
-- Trong `.env.example` hiện có: `GEMINI_API_KEY`, `APP_URL`
-- Sử dụng thêm trong runtime `server.ts`: `PORT`, `DISABLE_HMR`, `NODE_ENV`
-- Dùng cho kiểm thử Emulator ngoài container: `FIRESTORE_EMULATOR_HOST`
-
----
-
-## 7. Security Rules, Indexes & Kế hoạch Migration dữ liệu phân cấp
-
-### Rules & Indexes
-- `firestore.rules` đã được kiểm tra bằng `npx eslint firestore.rules` (0 lỗi), **CHƯA deploy lên production**.
-- Hiện tại dự án **chưa có** tệp `firestore.indexes.json`. Khi chạy thực tế với dữ liệu lớn trên Firestore production, cần tạo composite index nếu bổ sung query kết hợp `where(...)` + `orderBy(...)`:
-  - `courses`: `(approvalStatus ASC, __name__ ASC)` (mặc định thường tự xử lý với `documentId()`, nhưng nên kiểm tra console link nếu Firestore yêu cầu)
-  - `registrations`: `(institutionId ASC, __name__ ASC)`, `(learnerUid ASC, __name__ ASC)`
-  - `registrationInternalNotes`: `(institutionId ASC, __name__ ASC)`
-
-### Migration tương thích ngược (`courseId` cũ → `programId / cohortId / branchId / classCount`)
-1. **Dry-run (không ghi)**: Đọc toàn bộ `courses` & `registrations` bằng script Node/Admin SDK ở chế độ chỉ đọc; in bảng ánh xạ đề xuất (`courseId` → `programId = course.programId || course.id`, `cohortId = course.cohortId || "${course.id}-c1"`, `openAt/closeAt` chuẩn hóa UTC ISO nếu có). Báo cáo các bản ghi thiếu `institutionId` hoặc `approvalStatus` bất thường.
-2. **Backfill từng lô nhỏ (batch ≤ 200 docs)**: Chỉ bổ sung field mới nếu thiếu, **không xóa** `courseId` cũ hay các field hiện có. Lưu bản sao JSON snapshot trước khi chạy (ngoài repo, mã hóa/phân quyền nội bộ).
-3. **Rollback**: Vì mọi thay đổi schema đều additive/optional và UI vẫn fallback về `courseId`, rollback code chỉ cần revert phiên bản app/rules; rollback dữ liệu dùng snapshot trước migration để restore các field mới về trạng thái cũ hoặc xóa đúng các field đã backfill bằng `FieldValue.delete()`.
-
----
-
-## 8. Bảng đối soát nguồn dữ liệu vs UI
-
-| Chỉ số | Nguồn chính thức | UI hiển thị | Trạng thái đối soát production |
+| Chỉ số | Nguồn chính thức | Quy tắc hiển thị | Trạng thái đối soát Production |
 | --- | --- | --- | --- |
-| Tổng trường đào tạo | `institutions` (loại `isDemo`, dedupe `id`) | `HeroMasthead`, `ReconciliationPanel` | `Chưa xác minh số lượng production` |
-| Tổng chương trình đang mở | `courses` (`approvalStatus == 'approved'`, `[openAt, closeAt)` theo `Asia/Ho_Chi_Minh`, không `isPaused/isHidden/isDeleted/isDemo`) | `HeroMasthead`, `ReconciliationPanel` | `Chưa xác minh số lượng production` |
-| Tổng khóa sau lọc / Đã tải | Predicate chung `matchesCatalogFilter` + `loadedCoursesCount` + `hasMore` | `HeroMasthead`, board khóa học, `ReconciliationPanel` | `Chưa xác minh số lượng production` |
-| Ghế còn lại | `capacity - activeHoldCount - confirmedCount` (nếu thiếu quota → `"Liên hệ trường"`) | `CourseModals` | `Chưa xác minh số lượng production` |
-| Tỷ lệ việc làm/đầu ra cựu học viên | Chỉ hiện khi có `VerifiedOutcomeMetadata` đã kiểm duyệt | `CourseModals` | Đã tắt helper giả lập `getAlumniOutcomeForCourse` |
-| Ghi chú nội bộ nhân sự | Collection riêng `/registrationInternalNotes/{regId}` | `AdminCms` (chỉ staff) | Đã tách schema; cần deploy rules & migrate ghi chú cũ (nếu có) |
+| Tổng chương trình đang tuyển | Firestore `courses` (`approvalStatus == 'approved'`, `[openAt, closeAt)` ICT, `windowConfirmed !== false`, không paused/hidden/deleted/demo) | Chỉ hiện tổng khi `isCompleteCourses === true`; nếu rỗng trả đúng `0`; nếu bị cắt chỉ hiện `"Đã tải X"` | Chưa xác minh production |
+| Tổng đơn vị tuyển sinh | Firestore `institutions` đang hoạt động có ít nhất 1 đợt đang tuyển hợp lệ | Dedupe theo `institutionId` | Chưa xác minh production |
+| Tổng khớp lọc | `matchesCatalogFilter` dùng chung giữa danh sách và bộ đếm | Bao gồm bộ lọc bán kính Haversine thật (loại online khỏi bán kính km) | Đã kiểm chứng unit |
+| Lượt xem khóa học | `viewEventCount` (chỉ sự kiện đo thật) | Ẩn / ghi `"Chưa đo"` khi `<= 0` | Chưa có collector sự kiện thật trên prod |
+| Đánh giá sao | `reviewCount > 0 && rating > 0` | Ẩn sao khi chưa có đánh giá xác thực | Chưa xác minh production |
+| Chỗ trống còn lại | `capacity - activeHoldCount - confirmedCount` (`getRemainingSeats`) | Hiển thị `"Liên hệ trường"` khi thiếu quota xác nhận | Chưa xác minh production |
+| Tỷ lệ chuyển đổi | Chưa có nguồn sự kiện đo thật | Hiển thị `"Chưa đo"` (đã gỡ `6.8%` và `+24%` hardcode) | Cần tích hợp analytics thật |
 
 ---
 
-## 9. Hành động cần thực hiện bên ngoài AI Studio
+## 4. Tóm tắt tệp thay đổi (diff summary — workspace không có `.git`)
 
-1. **Chạy Emulator Security Rules Test thật**: Trên máy/CI có Java 17+ và Firebase CLI, cài `npm install -D @firebase/rules-unit-testing` (hoặc dùng môi trường CI riêng) và chạy `npm run test:rules` để xác minh live cả 16 tình huống bảo mật (đặc biệt test cách ly `registrationInternalNotes`, `auditLogs` append-only, chặn `approvalStatus != 'approved'`).
-2. **Deploy `firestore.rules` sau khi test Emulator pass**: `firebase deploy --only firestore:rules` (chỉ làm sau khi đã kiểm tra & có backup snapshot).
-3. **Sửa hạ tầng deploy Vercel vs Express backend** (Mục 5) để `/api/ai/*` và `/sitemap.xml` hoạt động trên production.
-4. **Kiểm tra & đối soát số lượng thật trên Firestore production** bằng tài khoản `super_admin` trong tab **Đối soát dữ liệu** của Admin CMS, kiểm chứng có dữ liệu `legacyLocalRegistrationsCount` hay ghi chú nội bộ cũ trong `registrations.staffNote` cần backfill sang `registrationInternalNotes`.
-5. **Tạo tài khoản kiểm thử tổng hợp (synthetic)** trên staging project để chạy đầy đủ kịch bản end-to-end trong `TEST_PLAN.md` trước khi phát hành chính thức.
+- **Tạo mới**: `firebase.json`, `.github/workflows/ci.yml`, `src/utils/accountStorage.ts`
+- **Cập nhật cốt lõi**: `firestore.rules`, `firestore.rules.test.ts`, `package.json`, `vercel.json`, `src/types/education.ts`, `src/utils/submissionGuard.ts`, `src/utils/catalogCounting.ts`, `src/services/firestoreService.ts`, `src/App.tsx`, `src/data/appVersion.ts` (`v4.1.1`)
+- **Gỡ số/flag mô phỏng**: `src/data/realCoursesExpansion3.ts`, `src/data/realCoursesExpansion.ts`, `src/data/educationData.ts`, `src/components/CourseBoard.tsx`, `src/components/CompareBar.tsx`, `src/components/SchoolSubpage.tsx`, `src/components/SchoolStorefrontHub.tsx`, `src/components/CourseModals.tsx`, `src/components/SeatAlertRadarHub.tsx`, `src/components/AdminCms.tsx`, `src/components/SchoolGrowthTools.tsx`, `src/components/HeroMasthead.tsx`
+- **Kiểm thử & Tài liệu**: `tests/catalogAndGuards.test.ts` (14 test), `TEST_PLAN.md`, `UPGRADE_REPORT.md`
+- **Lưu ý bảo toàn SEO**: Thẻ `<meta name="google-site-verification" content="QmehEpRVrVxhfMzg8RODfAbrpuTrPwI1wDe1eXZJu0c" />` trong `/index.html` được giữ nguyên.
+
+---
+
+## 5. Kế hoạch Rollback
+
+1. **Code & Hosting**: Hoàn nguyên về bản `v4.1.0` trước đó (hoặc tag/snapshot phát hành trên Git/Vercel); không có migration xóa hay đổi tên trường cũ trong Firestore.
+2. **Firestore Rules**: Do chưa tự deploy rules mới trong phiên này, production giữ nguyên rules đang chạy; khi deploy lên staging/prod sau này, lưu bản sao rules cũ trước `firebase deploy --only firestore:rules` để revert tức thì nếu phát sinh từ chối ngoài ý muốn.
+3. **Dữ liệu cục bộ trình duyệt**: `accountStorage.ts` chỉ tạo khóa mới dạng `...::uid::<UID>`, không xóa khóa cũ. Rollback code vẫn tương thích hoàn toàn.
+
+---
+
+## 6. Việc bắt buộc phải làm trước khi tuyên bố sẵn sàng Production
+
+1. Cài **Java 21** (hoặc đẩy code lên GitHub để `.github/workflows/ci.yml` chạy) và xác nhận `CI=true npm run test:rules` đạt **PASS 100%** (không skip).
+2. Triển khai `server.ts` dạng Node service (hoặc chuyển `/api/*` + `/sitemap.xml` sang Vercel Serverless Functions), vì `vercel.json` hiện tại chỉ phục vụ SPA tĩnh (đã chặn `/api/*` trả HTML nhưng chưa chạy được Express routes trên Vercel static).
+3. Đối soát trực tiếp dữ liệu Firestore production trong Admin CMS tab **Đối soát dữ liệu** và xác nhận thời hạn tuyển sinh thực tế cho từng trường trước khi chuyển `windowConfirmed` sang `true` hoặc duyệt `approvalStatus: 'approved'`.
+4. Chạy kịch bản 2 phiên thật (Học viên A + Trường UEH + Trường FTU + Học viên B) trên staging để xác nhận thực địa.

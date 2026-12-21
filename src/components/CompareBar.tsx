@@ -6,6 +6,7 @@ import {
   formatVnd,
   parseDateParts,
 } from '../utils/distance';
+import { getRemainingSeats } from '../utils/catalogCounting';
 import { CourseWithDistance } from './CourseBoard';
 
 interface CompareBarProps {
@@ -55,8 +56,9 @@ function computeCourseMetrics(
   const estimatedHours = parseEstimatedHours(course.duration);
   const costPerHourVnd = Math.round(course.tuitionVnd / estimatedHours);
 
-  // 1. Accreditation & rating (max 38 pts)
-  const ratingScore = Math.min(26, Math.round(((course.rating || 4.6) / 5) * 26));
+  // 1. Accreditation & verified rating (max 38 pts) — never default to fabricated 4.6
+  const hasVerifiedRating = (course.reviewCount || 0) > 0 && course.rating > 0;
+  const ratingScore = hasVerifiedRating ? Math.min(26, Math.round((course.rating / 5) * 26)) : 0;
   const verifiedScore = course.institution?.verified ? 12 : 6;
 
   // 2. Cost efficiency relative to compared set & market benchmark (max 28 pts)
@@ -83,7 +85,8 @@ function computeCourseMetrics(
 
   // 4. Syllabus clarity & open seats (max 14 pts)
   const syllabusScore = Math.min(8, (course.modules?.length || 2) * 2);
-  const seatScore = course.seatsLeft > 0 ? 6 : 2;
+  const seatStatus = getRemainingSeats(course);
+  const seatScore = seatStatus.status === 'available' ? 6 : 2;
 
   const trustValueScore = Math.min(
     99,
@@ -418,7 +421,10 @@ export default function CompareBar({
                         >
                           <div className="font-medium">{c.certificateName}</div>
                           <div className="text-xs text-[#64748B] mt-0.5">
-                            {c.trainingSystem} · Đánh giá {c.rating.toFixed(1)}/5
+                            {c.trainingSystem}
+                            {(c.reviewCount || 0) > 0 && c.rating > 0
+                              ? ` · Đánh giá ${c.rating.toFixed(1)}/5`
+                              : ' · Chưa có đánh giá xác thực'}
                           </div>
                         </td>
                       );
@@ -464,7 +470,7 @@ export default function CompareBar({
                             isWinner ? 'bg-[#EFF6FF]/70' : ''
                           }`}
                         >
-                          Còn <strong className="text-[#0F172A]">{c.seatsLeft}</strong> suất mở đăng ký
+                          <strong className="text-[#0F172A]">{getRemainingSeats(c).label}</strong>
                         </td>
                       );
                     })}

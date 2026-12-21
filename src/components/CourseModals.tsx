@@ -436,7 +436,7 @@ export function CourseDetailModal({
                 {course.campusName} · {course.district}, {course.city}
               </span>
               <span className="font-mono font-semibold shrink-0 tabular-nums">
-                Còn {course.seatsLeft} suất đăng ký
+                {getRemainingSeats(course).label}
               </span>
             </div>
           </div>
@@ -1297,10 +1297,10 @@ export function PostCourseModal({ open, onClose, onPublish }: PostCourseModalPro
       city: loc.city,
       lat: loc.lat + (Math.random() - 0.5) * 0.008,
       lng: loc.lng + (Math.random() - 0.5) * 0.008,
-      views: 1,
-      rating: 4.8,
-      seatsLeft: 15,
-      postedDate: '16/12/2026',
+      views: 0,
+      rating: 0,
+      seatsLeft: 0,
+      postedDate: new Date().toISOString().slice(0, 10),
     };
 
     onPublish(newCourse);

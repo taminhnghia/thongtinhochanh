@@ -233,11 +233,11 @@ export default function SchoolGrowthTools({
       lat: inst?.lat || 10.7769,
       lng: inst?.lng || 106.7009,
       isOnline: row.isOnline,
-      views: 120,
-      rating: 4.8,
-      seatsLeft: 20,
-      postedDate: '2026-12-17',
-      approvalStatus: 'approved',
+      views: 0,
+      rating: 0,
+      seatsLeft: 0,
+      postedDate: new Date().toISOString().slice(0, 10),
+      approvalStatus: 'pending',
     }));
     await onBulkCreateCourses(newCourses);
     setImporting(false);
@@ -251,9 +251,11 @@ export default function SchoolGrowthTools({
       code: `${source.code}-K2`,
       title: `${source.title} (Đợt khai giảng tiếp theo)`,
       startDate: '2027-02-10',
-      seatsLeft: 20,
-      postedDate: '2026-12-17',
-      approvalStatus: 'approved',
+      seatsLeft: 0,
+      views: 0,
+      rating: 0,
+      postedDate: new Date().toISOString().slice(0, 10),
+      approvalStatus: 'pending',
     };
     await onBulkCreateCourses([cloned]);
     flashNotice(`Đã nhân bản nhanh khóa “${cloned.title}”!`);
@@ -619,19 +621,22 @@ export default function SchoolGrowthTools({
         <div className="space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 tabular-nums">
             <div className="bg-white border border-[#E2E8F0] p-4">
-              <div className="text-xs text-[#64748B]">Tổng lượt xem khóa học</div>
+              <div className="text-xs text-[#64748B]">Tổng lượt xem khóa học (đo thật)</div>
               <div className="font-mono text-2xl font-bold text-[#0B3B8C] mt-1">
-                {courses.reduce((s, c) => s + (c.views || 0), 0).toLocaleString('vi-VN')}
+                {(() => {
+                  const realViews = courses.reduce((s, c) => s + (c.viewEventCount || 0), 0);
+                  return realViews > 0 ? realViews.toLocaleString('vi-VN') : 'Chưa đo';
+                })()}
               </div>
-              <div className="text-[11px] text-[#15803D] font-semibold mt-0.5">
-                +24% so với tháng trước
+              <div className="text-[11px] text-[#64748B] mt-0.5">
+                Chỉ hiển thị khi có sự kiện xem thật
               </div>
             </div>
             <div className="bg-white border border-[#E2E8F0] p-4">
               <div className="text-xs text-[#64748B]">Tỷ lệ chuyển đổi đăng ký</div>
-              <div className="font-mono text-2xl font-bold text-[#DC2626] mt-1">6.8%</div>
+              <div className="font-mono text-2xl font-bold text-[#0F172A] mt-1">Chưa đo</div>
               <div className="text-[11px] text-[#64748B] mt-0.5">
-                Nhờ định vị gần học viên &amp; VietQR
+                Cần tích hợp đo lường chuyển đổi thực tế
               </div>
             </div>
             <div className="bg-white border border-[#E2E8F0] p-4">

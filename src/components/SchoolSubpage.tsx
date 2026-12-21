@@ -33,6 +33,7 @@ import {
   formatVnd,
   parseDateParts,
 } from '../utils/distance';
+import { getRemainingSeats } from '../utils/catalogCounting';
 import { CourseWithDistance } from './CourseBoard';
 import InstitutionLogo, { resolveInstitutionBanner } from './InstitutionLogo';
 
@@ -504,7 +505,13 @@ export default function SchoolSubpage({
           <div>
             <div className="text-xs text-[#64748B]">Tổng chỉ tiêu còn nhận</div>
             <div className="font-serif text-xl sm:text-2xl font-bold text-[#0B3B8C] mt-0.5">
-              {schoolCourses.reduce((acc, c) => acc + c.seatsLeft, 0)} suất
+              {(() => {
+                const confirmedSum = schoolCourses.reduce((acc, c) => {
+                  const s = getRemainingSeats(c);
+                  return acc + (s.status === 'available' && typeof s.count === 'number' ? s.count : 0);
+                }, 0);
+                return confirmedSum > 0 ? `${confirmedSum} suất` : 'Liên hệ trường';
+              })()}
             </div>
           </div>
           <div>
@@ -672,7 +679,7 @@ export default function SchoolSubpage({
                           Lịch học: <strong className="text-[#0F172A]">{course.scheduleText}</strong> ({course.duration})
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span>Còn {course.seatsLeft} chỗ</span>
+                        <span>{getRemainingSeats(course).label}</span>
                       </div>
 
                       <div className="flex items-center gap-3.5 shrink-0">

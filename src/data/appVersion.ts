@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v4.1.0';
-export const APP_RELEASE_DATE = '19/12/2026';
+export const APP_VERSION = 'v4.1.1';
+export const APP_RELEASE_DATE = '21/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v4.1.1',
+    date: '21/12/2026',
+    summary: 'Củng cố độ chính xác số liệu & luồng gửi hồ sơ: tách nhỏ firestore.rules khắc phục lỗi biên dịch emulator và bổ sung cấu hình kiểm thử 16 trường hợp độc lập; chuyển đăng ký lần đầu sang cơ chế create-first có kiểm tra hạn/đợt/trường và khôi phục an toàn cùng UID; tách nguồn dữ liệu live khỏi danh mục biên tập tham khảo (trả đúng 0 khi Firestore rỗng); bỏ mặc định approved và yêu cầu xác nhận thời hạn tuyển sinh hợp lệ; gỡ giới hạn cắt 1.000/2.000 bản ghi và đồng bộ đếm theo thời gian thực; ẩn mọi lượt xem/đánh giá/chỗ trống mô phỏng; cách ly toàn bộ dữ liệu cá nhân theo UID khi đổi tài khoản; chặn SPA fallback cho /api/* trên Vercel.',
+  },
   {
     version: 'v4.1.0',
     date: '19/12/2026',

@@ -142,7 +142,8 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
-    function isValidCourse(data, courseId) {
+    // Course validation split into modular helpers to avoid Firestore Rules AST complexity limits
+    function hasValidCourseKeys(data) {
       return data.keys().hasAll([
           'id', 'title', 'code', 'institutionId', 'categoryId', 'subcategory',
           'programType', 'trainingSystem', 'certificateName', 'startDate',
@@ -163,9 +164,13 @@ service cloud.firestore {
           'openAt', 'closeAt', 'isContinuous', 'isPaused', 'isHidden',
           'isDeleted', 'isDemo', 'waitlistEnabled', 'capacity', 'activeHoldCount',
           'confirmedCount', 'tuitionKnown', 'feeConfirmed', 'dataSource',
-          'verificationStatus', 'verificationRecordId', 'rejectionReason', 'isSponsored'
-        ]) &&
-        data.id is string && data.id == courseId && isValidId(data.id) &&
+          'verificationStatus', 'verificationRecordId', 'rejectionReason', 'isSponsored',
+          'windowConfirmed', 'viewEventCount', 'reviewCount'
+        ]);
+    }
+
+    function isValidCourseIdentity(data, courseId) {
+      return data.id is string && data.id == courseId && isValidId(data.id) &&
         data.title is string && data.title.size() >= 5 && data.title.size() <= 200 &&
         data.code is string && data.code.size() >= 2 && data.code.size() <= 32 &&
         data.institutionId is string && isValidId(data.institutionId) &&
@@ -173,44 +178,62 @@ service cloud.firestore {
         data.subcategory is string && data.subcategory.size() >= 1 && data.subcategory.size() <= 80 &&
         data.programType in ['chung-chi', 'chuyen-de', 'he-dao-tao', 'ky-nang'] &&
         data.trainingSystem in ['Sau Đại học', 'Đại học - Cao đẳng', 'Trung cấp', 'Chứng chỉ quốc tế', 'Chứng chỉ nghề', 'Khóa chuyên đề', 'Bồi dưỡng kỹ năng'] &&
-        data.certificateName is string && data.certificateName.size() <= 200 &&
-        data.startDate is string && data.startDate.size() >= 8 && data.startDate.size() <= 20 &&
+        data.certificateName is string && data.certificateName.size() <= 200;
+    }
+
+    function isValidCourseScheduleAndFee(data) {
+      return data.startDate is string && data.startDate.size() >= 8 && data.startDate.size() <= 20 &&
         data.scheduleText is string && data.scheduleText.size() >= 2 && data.scheduleText.size() <= 140 &&
         data.timeSlot in ['Sáng', 'Chiều', 'Tối', 'Cuối tuần', 'Linh hoạt'] &&
         data.duration is string && data.duration.size() >= 2 && data.duration.size() <= 80 &&
         data.tuitionVnd is number && data.tuitionVnd >= 0 && data.tuitionVnd <= 500000000 &&
         (!('tuitionNote' in data) || (data.tuitionNote is string && data.tuitionNote.size() <= 240)) &&
+        (!('tuitionKnown' in data) || data.tuitionKnown is bool) &&
+        (!('feeConfirmed' in data) || data.feeConfirmed is bool) &&
         data.targetAudience is string && data.targetAudience.size() <= 260 &&
         data.summary is string && data.summary.size() >= 10 && data.summary.size() <= 800 &&
-        isValidBoundedStringList(data.modules, 12, 220) &&
-        data.campusName is string && data.campusName.size() <= 140 &&
+        isValidBoundedStringList(data.modules, 12, 220);
+    }
+
+    function isValidCourseLocation(data) {
+      return data.campusName is string && data.campusName.size() <= 140 &&
         data.address is string && data.address.size() <= 240 &&
         data.district is string && data.district.size() <= 60 &&
         data.city is string && data.city.size() <= 60 &&
         data.lat is number && data.lat >= -90 && data.lat <= 90 &&
-        data.lng is number && data.lng >= -180 && data.lng <= 180 &&
-        (!('isOnline' in data) || data.isOnline is bool) &&
+        data.lng is number && data.lng >= -180 && data.lng <= 180;
+    }
+
+    function isValidCourseFlags(data) {
+      return (!('isOnline' in data) || data.isOnline is bool) &&
         (!('featured' in data) || data.featured is bool) &&
         (!('mostViewed' in data) || data.mostViewed is bool) &&
         (!('isSponsored' in data) || data.isSponsored is bool) &&
         (!('isContinuous' in data) || data.isContinuous is bool) &&
+        (!('windowConfirmed' in data) || data.windowConfirmed is bool) &&
         (!('isPaused' in data) || data.isPaused is bool) &&
         (!('isHidden' in data) || data.isHidden is bool) &&
         (!('isDeleted' in data) || data.isDeleted is bool) &&
         (!('isDemo' in data) || data.isDemo is bool) &&
-        (!('waitlistEnabled' in data) || data.waitlistEnabled is bool) &&
-        (!('tuitionKnown' in data) || data.tuitionKnown is bool) &&
-        (!('feeConfirmed' in data) || data.feeConfirmed is bool) &&
-        (!('programId' in data) || (data.programId is string && isValidId(data.programId))) &&
+        (!('waitlistEnabled' in data) || data.waitlistEnabled is bool);
+    }
+
+    function isValidCourseHierarchy(data) {
+      return (!('programId' in data) || (data.programId is string && isValidId(data.programId))) &&
         (!('cohortId' in data) || (data.cohortId is string && isValidId(data.cohortId))) &&
         (!('branchId' in data) || (data.branchId is string && isValidId(data.branchId))) &&
         (!('classCount' in data) || (data.classCount is number && data.classCount >= 0 && data.classCount <= 100)) &&
         (!('capacity' in data) || data.capacity == null || (data.capacity is number && data.capacity >= 0 && data.capacity <= 10000)) &&
         (!('activeHoldCount' in data) || (data.activeHoldCount is number && data.activeHoldCount >= 0 && data.activeHoldCount <= 10000)) &&
         (!('confirmedCount' in data) || (data.confirmedCount is number && data.confirmedCount >= 0 && data.confirmedCount <= 10000)) &&
+        (!('viewEventCount' in data) || (data.viewEventCount is number && data.viewEventCount >= 0)) &&
+        (!('reviewCount' in data) || (data.reviewCount is number && data.reviewCount >= 0)) &&
         (!('openAt' in data) || (data.openAt is string && data.openAt.size() <= 40)) &&
-        (!('closeAt' in data) || (data.closeAt is string && data.closeAt.size() <= 40)) &&
-        (!('educationLevel' in data) || (data.educationLevel is string && data.educationLevel.size() <= 32)) &&
+        (!('closeAt' in data) || (data.closeAt is string && data.closeAt.size() <= 40));
+    }
+
+    function isValidCourseMeta(data) {
+      return (!('educationLevel' in data) || (data.educationLevel is string && data.educationLevel.size() <= 32)) &&
         (!('dataSource' in data) || data.dataSource in ['firestore', 'editorial_seed', 'partner_import', 'demo']) &&
         (!('verificationStatus' in data) || data.verificationStatus in ['verified', 'pending', 'unverified', 'expired']) &&
         (!('verificationRecordId' in data) || (data.verificationRecordId is string && data.verificationRecordId.size() <= 128)) &&
@@ -226,7 +249,17 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
-    function isValidRegistration(data) {
+    function isValidCourse(data, courseId) {
+      return hasValidCourseKeys(data) &&
+        isValidCourseIdentity(data, courseId) &&
+        isValidCourseScheduleAndFee(data) &&
+        isValidCourseLocation(data) &&
+        isValidCourseFlags(data) &&
+        isValidCourseHierarchy(data) &&
+        isValidCourseMeta(data);
+    }
+
+    function hasValidRegistrationKeys(data) {
       return data.keys().hasAll([
           'courseId', 'courseTitle', 'institutionId', 'institutionName',
           'learnerUid', 'learnerName', 'phone', 'email', 'preferredSlot',
@@ -240,7 +273,11 @@ service cloud.firestore {
           'voucherId', 'voucherCode', 'consentVersion', 'idempotencyKey',
           'recipientInstitutionId', 'seatHeld', 'assigneeUid', 'responseDueAt',
           'statusHistory'
-        ]) &&
+        ]);
+    }
+
+    function isValidRegistration(data) {
+      return hasValidRegistrationKeys(data) &&
         data.courseId is string && isValidId(data.courseId) &&
         data.courseTitle is string && data.courseTitle.size() >= 2 && data.courseTitle.size() <= 200 &&
         data.institutionId is string && isValidId(data.institutionId) &&
@@ -255,7 +292,7 @@ service cloud.firestore {
         data.staffNote is string && data.staffNote.size() <= 400 &&
         (!('programId' in data) || (data.programId is string && isValidId(data.programId))) &&
         (!('cohortId' in data) || (data.cohortId is string && isValidId(data.cohortId))) &&
-        (!('intent' in data) || data.intent in ['enroll', 'trial', 'callback']) &&
+        (!('intent' in data) || data.intent in ['consult', 'callback', 'trial', 'hold', 'enroll']) &&
         (!('trialMode' in data) || (data.trialMode is string && data.trialMode.size() <= 120)) &&
         (!('callbackSlot' in data) || (data.callbackSlot is string && data.callbackSlot.size() <= 80)) &&
         (!('voucherId' in data) || (data.voucherId is string && isValidId(data.voucherId))) &&
@@ -340,6 +377,18 @@ service cloud.firestore {
         data.repliedBy is string && data.repliedBy.size() <= 120 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isCourseOpenForRegistration(courseId, instId, incomingData) {
+      let coursePath = /databases/$(database)/documents/courses/$(courseId);
+      let c = get(coursePath).data;
+      return exists(coursePath) &&
+        c.institutionId == instId &&
+        c.approvalStatus == 'approved' &&
+        c.get('isPaused', false) != true &&
+        c.get('isHidden', false) != true &&
+        c.get('isDeleted', false) != true &&
+        (!('cohortId' in incomingData) || !('cohortId' in c) || c.cohortId == incomingData.cohortId);
     }
 
     // =========================================================================
@@ -473,7 +522,7 @@ service cloud.firestore {
 
     // 5. Registrations / Consultation Leads (Strict PII isolation, Cross-School Guard & Terminal State Locking)
     match /registrations/{registrationId} {
-      allow get: if isValidId(registrationId) && (
+      allow get: if isValidId(registrationId) && resource != null && (
         isSuperAdmin() ||
         isEditor() ||
         (isVerifiedUser() && existing().learnerUid == request.auth.uid) ||
@@ -492,9 +541,7 @@ service cloud.firestore {
         (!('seatHeld' in incoming()) || incoming().seatHeld == false) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        exists(/databases/$(database)/documents/courses/$(incoming().courseId)) &&
-        get(/databases/$(database)/documents/courses/$(incoming().courseId)).data.institutionId == incoming().institutionId &&
-        get(/databases/$(database)/documents/courses/$(incoming().courseId)).data.approvalStatus == 'approved';
+        isCourseOpenForRegistration(incoming().courseId, incoming().institutionId, incoming());
       allow update: if isVerifiedUser() &&
         isValidId(registrationId) &&
         isValidRegistration(incoming()) &&

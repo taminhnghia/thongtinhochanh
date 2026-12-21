@@ -40,6 +40,7 @@ import {
   TrainingSystem,
 } from '../types/education';
 import { formatVnd, parseDateParts } from '../utils/distance';
+import { getRemainingSeats } from '../utils/catalogCounting';
 import { useLanguage } from '../i18n/LanguageContext';
 import { InstitutionLogo } from './InstitutionLogo';
 
@@ -257,8 +258,11 @@ export default function SchoolStorefrontHub({
     [visitBookings, selectedSchool]
   );
 
-  const totalSeatsLeft = schoolCourses.reduce((acc, c) => acc + c.seatsLeft, 0);
-  const totalViews = schoolCourses.reduce((acc, c) => acc + c.views, 0);
+  const totalSeatsLeft = schoolCourses.reduce((acc, c) => {
+    const s = getRemainingSeats(c);
+    return acc + (s.status === 'available' && typeof s.count === 'number' ? s.count : 0);
+  }, 0);
+  const totalViews = schoolCourses.reduce((acc, c) => acc + (c.viewEventCount || 0), 0);
   const isFollowedByUser = selectedSchool
     ? followedSchoolIds.includes(selectedSchool.id)
     : false;
@@ -362,13 +366,13 @@ export default function SchoolStorefrontHub({
       lng: selectedSchool.lng,
       isOnline: cIsOnline,
       featured: cFeatured,
-      mostViewed: existing?.mostViewed || false,
-      views: existing ? existing.views : 120,
-      rating: existing ? existing.rating : 4.9,
+      mostViewed: false,
+      views: existing ? existing.views : 0,
+      rating: existing ? existing.rating : 0,
       seatsLeft: Math.max(0, Number(cSeats) || 0),
       image: existing?.image,
-      postedDate: existing ? existing.postedDate : '2026-12-17',
-      approvalStatus: 'approved',
+      postedDate: existing ? existing.postedDate : new Date().toISOString().slice(0, 10),
+      approvalStatus: existing?.approvalStatus || 'pending',
     };
 
     await onUpsertCourse(payload, !existing);
@@ -387,10 +391,12 @@ export default function SchoolStorefrontHub({
       id: `crs-clone-${Date.now()}`,
       code: `${course.code}-K2`,
       startDate: addDaysToIso(course.startDate, 30),
-      seatsLeft: Math.max(15, course.seatsLeft),
-      views: 45,
-      postedDate: '2026-12-17',
-      approvalStatus: 'approved',
+      seatsLeft: Math.max(0, course.seatsLeft),
+      views: 0,
+      rating: 0,
+      mostViewed: false,
+      postedDate: new Date().toISOString().slice(0, 10),
+      approvalStatus: 'pending',
     };
     await onUpsertCourse(cloned, true);
     showToast(`Đã nhân bản lớp mới (${cloned.code}) khai giảng ${cloned.startDate}.`);
@@ -1155,9 +1161,8 @@ export default function SchoolStorefrontHub({
                             </span>
                             <span>·</span>
                             <span>
-                              Còn{' '}
                               <strong className="text-[#0F172A]">
-                                {course.seatsLeft} chỗ
+                                {getRemainingSeats(course).label}
                               </strong>
                             </span>
                           </div>

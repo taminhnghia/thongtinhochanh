@@ -24,6 +24,7 @@ import {
   formatVnd,
   parseDateParts,
 } from '../utils/distance';
+import { getRemainingSeats } from '../utils/catalogCounting';
 import InstitutionLogo, { resolveCourseImage } from './InstitutionLogo';
 
 export interface CourseWithDistance extends CourseProgram {
@@ -80,7 +81,7 @@ export default function CourseBoard({
   const [showAllInstitutions, setShowAllInstitutions] = useState(false);
 
   const featuredCourses = allCoursesWithDistance
-    .filter((c) => c.featured || c.mostViewed)
+    .filter((c) => c.featured)
     .slice(0, 1);
 
   const sortedInstitutions = [...institutions]
@@ -356,12 +357,16 @@ export default function CourseBoard({
                             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 tabular-nums">
                               <span>Mã: {course.code}</span>
                               <span aria-hidden="true">·</span>
-                              <span>Còn {course.seatsLeft} chỗ</span>
-                              <span aria-hidden="true">·</span>
-                              <span className="inline-flex items-center gap-1 text-[#475569]">
-                                <Star className="w-3 h-3 fill-[#D97706] text-[#D97706]" />
-                                {course.rating.toFixed(1)}
-                              </span>
+                              <span>{getRemainingSeats(course).label}</span>
+                              {(course.reviewCount || 0) > 0 && course.rating > 0 && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="inline-flex items-center gap-1 text-[#475569]">
+                                    <Star className="w-3 h-3 fill-[#D97706] text-[#D97706]" />
+                                    {course.rating.toFixed(1)}
+                                  </span>
+                                </>
+                              )}
                             </div>
 
                             <button

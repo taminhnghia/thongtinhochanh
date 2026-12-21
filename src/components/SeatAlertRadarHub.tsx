@@ -1,6 +1,7 @@
 import { Bell, BellRing, Calendar, Flame, MapPin } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { formatDistanceKm, formatVnd, parseDateParts } from '../utils/distance';
+import { getRemainingSeats } from '../utils/catalogCounting';
 import { CourseWithDistance } from './CourseBoard';
 
 export interface SeatAlertPreferences {
@@ -32,8 +33,11 @@ export default function SeatAlertRadarHub({
 
   const radarLists = useMemo(() => {
     const scarce = [...courses]
-      .filter((c) => c.seatsLeft <= 7)
-      .sort((a, b) => a.seatsLeft - b.seatsLeft);
+      .filter((c) => {
+        const s = getRemainingSeats(c);
+        return s.status === 'available' && typeof s.count === 'number' && s.count <= 7;
+      })
+      .sort((a, b) => (getRemainingSeats(a).count ?? 999) - (getRemainingSeats(b).count ?? 999));
     const soon = [...courses]
       .sort((a, b) => a.startDate.localeCompare(b.startDate))
       .slice(0, 12);
@@ -161,7 +165,11 @@ export default function SeatAlertRadarHub({
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
               {activeList.slice(0, 9).map((course) => {
                 const isWatched = watchedCourseIds.includes(course.id);
-                const isCritical = course.seatsLeft <= 5;
+                const seatInfo = getRemainingSeats(course);
+                const isCritical =
+                  seatInfo.status === 'available' &&
+                  typeof seatInfo.count === 'number' &&
+                  seatInfo.count <= 5;
                 return (
                   <div
                     key={course.id}
@@ -175,7 +183,7 @@ export default function SeatAlertRadarHub({
                           }`}
                         >
                           <Flame className="w-3.5 h-3.5" />
-                          Chỉ còn {course.seatsLeft} suất
+                          {seatInfo.label}
                         </span>
                         <span className="text-[#64748B] inline-flex items-center gap-1">
                           <Calendar className="w-3 h-3" />
