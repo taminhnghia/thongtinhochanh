@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import SchoolGrowthTools from './SchoolGrowthTools';
 import ReconciliationPanel from './ReconciliationPanel';
+import EcosystemGovernancePanel from './EcosystemGovernancePanel';
 import { InstitutionLogo } from './InstitutionLogo';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -52,6 +53,7 @@ import {
   CourseProgram,
   CourseRegistration,
   EditorialPostRecord,
+  EducationCategoryRecord,
   EffectiveAuthRole,
   Institution,
   OnlineEventItem,
@@ -69,6 +71,7 @@ import { exportRegistrationsCsv } from '../utils/exportTools';
 type CmsTab =
   | 'overview'
   | 'reconciliation'
+  | 'ecosystem'
   | 'growth'
   | 'courses'
   | 'registrations'
@@ -104,6 +107,9 @@ interface AdminCmsProps {
   onBackToPortal: () => void;
   onOpenSchoolSubpage: (institutionId: string) => void;
   onRefreshPublicCatalog: () => Promise<void>;
+  customCategories?: EducationCategoryRecord[];
+  onAddCategory?: (category: EducationCategoryRecord) => void;
+  onToggleCategory?: (id: string) => void;
 }
 
 const ROLE_LABELS: Record<AppRole, string> = {
@@ -167,6 +173,9 @@ export default function AdminCms({
   onBackToPortal,
   onOpenSchoolSubpage,
   onRefreshPublicCatalog,
+  customCategories = [],
+  onAddCategory,
+  onToggleCategory,
 }: AdminCmsProps) {
   const [activeTab, setActiveTab] = useState<CmsTab>('overview');
   const [cmsCourses, setCmsCourses] = useState<CourseProgram[]>([]);
@@ -652,6 +661,12 @@ export default function AdminCms({
       visible: isStaff,
     },
     {
+      id: 'ecosystem',
+      label: 'Hệ sinh thái HH01–16 & Flags',
+      icon: Sparkles,
+      visible: isStaff,
+    },
+    {
       id: 'growth',
       label: 'Kanban CRM · CSV · QR',
       icon: Sparkles,
@@ -914,6 +929,14 @@ export default function AdminCms({
                 loadWorkspaceData();
                 onRefreshPublicCatalog();
               }}
+            />
+          )}
+
+          {activeTab === 'ecosystem' && isStaff && (
+            <EcosystemGovernancePanel
+              customCategories={customCategories}
+              onAddCategory={(cat) => onAddCategory?.(cat)}
+              onToggleCategory={(id) => onToggleCategory?.(id)}
             />
           )}
 

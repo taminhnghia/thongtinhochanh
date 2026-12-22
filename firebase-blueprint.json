@@ -709,6 +709,56 @@
         "billingActive": { "type": "boolean" }
       },
       "required": ["institutionId", "tier", "status", "billingActive"]
+    },
+    "EducationCategory": {
+      "title": "EducationCategory",
+      "description": "Extensible V6.0 education ecosystem categories (HH01-HH16+).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 32 },
+        "name": { "type": "string", "maxLength": 140 },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["id", "name", "isActive"]
+    },
+    "DrivingPracticeBooking": {
+      "title": "DrivingPracticeBooking",
+      "description": "Owner-isolated driving practice schedule records.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "licenseCode": { "type": "string", "maxLength": 16 },
+        "hours": { "type": "number" },
+        "status": { "type": "string", "enum": ["scheduled", "completed", "cancelled"] }
+      },
+      "required": ["ownerUid", "licenseCode", "hours", "status"]
+    },
+    "LearningPassport": {
+      "title": "LearningPassport",
+      "description": "Owner-isolated Learning Passport 360 profile.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["ownerUid"]
+    },
+    "VerificationRecord": {
+      "title": "VerificationRecord",
+      "description": "Staff-managed trust verification records for providers and offerings.",
+      "type": "object",
+      "properties": {
+        "status": { "type": "string", "enum": ["verified", "pending_review", "expired", "rejected"] }
+      },
+      "required": ["status"]
+    },
+    "FeatureFlagConfig": {
+      "title": "FeatureFlagConfig",
+      "description": "Monetization feature flags locked with livePaymentsEnabled false in sandbox.",
+      "type": "object",
+      "properties": {
+        "livePaymentsEnabled": { "type": "boolean" }
+      },
+      "required": ["livePaymentsEnabled"]
     }
   },
   "firestore": {
@@ -759,6 +809,26 @@
     "/partnerSubscriptions/{instId}": {
       "schema": { "$ref": "#/entities/PartnerSubscription" },
       "description": "Sandbox-safe partner entitlement tiers managed by super admin with billingActive locked false."
+    },
+    "/educationCategories/{catId}": {
+      "schema": { "$ref": "#/entities/EducationCategory" },
+      "description": "Publicly readable V6.0 taxonomy managed by editor/super admin."
+    },
+    "/drivingPracticeBookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/DrivingPracticeBooking" },
+      "description": "Owner-isolated driving practice schedule bookings."
+    },
+    "/learningPassports/{ownerUid}": {
+      "schema": { "$ref": "#/entities/LearningPassport" },
+      "description": "Owner-isolated Learning Passport 360 profile."
+    },
+    "/verificationRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/VerificationRecord" },
+      "description": "Staff-only provider and course verification history."
+    },
+    "/featureFlags/{flagId}": {
+      "schema": { "$ref": "#/entities/FeatureFlagConfig" },
+      "description": "Sandbox feature flags with livePaymentsEnabled strictly false."
     }
   }
 }

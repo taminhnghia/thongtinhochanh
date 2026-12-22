@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v5.0.0-rc1';
-export const APP_RELEASE_DATE = '21/12/2026';
+export const APP_VERSION = 'v6.0.0-rc1';
+export const APP_RELEASE_DATE = '22/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v6.0.0-rc1',
+    date: '22/12/2026',
+    summary: 'Nâng cấp Học Hành Asia V6.0 (Unified Education Super Platform): bổ sung 16 nhóm ngành đào tạo (HH01–HH16) mở rộng từ CMS, trang chủ 10 nhu cầu học thực tế & Mega Menu gọn gàng; ra mắt 4 phân hệ chuyên biệt tải lười (/lai-xe Driving Academy, /hoc-nghe Vocational Academy, /nghiep-vu Professional Academy, /chung-chi Certification Center); nâng cấp So sánh khóa học thông minh 2–4 khóa; ra mắt AI Learning Navigator (/lo-trinh-ai) gọi Gemini phía máy chủ phân biệt dữ liệu đã xác minh/tham khảo/chưa cập nhật; mở rộng Learning Passport 360 (/ho-so-hoc-tap) kèm adapter ViecAI/NEXO ERP/VinaOffice độc lập; thêm cờ tính năng kiếm tiền khóa tắt hoàn toàn ở chế độ Vercel sandbox (livePaymentsEnabled: false). Vẫn giữ chế độ xem tạm toàn bộ 229 khóa học & 70 cơ sở tham khảo với nhãn rõ ràng.',
+  },
   {
     version: 'v5.0.0-rc1',
     date: '21/12/2026',

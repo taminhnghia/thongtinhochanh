@@ -1,0 +1,764 @@
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Calendar,
+  Car,
+  CheckCircle2,
+  Clock,
+  FileText,
+  Play,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  DRIVING_LICENSE_CLASSES,
+  DRIVING_PRACTICE_QUESTIONS,
+  DRIVING_SIMULATION_SCENARIOS,
+} from '../data/v6EcosystemData';
+import { CourseWithDistance } from './CourseBoard';
+import { DrivingPracticeBooking } from '../types/education';
+import { formatVnd } from '../utils/distance';
+import { downloadCustomIcs } from '../utils/exportTools';
+import { readScopedStorage, writeScopedStorage } from '../utils/accountStorage';
+
+interface DrivingAcademyHubProps {
+  allCourses: CourseWithDistance[];
+  userUid: string | null;
+  onBackToPortal: () => void;
+  onSelectCourse: (course: CourseWithDistance) => void;
+  onOpenAiNavigator: (presetGoal?: string) => void;
+}
+
+type DrivingTab = 'licenses' | 'theory' | 'simulation' | 'practice' | 'centers';
+const PRACTICE_KEY = 'hha_v6_driving_practice_v1';
+
+export default function DrivingAcademyHub({
+  allCourses,
+  userUid,
+  onBackToPortal,
+  onSelectCourse,
+  onOpenAiNavigator,
+}: DrivingAcademyHubProps) {
+  const [activeTab, setActiveTab] = useState<DrivingTab>('licenses');
+  const [selectedCode, setSelectedCode] = useState<string>('B');
+  const [vehicleFilter, setVehicleFilter] = useState<'all' | 'Xe máy' | 'Ô tô' | 'Nâng hạng / Xe tải'>('all');
+
+  // Theory quiz state
+  const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [quizSubmitted, setQuizSubmitted] = useState(false);
+
+  // Hazard simulation state
+  const [scenarioIdx, setScenarioIdx] = useState(0);
+  const [simRunning, setSimRunning] = useState(false);
+  const [simElapsed, setSimElapsed] = useState(0);
+  const [simResult, setSimResult] = useState<{ score: number; label: string; timeSec: number } | null>(null);
+  const simTimerRef = useRef<number | null>(null);
+
+  // Practice bookings (UID-scoped when signed in, transient otherwise)
+  const [bookings, setBookings] = useState<DrivingPracticeBooking[]>([]);
+  const [practiceDate, setPracticeDate] = useState('2027-01-10');
+  const [practiceSlot, setPracticeSlot] = useState('07:30 – 09:30');
+  const [practiceHours, setPracticeHours] = useState(2);
+  const [practiceCenter, setPracticeCenter] = useState('Chọn trung tâm sát hạch gần bạn');
+  const [practiceNote, setPracticeNote] = useState('');
+
+  useEffect(() => {
+    if (!userUid) {
+      setBookings([]);
+      return;
+    }
+    const stored = readScopedStorage<DrivingPracticeBooking[]>(
+      typeof window !== 'undefined' ? window.localStorage : null,
+      PRACTICE_KEY,
+      userUid,
+      []
+    );
+    setBookings(Array.isArray(stored) ? stored : []);
+  }, [userUid]);
+
+  const persistBookings = (next: DrivingPracticeBooking[]) => {
+    setBookings(next);
+    if (userUid) {
+      writeScopedStorage(
+        typeof window !== 'undefined' ? window.localStorage : null,
+        PRACTICE_KEY,
+        userUid,
+        next
+      );
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (simTimerRef.current !== null) window.clearInterval(simTimerRef.current);
+    };
+  }, []);
+
+  const filteredLicenses = useMemo(
+    () =>
+      vehicleFilter === 'all'
+        ? DRIVING_LICENSE_CLASSES
+        : DRIVING_LICENSE_CLASSES.filter((l) => l.vehicleGroup === vehicleFilter),
+    [vehicleFilter]
+  );
+
+  const selectedLicense =
+    DRIVING_LICENSE_CLASSES.find((l) => l.code === selectedCode) || DRIVING_LICENSE_CLASSES[0];
+
+  const extraFeesTotal = selectedLicense.extraFeesRefVnd.reduce((s, f) => s + f.estimateVnd, 0);
+
+  const drivingRelatedCourses = useMemo(
+    () =>
+      allCourses.filter((c) => {
+        const text = `${c.title} ${c.summary} ${c.subcategory}`.toLowerCase();
+        return text.includes('lái xe') || text.includes('bằng lái') || text.includes('ô tô') || text.includes('gplx');
+      }),
+    [allCourses]
+  );
+
+  const activeScenario = DRIVING_SIMULATION_SCENARIOS[scenarioIdx] || DRIVING_SIMULATION_SCENARIOS[0];
+
+  const startSimulation = () => {
+    if (simTimerRef.current !== null) window.clearInterval(simTimerRef.current);
+    setSimResult(null);
+    setSimElapsed(0);
+    setSimRunning(true);
+    const startMs = Date.now();
+    simTimerRef.current = window.setInterval(() => {
+      const elapsed = (Date.now() - startMs) / 1000;
+      if (elapsed >= activeScenario.durationSec) {
+        if (simTimerRef.current !== null) window.clearInterval(simTimerRef.current);
+        setSimRunning(false);
+        setSimElapsed(activeScenario.durationSec);
+        setSimResult({ score: 0, label: 'Chưa bấm phanh phản xạ trong khung thời gian', timeSec: activeScenario.durationSec });
+      } else {
+        setSimElapsed(elapsed);
+      }
+    }, 80);
+  };
+
+  const triggerBrakeReaction = () => {
+    if (!simRunning) return;
+    if (simTimerRef.current !== null) window.clearInterval(simTimerRef.current);
+    setSimRunning(false);
+    const t = Math.round(simElapsed * 10) / 10;
+    const { optimalWindowStartSec: s, optimalWindowEndSec: e } = activeScenario;
+    if (t >= s && t <= e) {
+      const norm = (t - s) / Math.max(0.1, e - s);
+      const score = norm <= 0.45 ? 5 : norm <= 0.75 ? 4 : 3;
+      setSimResult({ score, label: 'Phản xạ đúng thời điểm quan sát nguy hiểm', timeSec: t });
+    } else if (t < s) {
+      setSimResult({ score: 0, label: 'Phản xạ quá sớm (tình huống chưa xuất hiện)', timeSec: t });
+    } else {
+      setSimResult({ score: 1, label: 'Phản xạ trễ — cần giảm tốc sớm hơn', timeSec: t });
+    }
+  };
+
+  const handleAddBooking = (e: FormEvent) => {
+    e.preventDefault();
+    const record: DrivingPracticeBooking = {
+      id: `dp-${Date.now()}`,
+      licenseCode: selectedLicense.code,
+      date: practiceDate,
+      timeSlot: practiceSlot,
+      hours: Math.max(1, Number(practiceHours) || 1),
+      centerName: practiceCenter.trim() || 'Trung tâm đào tạo',
+      instructorNote: practiceNote.trim() || undefined,
+      status: 'scheduled',
+      createdAtIso: new Date().toISOString(),
+    };
+    persistBookings([record, ...bookings]);
+    setPracticeNote('');
+  };
+
+  const totalCompletedHours = bookings
+    .filter((b) => b.status === 'completed')
+    .reduce((sum, b) => sum + b.hours, 0);
+
+  const quizScore = DRIVING_PRACTICE_QUESTIONS.reduce(
+    (s, q) => s + (answers[q.id] === q.correctIndex ? 1 : 0),
+    0
+  );
+
+  return (
+    <section className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+      <button
+        type="button"
+        onClick={onBackToPortal}
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B8C] hover:text-[#DC2626] mb-4 cursor-pointer"
+      >
+        <ArrowLeft className="w-3.5 h-3.5" />
+        Quay lại trang chủ
+      </button>
+
+      <header className="pb-5 border-b border-[#E2E8F0]">
+        <p className="text-xs font-semibold text-[#DC2626]">
+          HH03 · Phân hệ Đào tạo Lái xe · Tham khảo biên tập
+        </p>
+        <h1 className="font-serif text-2xl sm:text-4xl font-bold text-[#0F172A] mt-1 text-balance">
+          Học viện Lái xe — Học Hành Asia
+        </h1>
+        <p className="text-sm text-[#475569] mt-2 max-w-3xl leading-relaxed">
+          So sánh hạng giấy phép lái xe máy &amp; ô tô, dự toán tổng chi phí thực tế, luyện tập câu hỏi lý thuyết, mô phỏng phản xạ tình huống và quản lý lịch học thực hành cá nhân.
+        </p>
+        <p className="mt-3 text-xs text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-3.5 py-2 flex items-start gap-2 max-w-3xl">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#B45309]" />
+          <span>
+            Nội dung hạng bằng, học phí dự kiến, ngân hàng câu hỏi và tình huống mô phỏng ở đây là <strong>tài liệu tham khảo biên tập (phiên bản v2026.1-ref)</strong> — chưa phải đề thi chính thức và chưa có xác nhận pháp lý từ cơ quan sát hạch. Vui lòng đối chiếu trực tiếp quy định mới nhất tại cơ sở đào tạo được cấp phép.
+          </span>
+        </p>
+      </header>
+
+      <div
+        role="tablist"
+        aria-label="Mục lục học lái xe"
+        className="flex items-center gap-5 border-b border-[#E2E8F0] overflow-x-auto no-scrollbar mt-4"
+      >
+        {(
+          [
+            ['licenses', 'Hạng bằng & Chi phí'],
+            ['theory', 'Luyện lý thuyết (tham khảo)'],
+            ['simulation', 'Mô phỏng phản xạ'],
+            ['practice', `Lịch thực hành (${bookings.length})`],
+            ['centers', `Trung tâm liên quan (${drivingRelatedCourses.length})`],
+          ] as Array<[DrivingTab, string]>
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            role="tab"
+            type="button"
+            aria-selected={activeTab === id}
+            onClick={() => setActiveTab(id)}
+            className={`relative py-3 text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              activeTab === id
+                ? 'text-[#0B3B8C] after:content-[""] after:absolute after:left-0 after:right-0 after:bottom-0 after:h-[2px] after:bg-[#DC2626]'
+                : 'text-[#64748B] hover:text-[#0F172A]'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'licenses' && (
+        <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-5 space-y-4">
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F1F5F9] rounded-lg w-fit">
+              {(['all', 'Xe máy', 'Ô tô', 'Nâng hạng / Xe tải'] as const).map((group) => (
+                <button
+                  key={group}
+                  type="button"
+                  onClick={() => setVehicleFilter(group)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer transition-colors whitespace-nowrap ${
+                    vehicleFilter === group
+                      ? 'bg-white text-[#0B3B8C] font-semibold shadow-2xs'
+                      : 'text-[#475569] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {group === 'all' ? 'Tất cả' : group}
+                </button>
+              ))}
+            </div>
+
+            <div className="divide-y divide-[#E2E8F0] border border-[#E2E8F0] bg-white rounded-xl overflow-hidden">
+              {filteredLicenses.map((item) => {
+                const active = item.code === selectedLicense.code;
+                return (
+                  <button
+                    key={item.code}
+                    type="button"
+                    onClick={() => setSelectedCode(item.code)}
+                    className={`w-full text-left px-4 py-3.5 cursor-pointer transition-colors ${
+                      active ? 'bg-[#EEF4FF]' : 'hover:bg-[#F8FAFC]'
+                    }`}
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-serif text-base font-bold text-[#0F172A]">
+                        {item.label}
+                      </span>
+                      <span className="font-mono text-xs font-semibold text-[#0B3B8C] tabular-nums shrink-0">
+                        ≥{item.minAge} tuổi
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#475569] mt-1 tabular-nums">
+                      {item.vehicleGroup} · Học phí tham khảo {formatVnd(item.tuitionRefMinVnd)} – {formatVnd(item.tuitionRefMaxVnd)}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="lg:col-span-7 bg-white border border-[#E2E8F0] rounded-xl p-5 sm:p-6 space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E8F0] pb-4">
+              <div>
+                <p className="text-xs text-[#64748B]">
+                  Phiên bản {selectedLicense.version} · Hiệu lực tham khảo {selectedLicense.effectiveDate} · Chờ duyệt pháp lý
+                </p>
+                <h2 className="font-serif text-xl sm:text-2xl font-bold text-[#0F172A] mt-1">
+                  {selectedLicense.label}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenAiNavigator(`Lộ trình học lái xe hạng ${selectedLicense.code}`)}
+                className="px-3.5 py-2 text-xs font-semibold bg-[#0B3B8C] hover:bg-[#092C6B] text-white rounded-lg cursor-pointer whitespace-nowrap"
+              >
+                Lập lộ trình bằng AI
+              </button>
+            </div>
+
+            <p className="text-sm text-[#334155] leading-relaxed">{selectedLicense.scopeSummary}</p>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-3 border-y border-[#F1F5F9] text-sm tabular-nums">
+              <div>
+                <div className="text-xs text-[#64748B]">Tuổi tối thiểu</div>
+                <div className="font-mono font-bold text-[#0F172A] mt-0.5">{selectedLicense.minAge} tuổi</div>
+              </div>
+              <div>
+                <div className="text-xs text-[#64748B]">Lý thuyết (tk)</div>
+                <div className="font-mono font-bold text-[#0F172A] mt-0.5">{selectedLicense.typicalHoursTheory} giờ</div>
+              </div>
+              <div>
+                <div className="text-xs text-[#64748B]">Thực hành (tk)</div>
+                <div className="font-mono font-bold text-[#0F172A] mt-0.5">{selectedLicense.typicalHoursPractice} {selectedLicense.vehicleGroup === 'Xe máy' || selectedLicense.isUpgrade ? 'giờ' : 'km'}</div>
+              </div>
+              <div>
+                <div className="text-xs text-[#64748B]">Tổng ước tính</div>
+                <div className="font-mono font-bold text-[#DC2626] mt-0.5">
+                  ~{formatVnd(selectedLicense.tuitionRefMinVnd + extraFeesTotal)}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div>
+                <h3 className="font-sans text-sm font-bold text-[#0F172A] flex items-center gap-1.5">
+                  <Car className="w-4 h-4 text-[#0B3B8C]" />
+                  Các khoản chi phí phát sinh dự kiến
+                </h3>
+                <ul className="mt-2.5 divide-y divide-[#F1F5F9] text-xs text-[#334155]">
+                  {selectedLicense.extraFeesRefVnd.map((fee) => (
+                    <li key={fee.label} className="py-2 flex items-center justify-between gap-2 tabular-nums">
+                      <span>{fee.label}</span>
+                      <strong className="font-mono text-[#0F172A]">
+                        {fee.estimateVnd > 0 ? formatVnd(fee.estimateVnd) : 'Theo xác nhận'}
+                      </strong>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <h3 className="font-sans text-sm font-bold text-[#0F172A] flex items-center gap-1.5">
+                  <FileText className="w-4 h-4 text-[#0B3B8C]" />
+                  Hồ sơ đăng ký chuẩn bị
+                </h3>
+                <ul className="mt-2.5 space-y-1.5 text-xs text-[#334155]">
+                  {selectedLicense.requiredDocuments.map((doc) => (
+                    <li key={doc} className="flex items-start gap-2">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#0B3B8C] shrink-0 mt-0.5" />
+                      <span>{doc}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            <p className="text-xs text-[#64748B] border-t border-[#F1F5F9] pt-3">
+              Nguồn &amp; lưu ý quy định: {selectedLicense.regulationRef}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'theory' && (
+        <div className="mt-6 max-w-3xl space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-[#E2E8F0] rounded-xl px-4 py-3 text-xs text-[#475569]">
+            <span>
+              Bộ câu hỏi luyện tập tham khảo ({DRIVING_PRACTICE_QUESTIONS.length} câu mẫu) · Phiên bản v2026.1-ref · Trạng thái duyệt: <strong>Chờ đối soát quy chuẩn</strong>
+            </span>
+            {quizSubmitted && (
+              <span className="font-mono font-bold text-[#0B3B8C] tabular-nums">
+                Kết quả: {quizScore}/{DRIVING_PRACTICE_QUESTIONS.length} câu đúng
+              </span>
+            )}
+          </div>
+
+          {DRIVING_PRACTICE_QUESTIONS.map((q, idx) => {
+            const picked = answers[q.id];
+            return (
+              <div key={q.id} className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3">
+                <div className="text-xs text-[#64748B]">
+                  Câu {idx + 1} · {q.category} · Áp dụng: {q.licenseScope.join(', ')} · {q.version}
+                </div>
+                <p className="text-sm font-semibold text-[#0F172A] leading-relaxed">{q.question}</p>
+                <div className="space-y-2">
+                  {q.options.map((opt, optIdx) => {
+                    const isPicked = picked === optIdx;
+                    const isCorrect = quizSubmitted && optIdx === q.correctIndex;
+                    const isWrongPick = quizSubmitted && isPicked && optIdx !== q.correctIndex;
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        disabled={quizSubmitted}
+                        onClick={() => setAnswers((prev) => ({ ...prev, [q.id]: optIdx }))}
+                        className={`w-full text-left px-3.5 py-2.5 text-xs sm:text-sm rounded-lg border transition-colors cursor-pointer disabled:cursor-default ${
+                          isCorrect
+                            ? 'border-emerald-600 bg-emerald-50 text-emerald-900 font-semibold'
+                            : isWrongPick
+                            ? 'border-[#DC2626] bg-[#FEF2F2] text-[#991B1B]'
+                            : isPicked
+                            ? 'border-[#0B3B8C] bg-[#EEF4FF] text-[#0B3B8C] font-medium'
+                            : 'border-[#E2E8F0] hover:border-[#94A3B8] text-[#334155]'
+                        }`}
+                      >
+                        {String.fromCharCode(65 + optIdx)}. {opt}
+                      </button>
+                    );
+                  })}
+                </div>
+                {quizSubmitted && (
+                  <p className="text-xs text-[#475569] bg-[#F8FAFC] rounded-lg px-3 py-2 border border-[#E2E8F0]">
+                    <strong>Giải thích:</strong> {q.explanation} ({q.source})
+                  </p>
+                )}
+              </div>
+            );
+          })}
+
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setQuizSubmitted(true)}
+              className="px-5 py-2.5 text-sm font-semibold bg-[#0B3B8C] hover:bg-[#092C6B] text-white rounded-lg cursor-pointer"
+            >
+              Chấm điểm bài luyện tập
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAnswers({});
+                setQuizSubmitted(false);
+              }}
+              className="px-4 py-2.5 text-sm font-medium border border-[#CBD5E1] text-[#334155] hover:bg-[#F1F5F9] rounded-lg cursor-pointer inline-flex items-center gap-1.5"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Làm lại
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'simulation' && (
+        <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-5 space-y-2.5">
+            {DRIVING_SIMULATION_SCENARIOS.map((sc, idx) => (
+              <button
+                key={sc.id}
+                type="button"
+                onClick={() => {
+                  if (simTimerRef.current !== null) window.clearInterval(simTimerRef.current);
+                  setSimRunning(false);
+                  setSimElapsed(0);
+                  setSimResult(null);
+                  setScenarioIdx(idx);
+                }}
+                className={`w-full text-left p-4 rounded-xl border transition-colors cursor-pointer ${
+                  scenarioIdx === idx
+                    ? 'border-[#0B3B8C] bg-[#EEF4FF]'
+                    : 'border-[#E2E8F0] bg-white hover:border-[#94A3B8]'
+                }`}
+              >
+                <div className="text-xs text-[#64748B]">{sc.environment}</div>
+                <div className="font-serif text-base font-bold text-[#0F172A] mt-1">{sc.title}</div>
+              </button>
+            ))}
+          </div>
+
+          <div className="lg:col-span-7 bg-[#0F172A] text-white rounded-xl p-6 space-y-5">
+            <div>
+              <p className="text-xs text-slate-300">{activeScenario.source} · {activeScenario.version}</p>
+              <h2 className="font-serif text-xl font-bold mt-1">{activeScenario.title}</h2>
+              <p className="text-sm text-slate-300 mt-1">{activeScenario.hazardSummary}</p>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs font-mono tabular-nums text-slate-300">
+                <span>Tiến trình mô phỏng</span>
+                <span>{simElapsed.toFixed(1)}s / {activeScenario.durationSec.toFixed(1)}s</span>
+              </div>
+              <div className="relative h-3 bg-slate-800 rounded-full overflow-hidden">
+                <div
+                  className="absolute top-0 bottom-0 bg-amber-400/35"
+                  style={{
+                    left: `${(activeScenario.optimalWindowStartSec / activeScenario.durationSec) * 100}%`,
+                    width: `${((activeScenario.optimalWindowEndSec - activeScenario.optimalWindowStartSec) / activeScenario.durationSec) * 100}%`,
+                  }}
+                />
+                <div
+                  className="h-full bg-[#38BDF8] transition-all duration-75"
+                  style={{ width: `${Math.min(100, (simElapsed / activeScenario.durationSec) * 100)}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Khi bắt đầu chạy, hãy bấm <strong>Xử lý / Rà phanh</strong> đúng khoảnh khắc phát hiện nguy cơ (vùng sáng vàng trên thanh là khung phản xạ mục tiêu để luyện tập).
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={startSimulation}
+                className="px-4 py-2.5 text-sm font-semibold bg-[#0B3B8C] hover:bg-[#1D4ED8] text-white rounded-lg cursor-pointer inline-flex items-center gap-1.5"
+              >
+                <Play className="w-4 h-4" />
+                {simRunning ? 'Chạy lại tình huống' : 'Bắt đầu tình huống'}
+              </button>
+              <button
+                type="button"
+                disabled={!simRunning}
+                onClick={triggerBrakeReaction}
+                className="px-5 py-2.5 text-sm font-semibold bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-40 text-white rounded-lg cursor-pointer"
+              >
+                Xử lý / Rà phanh
+              </button>
+            </div>
+
+            {simResult && (
+              <div className="bg-slate-800/80 border border-slate-700 rounded-lg p-4 text-sm space-y-1">
+                <div className="font-mono font-bold text-amber-300 tabular-nums">
+                  Điểm luyện tập: {simResult.score}/5 · Phản xạ tại {simResult.timeSec.toFixed(1)}s
+                </div>
+                <div className="text-slate-100">{simResult.label}</div>
+                <div className="text-xs text-slate-300 pt-1">Mẹo an toàn: {activeScenario.safetyTip}</div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'practice' && (
+        <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={handleAddBooking}
+            className="lg:col-span-5 bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3.5 h-fit"
+          >
+            <h2 className="font-serif text-lg font-bold text-[#0F172A]">
+              Đặt lịch thực hành cá nhân
+            </h2>
+            {!userUid && (
+              <p className="text-xs text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-3 py-2">
+                Bạn đang chưa đăng nhập — lịch sẽ chỉ giữ tạm trong phiên này để bảo vệ riêng tư.
+              </p>
+            )}
+            <label className="block text-xs font-medium text-[#334155]">
+              Hạng bằng
+              <select
+                value={selectedCode}
+                onChange={(e) => setSelectedCode(e.target.value)}
+                className="mt-1 w-full h-10 px-3 border border-[#CBD5E1] rounded-lg text-sm bg-white"
+              >
+                {DRIVING_LICENSE_CLASSES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block text-xs font-medium text-[#334155]">
+                Ngày tập
+                <input
+                  type="date"
+                  value={practiceDate}
+                  onChange={(e) => setPracticeDate(e.target.value)}
+                  className="mt-1 w-full h-10 px-3 border border-[#CBD5E1] rounded-lg text-sm"
+                  required
+                />
+              </label>
+              <label className="block text-xs font-medium text-[#334155]">
+                Số giờ
+                <input
+                  type="number"
+                  min={1}
+                  max={8}
+                  value={practiceHours}
+                  onChange={(e) => setPracticeHours(Number(e.target.value))}
+                  className="mt-1 w-full h-10 px-3 border border-[#CBD5E1] rounded-lg text-sm tabular-nums"
+                  required
+                />
+              </label>
+            </div>
+            <label className="block text-xs font-medium text-[#334155]">
+              Ca tập
+              <select
+                value={practiceSlot}
+                onChange={(e) => setPracticeSlot(e.target.value)}
+                className="mt-1 w-full h-10 px-3 border border-[#CBD5E1] rounded-lg text-sm bg-white"
+              >
+                <option value="07:30 – 09:30">07:30 – 09:30</option>
+                <option value="09:30 – 11:30">09:30 – 11:30</option>
+                <option value="13:30 – 15:30">13:30 – 15:30</option>
+                <option value="16:00 – 18:00">16:00 – 18:00</option>
+                <option value="18:30 – 20:30">18:30 – 20:30</option>
+              </select>
+            </label>
+            <label className="block text-xs font-medium text-[#334155]">
+              Cơ sở / Sân tập
+              <input
+                type="text"
+                value={practiceCenter}
+                onChange={(e) => setPracticeCenter(e.target.value)}
+                className="mt-1 w-full h-10 px-3 border border-[#CBD5E1] rounded-lg text-sm"
+                placeholder="Tên sân tập dự kiến"
+              />
+            </label>
+            <label className="block text-xs font-medium text-[#334155]">
+              Ghi chú giáo viên / kỹ năng cần ôn
+              <input
+                type="text"
+                value={practiceNote}
+                onChange={(e) => setPracticeNote(e.target.value)}
+                className="mt-1 w-full h-10 px-3 border border-[#CBD5E1] rounded-lg text-sm"
+                placeholder="Ví dụ: Ghép ngang, đề-pa lên dốc..."
+              />
+            </label>
+            <button
+              type="submit"
+              className="w-full py-2.5 text-sm font-semibold bg-[#0B3B8C] hover:bg-[#092C6B] text-white rounded-lg cursor-pointer"
+            >
+              Lưu lịch thực hành
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 space-y-4">
+            <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm text-[#0F172A]">
+                <Clock className="w-4 h-4 text-[#0B3B8C]" />
+                <span>Tổng giờ thực hành đã hoàn thành:</span>
+                <strong className="font-mono text-[#0B3B8C] tabular-nums">{totalCompletedHours} giờ</strong>
+              </div>
+              <span className="text-xs text-[#64748B] tabular-nums">
+                Lưu riêng theo tài khoản
+              </span>
+            </div>
+
+            {bookings.length === 0 ? (
+              <div className="bg-white border border-[#E2E8F0] rounded-xl p-8 text-center text-sm text-[#64748B]">
+                Chưa có buổi thực hành nào được lên lịch. Hãy tạo buổi đầu tiên để theo dõi tiến độ và xuất nhắc lịch (.ics).
+              </div>
+            ) : (
+              <div className="divide-y divide-[#E2E8F0] border border-[#E2E8F0] bg-white rounded-xl overflow-hidden">
+                {bookings.map((b) => (
+                  <div key={b.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs text-[#64748B] tabular-nums">
+                        Hạng {b.licenseCode} · {b.date} · {b.timeSlot} · {b.hours} giờ
+                      </div>
+                      <div className="text-sm font-semibold text-[#0F172A] mt-0.5">{b.centerName}</div>
+                      {b.instructorNote && (
+                        <div className="text-xs text-[#475569] mt-0.5">{b.instructorNote}</div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          persistBookings(
+                            bookings.map((item) =>
+                              item.id === b.id
+                                ? { ...item, status: item.status === 'completed' ? 'scheduled' : 'completed' }
+                                : item
+                            )
+                          )
+                        }
+                        className={`px-3 py-1.5 text-xs font-semibold rounded-md border cursor-pointer ${
+                          b.status === 'completed'
+                            ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                            : 'border-[#CBD5E1] text-[#334155] hover:bg-[#F8FAFC]'
+                        }`}
+                      >
+                        {b.status === 'completed' ? 'Đã hoàn thành' : 'Đánh dấu xong'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadCustomIcs({
+                            title: `Thực hành lái xe hạng ${b.licenseCode}`,
+                            institutionName: b.centerName,
+                            startDate: b.date,
+                            scheduleText: b.timeSlot,
+                            address: b.centerName,
+                            description: b.instructorNote || 'Buổi tập lái xe cá nhân (Học Hành Asia)',
+                            filenameSlug: `thuc-hanh-lai-xe-${b.licenseCode}`,
+                          })
+                        }
+                        aria-label="Tải nhắc lịch .ics"
+                        className="p-2 text-[#0B3B8C] hover:bg-[#EEF4FF] rounded-md cursor-pointer"
+                      >
+                        <Calendar className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => persistBookings(bookings.filter((item) => item.id !== b.id))}
+                        aria-label="Xóa buổi tập"
+                        className="p-2 text-[#64748B] hover:text-[#DC2626] rounded-md cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'centers' && (
+        <div className="mt-6 space-y-4">
+          {drivingRelatedCourses.length === 0 ? (
+            <div className="bg-white border border-[#E2E8F0] rounded-xl p-8 text-center space-y-2">
+              <ShieldCheck className="w-6 h-6 text-[#0B3B8C] mx-auto" />
+              <p className="text-sm font-semibold text-[#0F172A]">
+                Chưa có trung tâm lái xe đối tác được xác minh trong danh mục hiện tại.
+              </p>
+              <p className="text-xs text-[#64748B] max-w-xl mx-auto">
+                Hệ thống không tự tạo khóa học lái xe giả lập. Khi các trường lái hoàn tất hồ sơ pháp lý và xác minh, khóa học chính thức sẽ hiển thị ngay tại đây.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {drivingRelatedCourses.map((c) => (
+                <div key={c.id} className="bg-white border border-[#E2E8F0] rounded-xl p-5 flex flex-col justify-between gap-3">
+                  <div>
+                    <div className="text-xs text-[#64748B]">
+                      {c.institution?.shortName || c.campusName} · {c.district}
+                    </div>
+                    <h3 className="font-serif text-lg font-bold text-[#0F172A] mt-1">{c.title}</h3>
+                    <p className="text-xs text-[#475569] mt-1 line-clamp-2">{c.summary}</p>
+                  </div>
+                  <div className="flex items-center justify-between pt-3 border-t border-[#F1F5F9]">
+                    <span className="font-mono text-sm font-bold text-[#0B3B8C] tabular-nums">
+                      {c.tuitionVnd > 0 ? formatVnd(c.tuitionVnd) : 'Liên hệ trường'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onSelectCourse(c)}
+                      className="text-xs font-semibold text-[#DC2626] hover:underline cursor-pointer"
+                    >
+                      Xem chi tiết →
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

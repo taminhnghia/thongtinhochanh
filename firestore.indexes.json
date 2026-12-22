@@ -87,6 +87,14 @@
         { "fieldPath": "status", "order": "ASCENDING" },
         { "fieldPath": "createdAtIso", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "drivingPracticeBookings",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "ownerUid", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

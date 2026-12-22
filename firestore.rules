@@ -803,5 +803,74 @@ service cloud.firestore {
         incoming().billingActive == false;
       allow delete: if isValidId(instId) && isSuperAdmin();
     }
+
+    // 11. V6.0 Extensible Education Ecosystem Categories (HH01-HH16+)
+    match /educationCategories/{catId} {
+      allow get, list: if true;
+      allow create, update: if isVerifiedUser() &&
+        isValidId(catId) &&
+        (isSuperAdmin() || isEditor()) &&
+        incoming().id == catId &&
+        incoming().name is string && incoming().name.size() > 0 && incoming().name.size() <= 140 &&
+        incoming().isActive is bool;
+      allow delete: if isValidId(catId) && isSuperAdmin();
+    }
+
+    // 12. V6.0 Driving Practice Bookings (strictly owner-isolated)
+    match /drivingPracticeBookings/{bookingId} {
+      allow get: if isValidId(bookingId) && (
+        isSuperAdmin() ||
+        (isVerifiedUser() && resource != null && existing().ownerUid == request.auth.uid)
+      );
+      allow list: if isVerifiedUser() && (isSuperAdmin() || resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerifiedUser() &&
+        isValidId(bookingId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().licenseCode is string && incoming().licenseCode.size() <= 16 &&
+        incoming().hours is number && incoming().hours >= 1 && incoming().hours <= 12 &&
+        incoming().status in ['scheduled', 'completed', 'cancelled'];
+      allow update: if isVerifiedUser() &&
+        isValidId(bookingId) &&
+        existing().ownerUid == request.auth.uid &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().status in ['scheduled', 'completed', 'cancelled'];
+      allow delete: if isVerifiedUser() && isValidId(bookingId) &&
+        (existing().ownerUid == request.auth.uid || isSuperAdmin());
+    }
+
+    // 13. V6.0 Learning Passport 360 (owner-isolated lifelong profile)
+    match /learningPassports/{ownerUid} {
+      allow get: if isValidId(ownerUid) && (
+        isSuperAdmin() ||
+        (isVerifiedUser() && request.auth.uid == ownerUid)
+      );
+      allow list: if isSuperAdmin();
+      allow create, update: if isVerifiedUser() &&
+        isValidId(ownerUid) &&
+        request.auth.uid == ownerUid &&
+        incoming().ownerUid == ownerUid;
+      allow delete: if isValidId(ownerUid) && (request.auth.uid == ownerUid || isSuperAdmin());
+    }
+
+    // 14. V6.0 Verification Records (staff-written trust audit)
+    match /verificationRecords/{recordId} {
+      allow get, list: if isStaffOrAbove();
+      allow create, update: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        (isSuperAdmin() || isEditor()) &&
+        incoming().status in ['verified', 'pending_review', 'expired', 'rejected'];
+      allow delete: if isValidId(recordId) && isSuperAdmin();
+    }
+
+    // 15. V6.0 Feature Flags (livePaymentsEnabled strictly locked false in sandbox)
+    match /featureFlags/{flagId} {
+      allow get: if isValidId(flagId);
+      allow list: if isSuperAdmin() || isEditor();
+      allow create, update: if isVerifiedUser() &&
+        isValidId(flagId) &&
+        isSuperAdmin() &&
+        incoming().livePaymentsEnabled == false;
+      allow delete: if isValidId(flagId) && isSuperAdmin();
+    }
   }
 }

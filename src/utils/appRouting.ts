@@ -31,6 +31,24 @@ export function parseAppRoute(
     if (clean === '/cms') {
       return { view: 'cms', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
     }
+    if (clean === '/lai-xe') {
+      return { view: 'driving', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
+    }
+    if (clean === '/hoc-nghe') {
+      return { view: 'vocational', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
+    }
+    if (clean === '/nghiep-vu') {
+      return { view: 'professional', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
+    }
+    if (clean === '/chung-chi') {
+      return { view: 'certifications', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
+    }
+    if (clean === '/lo-trinh-ai') {
+      return { view: 'ai-navigator', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
+    }
+    if (clean === '/ho-so-hoc-tap') {
+      return { view: 'passport', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
+    }
     if (clean === '/cong-truong' || clean === '/gian-hang') {
       return { view: 'storefront', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
     }
@@ -80,6 +98,18 @@ export function buildShareablePath(view: AppView, entityId?: string | null): str
   switch (view) {
     case 'cms':
       return '/cms';
+    case 'driving':
+      return '/lai-xe';
+    case 'vocational':
+      return '/hoc-nghe';
+    case 'professional':
+      return '/nghiep-vu';
+    case 'certifications':
+      return '/chung-chi';
+    case 'ai-navigator':
+      return '/lo-trinh-ai';
+    case 'passport':
+      return '/ho-so-hoc-tap';
     case 'storefront':
       return safeId ? `/cong-truong/${safeId}` : '/cong-truong';
     case 'school':

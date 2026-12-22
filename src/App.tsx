@@ -1,6 +1,11 @@
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 const AdminCms = lazy(() => import('./components/AdminCms'));
+const DrivingAcademyHub = lazy(() => import('./components/DrivingAcademyHub'));
+const VocationalAcademyHub = lazy(() => import('./components/VocationalAcademyHub'));
+const ProfessionalAcademyHub = lazy(() => import('./components/ProfessionalAcademyHub'));
+const CertificationCenterHub = lazy(() => import('./components/CertificationCenterHub'));
+const AiLearningNavigatorHub = lazy(() => import('./components/AiLearningNavigatorHub'));
 import AffiliatePortalHub from './components/AffiliatePortalHub';
 import AiMockInterviewHub from './components/AiMockInterviewHub';
 import AiSkillGapHub from './components/AiSkillGapHub';
@@ -8,6 +13,7 @@ import B2BTrainingHub from './components/B2BTrainingHub';
 const BookLibraryHub = lazy(() => import('./components/BookLibraryHub'));
 import BrandKitModal from './components/BrandKitModal';
 const CareerTransitionHub = lazy(() => import('./components/CareerTransitionHub'));
+import EcosystemIntentStrip from './components/EcosystemIntentStrip';
 import { useLanguage } from './i18n/LanguageContext';
 import CategoryDirectory from './components/CategoryDirectory';
 import CompareBar from './components/CompareBar';
@@ -72,6 +78,7 @@ import {
   LEARNER_LOCATIONS,
 } from './data/educationData';
 import { APP_VERSION } from './data/appVersion';
+import { EDUCATION_ECOSYSTEM_CATEGORIES } from './data/v6EcosystemData';
 import {
   INITIAL_STUDY_BUDDY_GROUPS,
   INITIAL_VERIFIED_REVIEWS,
@@ -108,6 +115,7 @@ import {
   CourseProgram,
   CourseRegistration,
   EditorialPostRecord,
+  EducationCategoryRecord,
   EffectiveAuthRole,
   EventRegistrationRecord,
   FlashSeatClaimRecord,
@@ -322,6 +330,10 @@ export default function App() {
   const [isCompleteInstitutions, setIsCompleteInstitutions] = useState(true);
   // Temporarily open all 229 reference courses & 70 institutions for preview while keeping official live counts strictly separated
   const [showReferenceCatalog, setShowReferenceCatalog] = useState(true);
+  const [v6Categories, setV6Categories] = useState<EducationCategoryRecord[]>(
+    EDUCATION_ECOSYSTEM_CATEGORIES
+  );
+  const [navigatorPresetGoal, setNavigatorPresetGoal] = useState('');
   const [catalogLoadState, setCatalogLoadState] = useState<CatalogLoadState>('loading');
   const [catalogError, setCatalogError] = useState('');
   const [hasMoreCourses, setHasMoreCourses] = useState(false);
@@ -1109,6 +1121,36 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const openV6View = (view: AppView, presetGoal?: string) => {
+    if (view === 'ai-navigator' && typeof presetGoal === 'string') {
+      setNavigatorPresetGoal(presetGoal);
+    }
+    setAppView(view);
+    window.history.pushState(null, '', buildShareablePath(view));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const applyPortalIntentFilter = (opts: {
+    educationLevel?: EducationLevel;
+    searchKeyword?: string;
+  }) => {
+    setAppView('portal');
+    setActiveSchoolId(null);
+    if (opts.educationLevel) {
+      setSelectedEducationLevel(opts.educationLevel);
+    } else {
+      setSelectedEducationLevel('all');
+    }
+    if (typeof opts.searchKeyword === 'string') {
+      setSearchQuery(opts.searchKeyword);
+    }
+    window.history.pushState(null, '', '/');
+    setTimeout(() => {
+      const el = document.getElementById('courses-board');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
+
   const returnToPortal = (scrollTargetId?: string) => {
     setAppView('portal');
     setActiveSchoolId(null);
@@ -1281,7 +1323,7 @@ export default function App() {
   const handleToggleCompare = (courseId: string) => {
     setCompareCourseIds((prev) => {
       if (prev.includes(courseId)) return prev.filter((id) => id !== courseId);
-      if (prev.length >= 3) return [...prev.slice(1), courseId];
+      if (prev.length >= 4) return [...prev.slice(1), courseId];
       return [...prev, courseId];
     });
   };
@@ -1528,10 +1570,47 @@ export default function App() {
 
     if (appView === 'storefront') {
       updateDocumentMeta({
-        title: 'Cổng Trường Đối tác — ThôngTinHọcHành',
+        title: 'Cổng Trường Đối tác — Học Hành Asia',
         description:
           'Kênh quản lý hồ sơ trường, đợt tuyển sinh và tiếp nhận tư vấn học viên.',
         canonicalPath: buildShareablePath('storefront', activeSchoolId),
+        jsonLd: null,
+      });
+      return;
+    }
+
+    const v6MetaMap: Partial<Record<AppView, { title: string; description: string }>> = {
+      driving: {
+        title: 'Học viện Lái xe — Học phí, Hạng bằng & Mô phỏng | Học Hành Asia',
+        description: 'Tra cứu hạng GPLX xe máy, ô tô, nâng hạng, chi phí dự kiến, luyện lý thuyết và mô phỏng phản xạ tham khảo tại Học Hành Asia.',
+      },
+      vocational: {
+        title: 'Học viện Nghề Thực hành — 12 nhóm nghề trọng điểm | Học Hành Asia',
+        description: 'Khám phá 12 nhóm nghề thực hành kèm kỹ năng đầu ra, thời lượng xưởng, thiết bị, học phí tham khảo và AI Career Navigator.',
+      },
+      professional: {
+        title: 'Học viện Nghiệp vụ & Quản trị — Phân biệt 4 bậc chứng chỉ | Học Hành Asia',
+        description: 'Kế toán, thuế, nhân sự, xuất nhập khẩu, đấu thầu, QLDA, bất động sản và quản trị vận hành với phân loại pháp lý rõ ràng.',
+      },
+      certifications: {
+        title: 'Trung tâm Chứng chỉ — Điều kiện thi, Hiệu lực & Gia hạn | Học Hành Asia',
+        description: 'Thông tin đơn vị cấp, điều kiện dự thi, thời hạn hiệu lực, quy định gia hạn và tra cứu chứng nhận nền tảng.',
+      },
+      'ai-navigator': {
+        title: 'AI Learning Navigator — Lộ trình học 7 bước | Học Hành Asia',
+        description: 'Xây dựng lộ trình học tập và nghề nghiệp 7 bước phân biệt rõ dữ liệu đã xác minh, tham khảo và chưa cập nhật.',
+      },
+      passport: {
+        title: 'Learning Passport 360 — Hồ sơ học tập suốt đời | Học Hành Asia',
+        description: 'Quản lý lịch sử học tập, kỹ năng, chứng chỉ QR, tiến độ thực hành và kết nối hệ sinh thái nghề nghiệp.',
+      },
+    };
+    const v6Meta = v6MetaMap[appView];
+    if (v6Meta) {
+      updateDocumentMeta({
+        title: v6Meta.title,
+        description: v6Meta.description,
+        canonicalPath: buildShareablePath(appView),
         jsonLd: null,
       });
       return;
@@ -1746,6 +1825,8 @@ export default function App() {
         appView={appView}
         activeSection={activeSection}
         onNavigate={handleNavigate}
+        onNavigateView={(view) => openV6View(view)}
+        onApplyPortalFilter={applyPortalIntentFilter}
         onOpenStorefront={() => openStorefrontView()}
         onOpenCms={openCmsView}
         onOpenPostModal={() => openStorefrontView()}
@@ -1796,6 +1877,13 @@ export default function App() {
               onBackToPortal={() => returnToPortal()}
               onOpenSchoolSubpage={openSchoolSubpage}
               onRefreshPublicCatalog={refreshPublicCatalog}
+              customCategories={v6Categories}
+              onAddCategory={(cat) => setV6Categories((prev) => [...prev, cat])}
+              onToggleCategory={(id) =>
+                setV6Categories((prev) =>
+                  prev.map((c) => (c.id === id ? { ...c, isActive: !c.isActive } : c))
+                )
+              }
             />
           </Suspense>
         ) : appView === 'storefront' ? (
@@ -1849,6 +1937,76 @@ export default function App() {
             onToggleCompare={handleToggleCompare}
             onOpenSchoolStorefront={(id) => openStorefrontView(id)}
           />
+        ) : appView === 'driving' ? (
+          <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">Đang tải Học viện Lái xe…</div>}>
+            <DrivingAcademyHub
+              allCourses={allCoursesWithDistance}
+              userUid={user?.uid || null}
+              onBackToPortal={() => returnToPortal()}
+              onSelectCourse={(c) => setSelectedCourseId(c.id)}
+              onOpenAiNavigator={(goal) => openV6View('ai-navigator', goal)}
+            />
+          </Suspense>
+        ) : appView === 'vocational' ? (
+          <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">Đang tải Học viện Nghề…</div>}>
+            <VocationalAcademyHub
+              onBackToPortal={() => returnToPortal()}
+              onOpenAiNavigator={(goal) => openV6View('ai-navigator', goal)}
+              onFilterPortalKeyword={(kw) => applyPortalIntentFilter({ searchKeyword: kw })}
+            />
+          </Suspense>
+        ) : appView === 'professional' ? (
+          <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">Đang tải Học viện Nghiệp vụ…</div>}>
+            <ProfessionalAcademyHub
+              onBackToPortal={() => returnToPortal()}
+              onOpenAiNavigator={(goal) => openV6View('ai-navigator', goal)}
+              onFilterPortalKeyword={(kw) => applyPortalIntentFilter({ searchKeyword: kw })}
+            />
+          </Suspense>
+        ) : appView === 'certifications' ? (
+          <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">Đang tải Trung tâm Chứng chỉ…</div>}>
+            <CertificationCenterHub
+              issuedCertificates={issuedCertificates}
+              onBackToPortal={() => returnToPortal()}
+              onFilterPortalKeyword={(kw) => applyPortalIntentFilter({ searchKeyword: kw })}
+            />
+          </Suspense>
+        ) : appView === 'ai-navigator' ? (
+          <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">Đang tải AI Learning Navigator…</div>}>
+            <AiLearningNavigatorHub
+              allCourses={allCoursesWithDistance}
+              initialGoal={navigatorPresetGoal}
+              onBackToPortal={() => returnToPortal()}
+              onSelectCourse={(c) => setSelectedCourseId(c.id)}
+            />
+          </Suspense>
+        ) : appView === 'passport' ? (
+          <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
+            <button
+              type="button"
+              onClick={() => returnToPortal()}
+              className="text-xs font-semibold text-[#0B3B8C] hover:text-[#DC2626] mb-3 cursor-pointer"
+            >
+              ← Quay lại trang chủ
+            </button>
+            <LearningPassportHub
+              learnerName={user?.displayName || user?.email?.split('@')[0] || 'Học viên Học Hành Asia'}
+              learnerEmail={user?.email || undefined}
+              issuedCertificates={issuedCertificates}
+              lmsEnrollments={lmsEnrollments}
+              savedCoursesCount={savedCourseIds.length}
+              registrationsCount={registrations.length}
+              appliedJobIds={appliedJobIds}
+              onApplyJob={(jobId) =>
+                setAppliedJobIds((prev) => (prev.includes(jobId) ? prev : [...prev, jobId]))
+              }
+              onOpenVerifyCert={() => openV6View('certifications')}
+              onJumpToLms={() => {
+                returnToPortal();
+                handleJumpToDiscoveryTab('lms');
+              }}
+            />
+          </div>
         ) : (
           <>
             <HeroMasthead
@@ -1916,6 +2074,14 @@ export default function App() {
               isSearchMode={hasActiveFilters}
               onResetFilters={handleResetFilters}
             />
+
+            {!hasActiveFilters && (
+              <EcosystemIntentStrip
+                customCategories={v6Categories}
+                onNavigateView={(view) => openV6View(view)}
+                onApplyPortalFilter={applyPortalIntentFilter}
+              />
+            )}
 
             {showRadar && (
               <ProximityRadar
@@ -2550,7 +2716,7 @@ export default function App() {
         learnerLocation={learnerLocation}
         onClose={() => setAdvisorOpen(false)}
         onSelectCourse={(c) => setSelectedCourseId(c.id)}
-        onCompareTopThree={(ids) => setCompareCourseIds(ids.slice(0, 3))}
+        onCompareTopThree={(ids) => setCompareCourseIds(ids.slice(0, 4))}
       />
 
       <PostCourseModal

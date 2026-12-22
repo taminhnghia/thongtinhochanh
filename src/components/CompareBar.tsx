@@ -169,7 +169,7 @@ export default function CompareBar({
           <GitCompare className="w-4 h-4 text-[#FCA5A5] shrink-0" />
           <div className="text-xs truncate">
             <span className="font-semibold tabular-nums">
-              So sánh thông minh ({courses.length}/3):
+              So sánh thông minh ({courses.length}/4):
             </span>{' '}
             <span className="text-white/80">
               {courses.map((c) => c.code).join(' · ')}
@@ -450,6 +450,38 @@ export default function CompareBar({
                           </div>
                           <div className="text-xs text-[#475569] mt-0.5">
                             {c.scheduleText} ({c.duration})
+                          </div>
+                        </td>
+                      );
+                    })}
+                  </tr>
+
+                  {/* Total Fee / Material / Refund Disclosure */}
+                  <tr>
+                    <td className="py-3 pr-4 font-semibold text-[#475569]">
+                      Chi phí phát sinh &amp; Hoàn phí
+                    </td>
+                    {courses.map((c) => {
+                      const isWinner = bestCourseId === c.id;
+                      const tuitionLabel =
+                        c.tuitionVnd > 0 && c.tuitionKnown !== false
+                          ? `Học phí niêm yết: ${formatVnd(c.tuitionVnd)}`
+                          : c.tuitionNote || 'Học phí: Liên hệ trường';
+                      return (
+                        <td
+                          key={c.id}
+                          className={`py-3 px-4 tabular-nums ${
+                            isWinner ? 'bg-[#EFF6FF]/40' : ''
+                          }`}
+                        >
+                          <div className="font-mono font-semibold text-[#0F172A]">
+                            {tuitionLabel}
+                          </div>
+                          <div className="text-[11px] text-[#475569] mt-0.5">
+                            Phí phát sinh: {c.extraFeesNote || 'Chưa công bố tách riêng — cần xác nhận trực tiếp'}
+                          </div>
+                          <div className="text-[11px] text-[#64748B] mt-0.5">
+                            Hoàn phí: {c.feeRefundPolicy || 'Cần xác nhận trực tiếp với trường'}
                           </div>
                         </td>
                       );

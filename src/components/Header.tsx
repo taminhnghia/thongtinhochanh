@@ -1,12 +1,15 @@
-import { Menu, X } from 'lucide-react';
+import { ChevronDown, Menu, X } from 'lucide-react';
 import { useState } from 'react';
+import { EDUCATION_ECOSYSTEM_CATEGORIES } from '../data/v6EcosystemData';
 import { useLanguage } from '../i18n/LanguageContext';
-import { ActiveSection, AppView } from '../types/education';
+import { ActiveSection, AppView, EducationLevel } from '../types/education';
 
 interface HeaderProps {
   appView: AppView;
   activeSection: ActiveSection;
   onNavigate: (section: ActiveSection) => void;
+  onNavigateView?: (view: AppView) => void;
+  onApplyPortalFilter?: (opts: { educationLevel?: EducationLevel; searchKeyword?: string }) => void;
   onOpenStorefront: () => void;
   onOpenCms: () => void;
   onOpenPostModal: () => void;
@@ -16,22 +19,34 @@ export default function Header({
   appView,
   activeSection,
   onNavigate,
+  onNavigateView,
+  onApplyPortalFilter,
   onOpenStorefront,
   onOpenCms,
   onOpenPostModal,
 }: HeaderProps) {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [megaMenuOpen, setMegaMenuOpen] = useState(false);
 
   const navItems: { id: ActiveSection | 'storefront' | 'cms'; label: string }[] = [
     { id: 'home', label: t.navFindCourses },
-    { id: 'events', label: t.navEvents },
     { id: 'career', label: t.navCareer },
     { id: 'storefront', label: t.navStorefront },
     { id: 'cms', label: t.navCms },
   ];
 
+  const academyShortcuts: Array<{ view: AppView; label: string; desc: string }> = [
+    { view: 'driving', label: 'Học lái xe (/lai-xe)', desc: 'Xe máy, ô tô, nâng hạng & mô phỏng' },
+    { view: 'vocational', label: 'Học nghề (/hoc-nghe)', desc: '12 nghề thực hành có xưởng' },
+    { view: 'professional', label: 'Nghiệp vụ (/nghiep-vu)', desc: 'Kế toán, HR, Logistics, QLDA' },
+    { view: 'certifications', label: 'Chứng chỉ (/chung-chi)', desc: 'Điều kiện thi, hiệu lực & gia hạn' },
+    { view: 'ai-navigator', label: 'AI Lộ trình (/lo-trinh-ai)', desc: 'Xây dựng lộ trình học 7 bước' },
+    { view: 'passport', label: 'Passport 360 (/ho-so-hoc-tap)', desc: 'Hồ sơ học tập & kỹ năng trọn đời' },
+  ];
+
   const handleNavClick = (target: ActiveSection | 'storefront' | 'cms') => {
+    setMegaMenuOpen(false);
     if (target === 'cms') {
       onOpenCms();
     } else if (target === 'storefront') {
@@ -40,6 +55,20 @@ export default function Header({
       onNavigate(target);
     }
     setMobileMenuOpen(false);
+  };
+
+  const handleViewJump = (view: AppView, educationLevel?: EducationLevel, searchKeyword?: string) => {
+    setMegaMenuOpen(false);
+    setMobileMenuOpen(false);
+    if (view === 'portal' && onApplyPortalFilter) {
+      onApplyPortalFilter({ educationLevel, searchKeyword });
+      return;
+    }
+    if (onNavigateView) {
+      onNavigateView(view);
+    } else {
+      onNavigate('home');
+    }
   };
 
   return (
@@ -57,21 +86,35 @@ export default function Header({
           <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg overflow-hidden bg-white flex items-center justify-center shrink-0">
             <img
               src="/brand-logo.jpg"
-              alt="Logo ThôngTinHọcHành"
+              alt="Logo Học Hành Asia - ThôngTinHọcHành"
               referrerPolicy="no-referrer"
               className="w-full h-full object-contain scale-[1.22]"
             />
           </span>
-          <span className="font-serif text-lg sm:text-[23px] font-bold tracking-tight text-[#0B3B8C]">
-            ThôngTin<span className="text-[#DC2626]">HọcHành</span>
+          <span className="font-serif text-lg sm:text-[22px] font-bold tracking-tight text-[#0B3B8C]">
+            Học Hành <span className="text-[#DC2626]">Asia</span>
           </span>
         </a>
 
-        {/* Zone 2: Clean single-line editorial navigation */}
+        {/* Zone 2: Clean single-line editorial navigation + Mega Menu */}
         <nav
           aria-label="Điều hướng chính"
           className="hidden lg:flex items-center gap-7 text-[13.5px] font-medium text-[#475569]"
         >
+          <button
+            type="button"
+            aria-expanded={megaMenuOpen}
+            onClick={() => setMegaMenuOpen((v) => !v)}
+            className={`inline-flex items-center gap-1 py-2 whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer ${
+              megaMenuOpen || ['driving', 'vocational', 'professional', 'certifications', 'ai-navigator', 'passport'].includes(appView)
+                ? 'text-[#0B3B8C] font-semibold'
+                : 'hover:text-[#0F172A]'
+            }`}
+          >
+            {lang === 'en' ? 'Academies' : 'Hệ sinh thái'}
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${megaMenuOpen ? 'rotate-180' : ''}`} />
+          </button>
+
           {navItems.map((item) => {
             const isActive =
               item.id === 'cms'
@@ -119,12 +162,82 @@ export default function Header({
         </div>
       </div>
 
+      {/* Desktop Mega Menu (16 sectors + 6 specialized V6.0 destinations) */}
+      {megaMenuOpen && (
+        <div
+          className="hidden lg:block absolute left-0 right-0 top-full bg-white border-b border-[#CBD5E1] shadow-xl z-50"
+          onMouseLeave={() => setMegaMenuOpen(false)}
+        >
+          <div className="max-w-[1280px] mx-auto px-8 py-6 grid grid-cols-12 gap-8">
+            <div className="col-span-4 space-y-2 border-r border-[#E2E8F0] pr-6">
+              <p className="text-xs font-semibold text-[#DC2626]">Phân hệ chuyên biệt V6.0</p>
+              <div className="space-y-1">
+                {academyShortcuts.map((s) => (
+                  <button
+                    key={s.view}
+                    type="button"
+                    onClick={() => handleViewJump(s.view)}
+                    className="w-full text-left px-3 py-2 rounded-lg hover:bg-[#EEF4FF] transition-colors cursor-pointer"
+                  >
+                    <div className="text-sm font-semibold text-[#0F172A]">{s.label}</div>
+                    <div className="text-xs text-[#64748B]">{s.desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="col-span-8">
+              <p className="text-xs font-semibold text-[#0B3B8C] mb-3">
+                16 nhóm ngành đào tạo (HH01 – HH16)
+              </p>
+              <div className="grid grid-cols-4 gap-x-4 gap-y-2.5">
+                {EDUCATION_ECOSYSTEM_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() =>
+                      handleViewJump(cat.routeTarget, cat.defaultEducationLevel, cat.searchKeyword)
+                    }
+                    className="text-left group cursor-pointer"
+                  >
+                    <div className="font-mono text-[10px] text-[#94A3B8] tabular-nums">{cat.id}</div>
+                    <div className="text-xs font-semibold text-[#0F172A] group-hover:text-[#0B3B8C] leading-snug">
+                      {lang === 'en' ? cat.nameEn : cat.name.split('(')[0].trim()}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Mobile navigation drawer */}
       {mobileMenuOpen && (
         <nav
           aria-label="Điều hướng di động"
-          className="lg:hidden border-t border-[#E5E7EB] bg-white px-4 py-2.5 flex flex-col gap-1"
+          className="lg:hidden border-t border-[#E5E7EB] bg-white px-4 py-3 flex flex-col gap-1 max-h-[80vh] overflow-y-auto"
         >
+          <div className="text-[11px] font-semibold text-[#DC2626] px-3 pt-1 pb-1">
+            Phân hệ chuyên biệt V6.0
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 pb-2 border-b border-[#F1F5F9]">
+            {academyShortcuts.map((s) => (
+              <button
+                key={s.view}
+                type="button"
+                onClick={() => handleViewJump(s.view)}
+                className={`text-left px-3 py-2 text-xs font-semibold rounded-lg cursor-pointer ${
+                  appView === s.view
+                    ? 'bg-[#EEF4FF] text-[#0B3B8C]'
+                    : 'bg-[#F8FAFC] text-[#0F172A]'
+                }`}
+              >
+                {s.label.split('(')[0].trim()}
+              </button>
+            ))}
+          </div>
+
           {navItems.map((item) => {
             const isActive =
               item.id === 'cms'

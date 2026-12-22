@@ -5,12 +5,14 @@ import {
   CheckCircle2,
   Copy,
   MapPin,
+  Printer,
   QrCode,
   Send,
   Sparkles,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { PARTNER_JOB_OPPORTUNITIES } from '../data/learningSuiteData';
+import { ECOSYSTEM_INTEGRATION_ADAPTERS } from '../data/v6EcosystemData';
 import { CertificateRecord, LmsEnrollmentState } from '../types/education';
 
 interface LearningPassportHubProps {
@@ -339,6 +341,48 @@ export default function LearningPassportHub({
                 );
               })}
             </div>
+          </div>
+        </div>
+
+        {/* V6.0 Learning Passport 360: Consent-based Career & ERP Integration Adapters */}
+        <div className="pt-5 mt-5 border-t border-[#E2E8F0] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="font-serif text-base font-bold text-[#0F172A]">
+                Kết nối Hệ sinh thái Nghề nghiệp (Integration Adapters)
+              </h4>
+              <p className="text-xs text-[#64748B]">
+                Chỉ chia sẻ khi có sự đồng ý của người dùng · Không phụ thuộc bắt buộc vào API bên ngoài ở giai đoạn thử nghiệm.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined') window.print();
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-[#CBD5E1] text-[#0F172A] hover:bg-[#F8FAFC] rounded-md cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              In / Lưu PDF CV Học tập
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {ECOSYSTEM_INTEGRATION_ADAPTERS.map((adapter) => (
+              <div
+                key={adapter.id}
+                className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-3.5 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#0F172A]">{adapter.name}</span>
+                  <span className="text-[10px] font-mono text-[#0B3B8C]">
+                    {adapter.status === 'sandbox_ready' ? 'Sandbox sẵn sàng' : 'Chưa kết nối'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#475569] leading-relaxed">{adapter.purpose}</p>
+                <p className="text-[11px] text-[#64748B]">{adapter.note}</p>
+              </div>
+            ))}
           </div>
         </div>
       </div>

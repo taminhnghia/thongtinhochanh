@@ -8,6 +8,18 @@ import {
   serializeFiltersToSearch,
 } from '../src/utils/appRouting';
 import {
+  CERTIFICATION_CATALOG,
+  DEFAULT_MONETIZATION_FLAGS,
+  DRIVING_LICENSE_CLASSES,
+  DRIVING_PRACTICE_QUESTIONS,
+  DRIVING_SIMULATION_SCENARIOS,
+  ECOSYSTEM_INTEGRATION_ADAPTERS,
+  EDUCATION_ECOSYSTEM_CATEGORIES,
+  HOMEPAGE_LEARNER_INTENTS,
+  PROFESSIONAL_TRACKS,
+  VOCATIONAL_TRACKS,
+} from '../src/data/v6EcosystemData';
+import {
   calculateSafeRate,
   computeCatalogMetrics,
   formatTuitionDisplay,
@@ -812,3 +824,74 @@ test('v5.0 C partner entitlements, sandbox switch, sponsored ranking separation,
   assert.equal(dryRun.missingApprovalCount, 129);
   assert.equal(dryRun.entries.filter((e) => e.action === 'ready_mapped').length, 0);
 });
+
+test('v6.0 ecosystem taxonomy HH01-HH16, 10 intents, driving/vocational/professional/cert honesty metadata', () => {
+  assert.equal(EDUCATION_ECOSYSTEM_CATEGORIES.length, 16);
+  const ids = EDUCATION_ECOSYSTEM_CATEGORIES.map((c) => c.id);
+  for (let i = 1; i <= 16; i++) {
+    assert.ok(ids.includes(`HH${String(i).padStart(2, '0')}`), `Missing HH${String(i).padStart(2, '0')}`);
+  }
+  assert.equal(HOMEPAGE_LEARNER_INTENTS.length, 10);
+  assert.equal(VOCATIONAL_TRACKS.length, 12);
+  assert.equal(PROFESSIONAL_TRACKS.length, 12);
+
+  // Driving Academy reference items must never claim approved official exams
+  for (const lic of DRIVING_LICENSE_CLASSES) {
+    assert.equal(lic.trustTier, 'editorial_reference');
+    assert.equal(lic.approvalStatus, 'pending');
+    assert.ok(lic.version.length > 0 && lic.effectiveDate.length > 0);
+  }
+  for (const q of DRIVING_PRACTICE_QUESTIONS) {
+    assert.equal(q.approvalStatus, 'pending');
+    assert.ok(q.source.length > 0 && q.version.length > 0);
+  }
+  assert.ok(DRIVING_SIMULATION_SCENARIOS.length >= 3);
+
+  // Professional Academy distinguishes all 4 legal tiers
+  const legalTiers = new Set(PROFESSIONAL_TRACKS.map((t) => t.legalTier));
+  assert.equal(legalTiers.size, 4);
+
+  // Certification Center stays strictly reference-tagged
+  assert.ok(CERTIFICATION_CATALOG.length >= 6);
+  assert.ok(CERTIFICATION_CATALOG.every((c) => c.trustTier === 'editorial_reference'));
+});
+
+test('v6.0 clean SEO paths and legacy hash compatibility for all academies', () => {
+  const routes: Array<[string, string]> = [
+    ['/lai-xe', 'driving'],
+    ['/hoc-nghe', 'vocational'],
+    ['/nghiep-vu', 'professional'],
+    ['/chung-chi', 'certifications'],
+    ['/lo-trinh-ai', 'ai-navigator'],
+    ['/ho-so-hoc-tap', 'passport'],
+  ];
+  for (const [path, expectedView] of routes) {
+    assert.equal(parseAppRoute(path, '').view, expectedView);
+    assert.equal(parseAppRoute('/', `#${path}`).view, expectedView);
+    assert.equal(buildShareablePath(expectedView as Parameters<typeof buildShareablePath>[0]), path);
+  }
+});
+
+test('v6.0 monetization flags strictly locked off in Vercel sandbox and integration adapters require consent', () => {
+  assert.equal(DEFAULT_MONETIZATION_FLAGS.environment, 'vercel_sandbox');
+  assert.equal(DEFAULT_MONETIZATION_FLAGS.livePaymentsEnabled, false);
+  const flagKeys = [
+    'commission',
+    'leadFee',
+    'partnerSubscription',
+    'sponsoredListing',
+    'premiumLearning',
+    'examPracticeSub',
+    'corporateTraining',
+    'educationSaas',
+    'affiliateReferral',
+  ] as const;
+  for (const k of flagKeys) {
+    assert.equal(DEFAULT_MONETIZATION_FLAGS[k].enabled, false, `Billing flag ${k} must be false in sandbox`);
+  }
+
+  const adapterIds = ECOSYSTEM_INTEGRATION_ADAPTERS.map((a) => a.id);
+  assert.deepEqual(adapterIds.sort(), ['nexo-erp', 'viecai', 'vinaoffice']);
+  assert.ok(ECOSYSTEM_INTEGRATION_ADAPTERS.every((a) => a.requiresUserConsent === true));
+});
+

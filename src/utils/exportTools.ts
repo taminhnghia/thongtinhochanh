@@ -58,6 +58,53 @@ export function downloadCourseIcs(
   URL.revokeObjectURL(url);
 }
 
+export interface CustomIcsEvent {
+  title: string;
+  institutionName?: string;
+  startDate: string;
+  scheduleText?: string;
+  address?: string;
+  description?: string;
+  filenameSlug?: string;
+}
+
+export function downloadCustomIcs(event: CustomIcsEvent): void {
+  const dateCompact = (event.startDate || '2027-01-10').replace(/-/g, '').slice(0, 8);
+  const safeSlug = (event.filenameSlug || event.title || 'nhac-lich')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 48);
+  const uid = `${safeSlug || 'event'}-${dateCompact}@hochanh.asia`;
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//HocHanhAsia//Lich Nhac Hoc Tap//VI',
+    'CALSCALE:GREGORIAN',
+    'BEGIN:VEVENT',
+    `UID:${uid}`,
+    `DTSTART:${dateCompact}T083000`,
+    `DTEND:${dateCompact}T103000`,
+    `SUMMARY:${escapeIcsText(event.title)}`,
+    `LOCATION:${escapeIcsText([event.institutionName, event.address].filter(Boolean).join(' - ') || 'Học Hành Asia')}`,
+    `DESCRIPTION:${escapeIcsText([event.scheduleText, event.description].filter(Boolean).join('\\n'))}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ];
+
+  const blob = new Blob([lines.join('\r\n')], {
+    type: 'text/calendar;charset=utf-8',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${safeSlug || 'nhac-lich'}.ics`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 function escapeCsvCell(value: string): string {
   const s = (value || '').replace(/"/g, '""');
   return `"${s}"`;

@@ -21,7 +21,19 @@ export type ActiveSection =
   | 'institutions'
   | 'guide';
 
-export type AppView = 'portal' | 'school' | 'storefront' | 'cms' | 'program' | 'cohort';
+export type AppView =
+  | 'portal'
+  | 'school'
+  | 'storefront'
+  | 'cms'
+  | 'program'
+  | 'cohort'
+  | 'driving'
+  | 'vocational'
+  | 'professional'
+  | 'certifications'
+  | 'ai-navigator'
+  | 'passport';
 
 export type AppRole =
   | 'super_admin'
@@ -860,3 +872,228 @@ export interface ApplicationShareSnapshot {
   retentionUntilIso?: string;
   revokeReason?: string;
 }
+
+/* ============================================================================
+   HỌC HÀNH ASIA V6.0 — MASTER ECOSYSTEM ENTITIES (Non-destructive extension)
+   ============================================================================ */
+
+export type DataTrustTier =
+  | 'verified'
+  | 'partner_submitted'
+  | 'editorial_reference'
+  | 'demo'
+  | 'pending_review'
+  | 'expired'
+  | 'archived';
+
+export type EducationCategoryId =
+  | 'HH01'
+  | 'HH02'
+  | 'HH03'
+  | 'HH04'
+  | 'HH05'
+  | 'HH06'
+  | 'HH07'
+  | 'HH08'
+  | 'HH09'
+  | 'HH10'
+  | 'HH11'
+  | 'HH12'
+  | 'HH13'
+  | 'HH14'
+  | 'HH15'
+  | 'HH16'
+  | string;
+
+export interface EducationCategoryRecord {
+  id: EducationCategoryId;
+  slug: string;
+  name: string;
+  nameEn: string;
+  group: 'academic' | 'practical' | 'career' | 'lifelong' | 'global';
+  description: string;
+  subcategories: string[];
+  dynamicAttributes: string[];
+  filterKeys: string[];
+  routeTarget: AppView;
+  defaultEducationLevel?: EducationLevel;
+  searchKeyword?: string;
+  trustTier: DataTrustTier;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export interface LearnerIntentShortcut {
+  id: string;
+  label: string;
+  labelEn: string;
+  sublabel: string;
+  targetView: AppView;
+  categoryId: EducationCategoryId;
+  educationLevel?: EducationLevel;
+  searchKeyword?: string;
+}
+
+export interface TuitionComponent {
+  id: string;
+  label: string;
+  amountVnd: number;
+  isRequired: boolean;
+  isRefundable?: boolean;
+  note?: string;
+}
+
+export interface DrivingLicenseClass {
+  code: string;
+  vehicleGroup: 'Xe máy' | 'Ô tô' | 'Nâng hạng / Xe tải';
+  label: string;
+  scopeSummary: string;
+  minAge: number;
+  typicalHoursTheory: number;
+  typicalHoursPractice: number;
+  isUpgrade: boolean;
+  tuitionRefMinVnd: number;
+  tuitionRefMaxVnd: number;
+  extraFeesRefVnd: Array<{ label: string; estimateVnd: number }>;
+  requiredDocuments: string[];
+  regulationRef: string;
+  version: string;
+  effectiveDate: string;
+  approvalStatus: ApprovalStatus;
+  trustTier: DataTrustTier;
+}
+
+export interface DrivingQuestionItem {
+  id: string;
+  category: string;
+  licenseScope: string[];
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  source: string;
+  version: string;
+  effectiveDate: string;
+  approvalStatus: ApprovalStatus;
+}
+
+export interface DrivingSimulationScenario {
+  id: string;
+  title: string;
+  environment: string;
+  hazardSummary: string;
+  durationSec: number;
+  optimalWindowStartSec: number;
+  optimalWindowEndSec: number;
+  safetyTip: string;
+  source: string;
+  version: string;
+}
+
+export interface DrivingPracticeBooking {
+  id: string;
+  licenseCode: string;
+  date: string;
+  timeSlot: string;
+  hours: number;
+  centerName: string;
+  instructorNote?: string;
+  status: 'scheduled' | 'completed' | 'cancelled';
+  createdAtIso: string;
+}
+
+export interface VocationalTrack {
+  id: string;
+  name: string;
+  group: string;
+  outcomeSkills: string[];
+  practiceDuration: string;
+  equipment: string;
+  tuitionRefMinVnd: number;
+  tuitionRefMaxVnd: number;
+  durationText: string;
+  certificateType: string;
+  careerOutlook: string;
+  entryRequirements: string;
+  trustTier: DataTrustTier;
+}
+
+export type ProfessionalLegalTier =
+  | 'ky-nang'
+  | 'chung-nhan-hoan-thanh'
+  | 'chung-chi-chuyen-mon'
+  | 'chung-chi-hanh-nghe';
+
+export interface ProfessionalTrack {
+  id: string;
+  name: string;
+  legalTier: ProfessionalLegalTier;
+  legalTierLabel: string;
+  summary: string;
+  targetAudience: string;
+  durationText: string;
+  tuitionRefRange: string;
+  regulatoryNote: string;
+  skills: string[];
+}
+
+export interface CertificationCatalogItem {
+  id: string;
+  name: string;
+  issuer: string;
+  issuerCategory: 'quoc-te' | 'quoc-gia' | 'chuyen-nganh';
+  prerequisites: string;
+  validityText: string;
+  renewalRule: string;
+  scopeOfUse: string;
+  upcomingExamWindow: string;
+  officialVerifyNote: string;
+  trustTier: DataTrustTier;
+}
+
+export interface MonetizationFlagItem {
+  enabled: boolean;
+  label: string;
+  sandboxReady: boolean;
+}
+
+export interface MonetizationFeatureFlags {
+  environment: 'vercel_sandbox' | 'staging' | 'production';
+  livePaymentsEnabled: false;
+  commission: MonetizationFlagItem;
+  leadFee: MonetizationFlagItem;
+  partnerSubscription: MonetizationFlagItem;
+  sponsoredListing: MonetizationFlagItem;
+  premiumLearning: MonetizationFlagItem;
+  examPracticeSub: MonetizationFlagItem;
+  corporateTraining: MonetizationFlagItem;
+  educationSaas: MonetizationFlagItem;
+  affiliateReferral: MonetizationFlagItem;
+}
+
+export interface IntegrationAdapterStatus {
+  id: 'viecai' | 'nexo-erp' | 'vinaoffice';
+  name: string;
+  purpose: string;
+  status: 'sandbox_ready' | 'not_connected';
+  requiresUserConsent: true;
+  note: string;
+}
+
+export interface LearningRoadmapStep {
+  order: number;
+  stage: 'goal' | 'course' | 'skill' | 'certification' | 'practice' | 'career' | 'advancement';
+  stageLabel: string;
+  title: string;
+  detail: string;
+  estimatedDuration: string;
+  verificationStatus: 'verified' | 'reference' | 'outdated_or_unverified';
+}
+
+export interface LearningNavigatorPlan {
+  summary: string;
+  dataBasisNote: string;
+  steps: LearningRoadmapStep[];
+  suggestedCourseIds: string[];
+}
+

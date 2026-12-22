@@ -5,6 +5,10 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { checkPlanEntitlement } from './src/utils/partnerPlans';
+import {
+  DEFAULT_MONETIZATION_FLAGS,
+  EDUCATION_ECOSYSTEM_CATEGORIES,
+} from './src/data/v6EcosystemData';
 import type { PartnerPlanTier } from './src/types/education';
 import { sanitizeNaturalSearchResult } from './src/utils/naturalSearchParser';
 
@@ -800,11 +804,6 @@ async function startServer() {
     }
   });
 
-  // Unknown /api/* routes MUST return JSON 404 (never SPA index.html)
-  app.all('/api/*', (_req, res) => {
-    res.status(404).json({ error: 'API endpoint không tồn tại.' });
-  });
-
   // Dynamic robots.txt with absolute Sitemap URL
   app.get('/robots.txt', (req, res) => {
     const baseUrl = getRequestBaseUrl(req);
@@ -821,6 +820,160 @@ async function startServer() {
     res.type('text/plain').send(body);
   });
 
+  // V6.0 Ecosystem Taxonomy & Sandbox Monetization Flags
+  app.get('/api/v6/taxonomy', (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json({
+      version: 'v6.0.0-rc1',
+      categories: EDUCATION_ECOSYSTEM_CATEGORIES,
+      monetizationFlags: DEFAULT_MONETIZATION_FLAGS,
+      livePaymentsEnabled: false,
+    });
+  });
+
+  // V6.0 AI Learning Navigator -> 7-stage roadmap distinguishing verified / reference / outdated
+  const LEARNING_NAVIGATOR_SCHEMA = {
+    type: 'object',
+    properties: {
+      summary: { type: 'string' },
+      dataBasisNote: { type: 'string' },
+      steps: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            order: { type: 'integer' },
+            stage: {
+              type: 'string',
+              enum: ['goal', 'course', 'skill', 'certification', 'practice', 'career', 'advancement'],
+            },
+            stageLabel: { type: 'string' },
+            title: { type: 'string' },
+            detail: { type: 'string' },
+            estimatedDuration: { type: 'string' },
+            verificationStatus: {
+              type: 'string',
+              enum: ['verified', 'reference', 'outdated_or_unverified'],
+            },
+          },
+          required: ['order', 'stage', 'stageLabel', 'title', 'detail', 'estimatedDuration', 'verificationStatus'],
+        },
+      },
+      suggestedCourseIds: { type: 'array', items: { type: 'string' } },
+    },
+    required: ['summary', 'dataBasisNote', 'steps', 'suggestedCourseIds'],
+  };
+
+  app.post('/api/ai/learning-navigator', async (req, res) => {
+    const body = (req.body || {}) as {
+      consentGiven?: boolean;
+      goal?: string;
+      currentLevel?: string;
+      budgetVnd?: number;
+      timeAvailable?: string;
+      location?: string;
+      targetCareer?: string;
+      catalogSummary?: Array<{
+        id: string;
+        title: string;
+        institution?: string;
+        tuitionVnd?: number;
+        city?: string;
+        isOnline?: boolean;
+        verified?: boolean;
+      }>;
+    };
+    if (body.consentGiven !== true) {
+      res.status(400).json({ error: 'Cần xác nhận đồng ý gửi mục tiêu học tập tới dịch vụ AI phía máy chủ.' });
+      return;
+    }
+    const goal = typeof body.goal === 'string' ? body.goal.trim() : '';
+    if (goal.length < 5 || goal.length > 600) {
+      res.status(400).json({ error: 'Mục tiêu học tập cần từ 5 đến 600 ký tự.' });
+      return;
+    }
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'Chưa cấu hình GEMINI_API_KEY trên máy chủ. Vui lòng thử lại sau khi bật khóa trên Settings > Secrets.',
+      });
+      return;
+    }
+
+    const safeCatalog = Array.isArray(body.catalogSummary)
+      ? body.catalogSummary
+          .filter((i) => i && typeof i.id === 'string' && typeof i.title === 'string')
+          .slice(0, 40)
+          .map((i) => ({
+            id: i.id.slice(0, 80),
+            title: i.title.slice(0, 120),
+            institution: typeof i.institution === 'string' ? i.institution.slice(0, 80) : '',
+            tuitionVnd: typeof i.tuitionVnd === 'number' ? i.tuitionVnd : 0,
+            city: typeof i.city === 'string' ? i.city.slice(0, 40) : '',
+            isOnline: Boolean(i.isOnline),
+            verified: Boolean(i.verified),
+          }))
+      : [];
+    const allowedIds = new Set(safeCatalog.map((c) => c.id));
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+
+    try {
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        store: false,
+        system_instruction:
+          'Bạn là chuyên gia tư vấn lộ trình học tập của Học Hành Asia (Việt Nam). Hãy trả về đúng JSON gồm lộ trình 7 bước tuần tự: goal, course, skill, certification, practice, career, advancement. QUY TẮC BẮT BUỘC: Không bịa đặt tỷ lệ có việc làm, lương cam kết, hay tuyên bố đề thi/chứng chỉ chính thức của nhà nước. Chỉ chọn suggestedCourseIds từ danh sách catalog cung cấp. Đánh dấu verificationStatus là "verified" chỉ khi khóa có verified:true trong catalog; dùng "reference" cho gợi ý biên tập tham khảo và "outdated_or_unverified" cho dữ liệu chưa có xác nhận.',
+        input: JSON.stringify({
+          goal,
+          currentLevel: String(body.currentLevel || '').slice(0, 120),
+          budgetVnd: Number(body.budgetVnd) || 0,
+          timeAvailable: String(body.timeAvailable || '').slice(0, 120),
+          location: String(body.location || '').slice(0, 80),
+          targetCareer: String(body.targetCareer || '').slice(0, 120),
+          catalog: safeCatalog,
+        }),
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: LEARNING_NAVIGATOR_SCHEMA,
+        },
+      });
+
+      const raw = (interaction.output_text || '{}').trim();
+      const parsed = JSON.parse(raw) as {
+        summary?: string;
+        dataBasisNote?: string;
+        steps?: Array<Record<string, unknown>>;
+        suggestedCourseIds?: string[];
+      };
+      const groundedIds = Array.isArray(parsed.suggestedCourseIds)
+        ? parsed.suggestedCourseIds.filter((id): id is string => typeof id === 'string' && allowedIds.has(id))
+        : [];
+      res.json({
+        summary: String(parsed.summary || 'Lộ trình học tập 7 bước đề xuất.'),
+        dataBasisNote: String(
+          parsed.dataBasisNote ||
+            'Các bước gợi ý phân tách rõ thông tin đã xác minh, tham khảo và dữ liệu chưa cập nhật.'
+        ),
+        steps: Array.isArray(parsed.steps) ? parsed.steps.slice(0, 7) : [],
+        suggestedCourseIds: groundedIds,
+      });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message.slice(0, 180) : 'Không gọi được dịch vụ Gemini.',
+      });
+    }
+  });
+
+  // Unknown /api/* routes MUST return JSON 404 (never SPA index.html)
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint không tồn tại.' });
+  });
+
   // Dynamic XML Sitemap for approved public routes
   app.get('/sitemap.xml', async (req, res) => {
     const baseUrl = getRequestBaseUrl(req);
@@ -834,6 +987,11 @@ async function startServer() {
       priority: string;
     }> = [
       { loc: `${baseUrl}/`, lastmod: todayIso, changefreq: 'daily', priority: '1.0' },
+      { loc: `${baseUrl}/lai-xe`, lastmod: todayIso, changefreq: 'weekly', priority: '0.9' },
+      { loc: `${baseUrl}/hoc-nghe`, lastmod: todayIso, changefreq: 'weekly', priority: '0.9' },
+      { loc: `${baseUrl}/nghiep-vu`, lastmod: todayIso, changefreq: 'weekly', priority: '0.9' },
+      { loc: `${baseUrl}/chung-chi`, lastmod: todayIso, changefreq: 'weekly', priority: '0.9' },
+      { loc: `${baseUrl}/lo-trinh-ai`, lastmod: todayIso, changefreq: 'weekly', priority: '0.8' },
       {
         loc: `${baseUrl}/cong-truong`,
         lastmod: todayIso,
