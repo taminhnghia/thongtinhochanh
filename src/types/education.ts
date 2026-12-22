@@ -23,19 +23,47 @@ export type ActiveSection =
 
 export type AppView = 'portal' | 'school' | 'storefront' | 'cms' | 'program' | 'cohort';
 
-export type AppRole = 'super_admin' | 'editor' | 'school_manager' | 'learner';
+export type AppRole =
+  | 'super_admin'
+  | 'editor'
+  | 'school_manager'
+  | 'counselor'
+  | 'parent'
+  | 'learner';
 
 export type ApprovalStatus = 'approved' | 'pending' | 'rejected' | 'draft' | 'expired' | 'flagged';
 
-export type RegistrationStatus = 'new' | 'contacted' | 'enrolled' | 'cancelled';
+export type RegistrationStatus =
+  | 'new'
+  | 'assigned'
+  | 'contacted'
+  | 'scheduled'
+  | 'submitted'
+  | 'needs_docs'
+  | 'reviewing'
+  | 'enrolled'
+  | 'rejected'
+  | 'withdrawn'
+  | 'transferred'
+  | 'cancelled';
 
-export type RegistrationIntent = 'consult' | 'callback' | 'trial' | 'hold' | 'enroll';
+export type RegistrationIntent =
+  | 'consult'
+  | 'callback'
+  | 'trial'
+  | 'visit'
+  | 'hold'
+  | 'application'
+  | 'enroll'
+  | 'waitlist';
 
 export type EducationLevel =
   | 'mam-non'
   | 'tieu-hoc'
   | 'thcs'
   | 'thpt'
+  | 'gdtx'
+  | 'so-cap'
   | 'trung-cap'
   | 'cao-dang'
   | 'dai-hoc'
@@ -53,7 +81,7 @@ export type DataSource =
 
 export type VerificationStatus = 'verified' | 'pending' | 'unverified' | 'expired';
 
-export type CatalogLoadState = 'idle' | 'loading' | 'ready' | 'error';
+export type CatalogLoadState = 'idle' | 'loading' | 'ready' | 'empty' | 'cached' | 'error';
 
 export interface VerifiedOutcomeMetadata {
   source: string;
@@ -234,10 +262,21 @@ export interface CourseProgram {
   trainingSystem: TrainingSystem;
   certificateName: string;
   startDate: string; // YYYY-MM-DD
-  openAt?: string; // UTC ISO
-  closeAt?: string; // UTC ISO
+  openAt?: string; // UTC ISO (legacy compatible)
+  closeAt?: string; // UTC ISO (legacy compatible)
+  openAtMs?: number | null; // Epoch ms parsed from trusted Timestamp or verified ISO
+  closeAtMs?: number | null; // Epoch ms parsed from trusted Timestamp or verified ISO
   isContinuous?: boolean;
   windowConfirmed?: boolean;
+  windowEvidenceNote?: string;
+  officialSourceUrl?: string;
+  windowVerifiedBy?: string;
+  windowVerifiedAtIso?: string;
+  dataUpdatedAtIso?: string;
+  feeRefundPolicy?: string;
+  extraFeesNote?: string;
+  instructorSummary?: string;
+  outcomeSummary?: string;
   isPaused?: boolean;
   isHidden?: boolean;
   isDeleted?: boolean;
@@ -384,6 +423,8 @@ export interface CourseRegistration {
   status: RegistrationStatus;
   /** Deprecated on learner-readable docs: internal notes now live in registrationInternalNotes */
   staffNote: string;
+  childProfileId?: string;
+  applicationShareId?: string;
   createdAt: string;
   updatedAtIso?: string;
   persistenceMode?: 'firestore' | 'local_legacy';
@@ -741,6 +782,81 @@ export interface LmsEnrollmentState {
   certificateIssuedCode?: string;
 }
 
+export type PartnerPlanTier = 'free' | 'pro' | 'business' | 'enterprise';
 
+export interface PartnerPlanEntitlement {
+  tier: PartnerPlanTier;
+  label: string;
+  maxPrograms: number;
+  maxBranches: number;
+  maxCounselors: number;
+  analyticsEnabled: boolean;
+  qrEnabled: boolean;
+  campaignsEnabled: boolean;
+  apiAccess: boolean;
+  note: string;
+}
 
+export interface PartnerSubscriptionRecord {
+  institutionId: string;
+  tier: PartnerPlanTier;
+  status: 'active' | 'sandbox' | 'grace';
+  updatedAtIso: string;
+  updatedBy: string;
+  billingActive: false; // Never auto-charge existing schools
+}
 
+export type ShareableProfileField =
+  | 'displayName'
+  | 'birthYear'
+  | 'educationLevel'
+  | 'preferredDistrict'
+  | 'phone'
+  | 'email'
+  | 'transcriptSummary'
+  | 'languageScore';
+
+export interface ApplicationDocumentRef {
+  id: string;
+  label: string;
+  kind: 'transcript' | 'certificate' | 'id_copy' | 'portfolio' | 'other';
+  sensitive: boolean;
+  allowAiProcessing: false; // Sensitive docs MUST NOT be sent to AI by default
+  uploadedAtIso: string;
+}
+
+export interface ManagedChildProfile {
+  id: string;
+  parentUid: string;
+  displayName: string;
+  birthYear?: number;
+  educationLevel: EducationLevel;
+  preferredDistrict?: string;
+  phone?: string;
+  email?: string;
+  transcriptSummary?: string;
+  languageScore?: string;
+  documents: ApplicationDocumentRef[];
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
+export interface ApplicationShareSnapshot {
+  id: string;
+  parentUid: string;
+  childProfileId: string;
+  institutionId: string;
+  courseId: string;
+  cohortId?: string;
+  sharedFields: ShareableProfileField[];
+  sharedDocumentIds: string[];
+  /** Immutable snapshot of only the explicitly consented fields at submission time */
+  fieldSnapshot: Partial<Record<ShareableProfileField, string>>;
+  documentSnapshot: Array<{ id: string; label: string; kind: ApplicationDocumentRef['kind'] }>;
+  consentVersion: string;
+  status: 'active' | 'needs_docs' | 'withdrawn' | 'revoked';
+  createdAtIso: string;
+  updatedAtIso: string;
+  retentionUntilIso?: string;
+  revokeReason?: string;
+}

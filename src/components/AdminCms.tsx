@@ -83,6 +83,8 @@ interface AdminCmsProps {
   isFirestoreSeeded: boolean;
   catalogLoadState?: CatalogLoadState;
   hasMoreCourses?: boolean;
+  clockSource?: 'server' | 'device';
+  nowUtcIso?: string;
   institutions: Institution[];
   editorialPosts: EditorialPostRecord[];
   portalCourses: CourseProgram[];
@@ -108,6 +110,8 @@ const ROLE_LABELS: Record<AppRole, string> = {
   super_admin: 'Super Admin',
   editor: 'Biên tập viên',
   school_manager: 'Quản lý Trường',
+  counselor: 'Tư vấn viên',
+  parent: 'Phụ huynh',
   learner: 'Học viên',
 };
 
@@ -122,8 +126,16 @@ const APPROVAL_LABELS: Record<ApprovalStatus, string> = {
 
 const REG_STATUS_LABELS: Record<RegistrationStatus, string> = {
   new: 'Mới nhận',
+  assigned: 'Đã phân công',
   contacted: 'Đã liên hệ',
+  scheduled: 'Đã hẹn lịch',
+  submitted: 'Đã nộp hồ sơ',
+  needs_docs: 'Cần bổ sung',
+  reviewing: 'Đang xét duyệt',
   enrolled: 'Đã ghi danh',
+  rejected: 'Từ chối',
+  withdrawn: 'Đã rút hồ sơ',
+  transferred: 'Chuyển đợt',
   cancelled: 'Đã hủy',
 };
 
@@ -134,6 +146,8 @@ export default function AdminCms({
   isFirestoreSeeded,
   catalogLoadState = 'ready',
   hasMoreCourses = false,
+  clockSource = 'device',
+  nowUtcIso,
   institutions,
   editorialPosts,
   portalCourses,
@@ -894,6 +908,8 @@ export default function AdminCms({
               institutions={institutions}
               loadedCount={cmsCourses.length > 0 ? cmsCourses.length : portalCourses.length}
               hasMoreCourses={hasMoreCourses}
+              clockSource={clockSource}
+              nowUtcIso={nowUtcIso}
               onRefresh={() => {
                 loadWorkspaceData();
                 onRefreshPublicCatalog();

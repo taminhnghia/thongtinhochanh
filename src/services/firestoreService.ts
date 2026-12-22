@@ -40,6 +40,7 @@ import {
 } from '../firebase';
 import {
   AppRole,
+  ApplicationShareSnapshot,
   ApprovalStatus,
   CourseProgram,
   CourseRegistration,
@@ -47,6 +48,8 @@ import {
   EditorialPostRecord,
   EffectiveAuthRole,
   Institution,
+  ManagedChildProfile,
+  RegistrationIntent,
   RegistrationInternalNote,
   RegistrationStatus,
   UserProfileRecord,
@@ -54,6 +57,7 @@ import {
 } from '../types/education';
 import {
   canTransitionRegistrationStatus,
+  createContentBoundIdempotencyKey,
   createIdempotencyKey,
   evaluateAtomicSeatTransition,
   executeCreateFirstRegistration,
@@ -780,8 +784,11 @@ function mapRegistrationDoc(
       data.intent === 'consult' ||
       data.intent === 'callback' ||
       data.intent === 'trial' ||
+      data.intent === 'visit' ||
       data.intent === 'hold' ||
-      data.intent === 'enroll'
+      data.intent === 'application' ||
+      data.intent === 'enroll' ||
+      data.intent === 'waitlist'
         ? data.intent
         : undefined,
     trialMode: data.trialMode ? String(data.trialMode) : undefined,
@@ -790,6 +797,8 @@ function mapRegistrationDoc(
     voucherCode: data.voucherCode ? String(data.voucherCode) : undefined,
     consentVersion: data.consentVersion ? String(data.consentVersion) : undefined,
     idempotencyKey: data.idempotencyKey ? String(data.idempotencyKey) : undefined,
+    childProfileId: data.childProfileId ? String(data.childProfileId) : undefined,
+    applicationShareId: data.applicationShareId ? String(data.applicationShareId) : undefined,
     seatHeld: Boolean(data.seatHeld),
     assigneeUid: data.assigneeUid ? String(data.assigneeUid) : undefined,
     responseDueAt: data.responseDueAt ? String(data.responseDueAt) : undefined,
@@ -811,7 +820,28 @@ export async function createRegistrationInFirestore(
   const safeCourseId = sanitizeId(reg.courseId, 'course');
   const safeInstId = sanitizeId(reg.institutionId, 'inst');
   const safeCohortId = reg.cohortId ? sanitizeId(reg.cohortId, 'coh') : undefined;
-  const idempotencyKey = (reg.idempotencyKey || createIdempotencyKey('reg'))
+  const intent: RegistrationIntent =
+    reg.intent === 'consult' ||
+    reg.intent === 'callback' ||
+    reg.intent === 'trial' ||
+    reg.intent === 'visit' ||
+    reg.intent === 'hold' ||
+    reg.intent === 'application' ||
+    reg.intent === 'enroll' ||
+    reg.intent === 'waitlist'
+      ? reg.intent
+      : 'consult';
+  const idempotencyKey = (
+    reg.idempotencyKey ||
+    createContentBoundIdempotencyKey({
+      uid: learnerUid,
+      courseId: safeCourseId,
+      cohortId: safeCohortId,
+      intent,
+      phoneOrEmail: reg.phone || reg.email || '',
+      clientNonce: createIdempotencyKey('v5').slice(-8),
+    })
+  )
     .replace(/[^a-zA-Z0-9_-]/g, '-')
     .slice(0, 64);
   const regId = registrationIdFromIdempotencyKey(idempotencyKey, learnerUid);
@@ -822,33 +852,29 @@ export async function createRegistrationInFirestore(
     //    NEVER call getDoc on the non-existent registration ID prior to create (rules deny resource == null).
     const courseSnap = await getDoc(doc(db, 'courses', safeCourseId));
     const courseData = courseSnap.exists() ? courseSnap.data() : undefined;
-    const nowMs = Date.now();
+    const clock = await fetchServerClockIso();
+    const nowMs = Date.parse(clock.iso);
     const isWindowOpen = (() => {
       if (!courseData) return false;
+      if (courseData.isDemo === true || courseData.dataSource === 'demo' || courseData.dataSource === 'editorial_seed') {
+        return false;
+      }
       if (courseData.isContinuous === true) return true;
       if (courseData.windowConfirmed === false) return false;
-      const openMs = parseToUtcMs(
-        typeof courseData.openAt === 'string' ? courseData.openAt : undefined,
-        'start'
-      );
-      const closeMs = parseToUtcMs(
-        typeof courseData.closeAt === 'string' ? courseData.closeAt : undefined,
-        'end'
-      );
+      const openMs =
+        typeof courseData.openAtMs === 'number'
+          ? courseData.openAtMs
+          : parseToUtcMs(typeof courseData.openAt === 'string' ? courseData.openAt : undefined, 'start');
+      const closeMs =
+        typeof courseData.closeAtMs === 'number'
+          ? courseData.closeAtMs
+          : parseToUtcMs(typeof courseData.closeAt === 'string' ? courseData.closeAt : undefined, 'end');
       if (openMs === null || closeMs === null || closeMs <= openMs) return false;
       return nowMs >= openMs && nowMs < closeMs;
     })();
 
     const existingRef = doc(db, 'registrations', regId);
-    const nowIso = new Date().toISOString();
-    const intent =
-      reg.intent === 'consult' ||
-      reg.intent === 'callback' ||
-      reg.intent === 'trial' ||
-      reg.intent === 'hold' ||
-      reg.intent === 'enroll'
-        ? reg.intent
-        : 'consult';
+    const nowIso = clock.iso;
 
     const docPayload: Record<string, unknown> = {
       courseId: safeCourseId,
@@ -870,6 +896,8 @@ export async function createRegistrationInFirestore(
       ...(reg.callbackSlot ? { callbackSlot: clip(reg.callbackSlot, 80) } : {}),
       ...(reg.voucherId ? { voucherId: sanitizeId(reg.voucherId, 'vc') } : {}),
       ...(reg.voucherCode ? { voucherCode: clip(reg.voucherCode, 40) } : {}),
+      ...(reg.childProfileId ? { childProfileId: sanitizeId(reg.childProfileId, 'child') } : {}),
+      ...(reg.applicationShareId ? { applicationShareId: sanitizeId(reg.applicationShareId, 'share') } : {}),
       consentVersion: clip(reg.consentVersion || '2026-12-v1', 32),
       idempotencyKey,
       recipientInstitutionId: safeInstId,
@@ -1444,4 +1472,140 @@ export async function replyToCourseReviewInFirestore(
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
+
+/**
+ * Fetch trusted server timestamp from GET /api/catalog/time.
+ * Falls back transparently to device clock with source='device' when unreachable.
+ */
+export async function fetchServerClockIso(): Promise<{
+  iso: string;
+  source: 'server' | 'device';
+  offsetMs: number;
+}> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch('/api/catalog/time', {
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const data = (await res.json()) as { serverNowIso?: string };
+      if (data.serverNowIso && !Number.isNaN(Date.parse(data.serverNowIso))) {
+        return {
+          iso: data.serverNowIso,
+          source: 'server',
+          offsetMs: Date.parse(data.serverNowIso) - Date.now(),
+        };
+      }
+    }
+  } catch {
+    // Offline or static host fallback — caller must display 'device' source honestly
+  }
+  return { iso: new Date().toISOString(), source: 'device', offsetMs: 0 };
+}
+
+/** Moderator approves or returns a course admission window with reason & server Timestamp bounds. */
+export async function verifyCourseAdmissionWindow(params: {
+  courseId: string;
+  institutionId: string;
+  decision: 'approved' | 'rejected' | 'pending';
+  windowConfirmed: boolean;
+  openAt?: string;
+  closeAt?: string;
+  isContinuous?: boolean;
+  officialSourceUrl?: string;
+  windowEvidenceNote?: string;
+  reason?: string;
+  actorUid: string;
+  actorRole: AppRole;
+}): Promise<void> {
+  const safeId = sanitizeId(params.courseId, 'course');
+  const openMs = params.isContinuous ? null : parseToUtcMs(params.openAt, 'start');
+  const closeMs = params.isContinuous ? null : parseToUtcMs(params.closeAt, 'end');
+  const nowIso = (await fetchServerClockIso()).iso;
+
+  try {
+    const updateData: Record<string, unknown> = {
+      approvalStatus: params.decision,
+      windowConfirmed: params.windowConfirmed,
+      isContinuous: Boolean(params.isContinuous),
+      windowVerifiedBy: params.actorUid,
+      windowVerifiedAtIso: nowIso,
+      dataUpdatedAtIso: nowIso,
+      ...(params.openAt ? { openAt: clip(params.openAt, 40) } : {}),
+      ...(params.closeAt ? { closeAt: clip(params.closeAt, 40) } : {}),
+      ...(openMs !== null ? { openAtMs: openMs, openAtTs: Timestamp.fromMillis(openMs) } : {}),
+      ...(closeMs !== null ? { closeAtMs: closeMs, closeAtTs: Timestamp.fromMillis(closeMs) } : {}),
+      ...(params.officialSourceUrl ? { officialSourceUrl: clip(params.officialSourceUrl, 300) } : {}),
+      ...(params.windowEvidenceNote ? { windowEvidenceNote: clip(params.windowEvidenceNote, 400) } : {}),
+      ...(params.reason ? { rejectionReason: clip(params.reason, 400) } : {}),
+      updatedAt: serverTimestamp(),
+    };
+    await updateDoc(doc(db, 'courses', safeId), updateData);
+    await setDoc(doc(db, 'auditLogs', `win-${Date.now()}-${safeId.slice(0, 16)}`), {
+      entityType: 'course',
+      entityId: safeId,
+      action: `window_${params.decision}`,
+      actorUid: params.actorUid,
+      actorRole: params.actorRole,
+      institutionId: params.institutionId,
+      reason: clip(params.reason || params.windowEvidenceNote || 'Đối soát khung tuyển sinh', 400),
+      createdAtIso: nowIso,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `courses/${safeId}`);
+  }
+}
+
+export async function saveChildProfileInFirestore(profile: ManagedChildProfile): Promise<void> {
+  const safeId = sanitizeId(profile.id, 'child');
+  try {
+    await setDoc(doc(db, 'childProfiles', safeId), {
+      ...profile,
+      id: safeId,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `childProfiles/${safeId}`);
+  }
+}
+
+export async function loadChildProfilesFromFirestore(parentUid: string): Promise<ManagedChildProfile[]> {
+  try {
+    const q = query(collection(db, 'childProfiles'), where('parentUid', '==', parentUid));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ ...(d.data() as ManagedChildProfile), id: d.id }));
+  } catch (error) {
+    if (isFirestoreOfflineError(error)) return [];
+    handleFirestoreError(error, OperationType.LIST, 'childProfiles');
+  }
+}
+
+export async function saveApplicationShareInFirestore(share: ApplicationShareSnapshot): Promise<void> {
+  const safeId = sanitizeId(share.id, 'share');
+  try {
+    await setDoc(doc(db, 'applicationShares', safeId), { ...share, id: safeId });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `applicationShares/${safeId}`);
+  }
+}
+
+export async function revokeApplicationShareInFirestore(
+  shareId: string,
+  reason = 'Phụ huynh thu hồi quyền chia sẻ hồ sơ'
+): Promise<void> {
+  const safeId = sanitizeId(shareId, 'share');
+  try {
+    await updateDoc(doc(db, 'applicationShares', safeId), {
+      status: 'revoked',
+      revokeReason: clip(reason, 240),
+      updatedAtIso: new Date().toISOString(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `applicationShares/${safeId}`);
+  }
+}
+
 

@@ -1,5 +1,5 @@
-import { AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react';
-import { useMemo } from 'react';
+import { AlertTriangle, CheckCircle2, Clock, RefreshCw } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import type {
   CatalogLoadState,
   CourseProgram,
@@ -14,13 +14,17 @@ interface ReconciliationPanelProps {
   institutions: Institution[];
   loadedCount: number;
   hasMoreCourses: boolean;
+  clockSource?: 'server' | 'device';
+  nowUtcIso?: string;
   onRefresh: () => void;
 }
 
 const EXCLUSION_LABELS: Record<string, string> = {
+  missing_approval: 'Thiếu trạng thái duyệt',
+  missing_window: 'Thiếu / chưa xác nhận hạn tuyển',
   draft_or_pending: 'Nháp / chờ duyệt',
   rejected_or_flagged: 'Từ chối / gắn cờ',
-  demo: 'Bản ghi demo',
+  demo: 'Bản ghi demo / biên tập tĩnh',
   deleted: 'Đã xóa mềm',
   hidden: 'Đang ẩn',
   paused: 'Tạm dừng tuyển',
@@ -37,14 +41,24 @@ export default function ReconciliationPanel({
   institutions,
   loadedCount,
   hasMoreCourses,
+  clockSource = 'device',
+  nowUtcIso,
   onRefresh,
 }: ReconciliationPanelProps) {
+  const [selectedReason, setSelectedReason] = useState<string>('matching');
   const snapshot = useMemo(
-    () => buildReconciliationSnapshot(source, courses, institutions),
-    [source, courses, institutions]
+    () => buildReconciliationSnapshot(source, courses, institutions, nowUtcIso),
+    [source, courses, institutions, nowUtcIso]
   );
 
   const { metrics } = snapshot;
+  const drilldownExcluded = useMemo(
+    () =>
+      selectedReason === 'matching'
+        ? []
+        : snapshot.excludedRows.filter((r) => r.reason === selectedReason),
+    [snapshot.excludedRows, selectedReason]
+  );
 
   return (
     <div className="space-y-5">
@@ -53,9 +67,15 @@ export default function ReconciliationPanel({
           <h2 className="font-serif text-xl font-bold text-[#0F172A]">
             Đối soát số liệu thực (Reconciliation)
           </h2>
-          <p className="text-xs text-[#64748B] mt-1">
-            Nguồn: <strong className="text-[#0F172A]">{source}</strong> · Múi giờ chuẩn:{' '}
-            <strong className="text-[#0F172A]">{metrics.timezone}</strong> · Thời điểm chụp:{' '}
+          <p className="text-xs text-[#64748B] mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <span>Nguồn: <strong className="text-[#0F172A]">{source}</strong></span>
+            <span>· Múi giờ: <strong className="text-[#0F172A]">{metrics.timezone}</strong></span>
+            <span className="inline-flex items-center gap-1">
+              · <Clock className="w-3 h-3" /> Giờ đối soát:{' '}
+              <strong className={clockSource === 'server' ? 'text-[#166534]' : 'text-[#92400E]'}>
+                {clockSource === 'server' ? 'máy chủ' : 'thiết bị (chưa đồng bộ máy chủ)'}
+              </strong>
+            </span>
             <span className="font-mono tabular-nums">{snapshot.snapshotAtIso}</span>
           </p>
         </div>
@@ -115,69 +135,124 @@ export default function ReconciliationPanel({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-4 bg-white border border-[#E2E8F0] rounded-lg p-3.5">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F172A] mb-2">
-            Bản ghi bị loại trừ ({snapshot.excludedRows.length})
-          </h3>
-          <dl className="space-y-1.5 text-xs tabular-nums">
-            {Object.entries({
-              'Nháp / chờ duyệt': metrics.excluded.draftOrPending,
-              'Từ chối / gắn cờ': metrics.excluded.rejectedOrFlagged,
-              'Demo': metrics.excluded.demo,
-              'Đã xóa': metrics.excluded.deleted,
-              'Đang ẩn': metrics.excluded.hidden,
-              'Tạm dừng': metrics.excluded.paused,
-              'Đơn vị ngừng': metrics.excluded.inactiveInstitution,
-              'Chưa mở': metrics.excluded.notYetOpen,
-              'Hết hạn': metrics.excluded.expired,
-              'Đủ chỉ tiêu': metrics.excluded.full,
-            }).map(([k, v]) => (
-              <div key={k} className="flex items-center justify-between border-b border-[#F1F5F9] pb-1 last:border-b-0">
-                <dt className="text-[#475569]">{k}</dt>
-                <dd className="font-mono font-semibold text-[#0F172A]">{v}</dd>
-              </div>
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F172A]">
+              Bản ghi bị loại trừ ({snapshot.excludedRows.length})
+            </h3>
+            {selectedReason !== 'matching' && (
+              <button
+                type="button"
+                onClick={() => setSelectedReason('matching')}
+                className="text-[11px] font-semibold text-[#0B3B8C] hover:underline cursor-pointer"
+              >
+                Xem khớp ({snapshot.matchingRows.length})
+              </button>
+            )}
+          </div>
+          <dl className="space-y-1 text-xs tabular-nums">
+            {[
+              { key: 'missing_approval', label: 'Thiếu trạng thái duyệt', val: metrics.excluded.missingApproval },
+              { key: 'missing_window', label: 'Thiếu / chưa XN hạn', val: metrics.excluded.missingWindow },
+              { key: 'draft_or_pending', label: 'Nháp / chờ duyệt', val: metrics.excluded.draftOrPending },
+              { key: 'rejected_or_flagged', label: 'Từ chối / gắn cờ', val: metrics.excluded.rejectedOrFlagged },
+              { key: 'demo', label: 'Demo / biên tập tĩnh', val: metrics.excluded.demo },
+              { key: 'deleted', label: 'Đã xóa mềm', val: metrics.excluded.deleted },
+              { key: 'hidden', label: 'Đang ẩn', val: metrics.excluded.hidden },
+              { key: 'paused', label: 'Tạm dừng', val: metrics.excluded.paused },
+              { key: 'inactive_institution', label: 'Đơn vị ngừng', val: metrics.excluded.inactiveInstitution },
+              { key: 'not_yet_open', label: 'Chưa mở', val: metrics.excluded.notYetOpen },
+              { key: 'expired', label: 'Hết hạn', val: metrics.excluded.expired },
+              { key: 'full', label: 'Đủ chỉ tiêu', val: metrics.excluded.full },
+            ].map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setSelectedReason(item.key)}
+                className={`w-full flex items-center justify-between px-2 py-1 rounded text-left cursor-pointer transition-colors ${
+                  selectedReason === item.key
+                    ? 'bg-[#EFF6FF] text-[#0B3B8C] font-semibold'
+                    : 'hover:bg-[#F8FAFC] text-[#475569]'
+                }`}
+              >
+                <dt>{item.label}</dt>
+                <dd className="font-mono font-semibold text-[#0F172A]">{item.val}</dd>
+              </button>
             ))}
           </dl>
         </div>
 
         <div className="lg:col-span-8 bg-white border border-[#E2E8F0] rounded-lg p-3.5 overflow-x-auto">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F172A] mb-2">
-            Mẫu bản ghi khớp tiêu chí ({snapshot.matchingRows.length} dòng)
-          </h3>
-          <table className="w-full text-left text-xs border-collapse min-w-[540px]">
-            <thead>
-              <tr className="border-b border-[#E2E8F0] text-[#64748B]">
-                <th className="py-1.5 pr-2 font-semibold">Mã</th>
-                <th className="py-1.5 pr-2 font-semibold">Chương trình / Tin</th>
-                <th className="py-1.5 pr-2 font-semibold">Đơn vị</th>
-                <th className="py-1.5 pr-2 font-semibold">Khung mở</th>
-                <th className="py-1.5 font-semibold">Chỉ tiêu</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#F1F5F9] tabular-nums">
-              {snapshot.matchingRows.slice(0, 25).map((row) => (
-                <tr key={row.id}>
-                  <td className="py-1.5 pr-2 font-mono text-[11px] text-[#0B3B8C]">{row.id}</td>
-                  <td className="py-1.5 pr-2 text-[#0F172A] max-w-[210px] truncate">
-                    {row.title}
-                    {!row.mapped ? (
-                      <span className="ml-1 text-[10px] text-[#94A3B8]">(tin tuyển sinh)</span>
-                    ) : null}
-                  </td>
-                  <td className="py-1.5 pr-2 font-mono text-[11px]">{row.institutionId}</td>
-                  <td className="py-1.5 pr-2 text-[#475569]">{row.openWindowLabel}</td>
-                  <td className="py-1.5 font-medium">{row.seatsLabel}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {snapshot.excludedRows.length > 0 && (
-            <div className="mt-3 pt-2 border-t border-[#E2E8F0] text-[11px] text-[#64748B]">
-              <strong>Ví dụ bị loại:</strong>{' '}
-              {snapshot.excludedRows
-                .slice(0, 5)
-                .map((r) => `${r.id} (${EXCLUSION_LABELS[r.reason] || r.reason})`)
-                .join(' · ')}
-            </div>
+          {selectedReason === 'matching' ? (
+            <>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F172A] mb-2">
+                Bản ghi khớp tiêu chí ({snapshot.matchingRows.length} dòng)
+              </h3>
+              {snapshot.matchingRows.length === 0 ? (
+                <p className="text-xs text-[#64748B] py-6 text-center">
+                  Không có bản ghi nào đủ điều kiện mở tuyển chính thức ở thời điểm đối soát này. Nhấn một lý do loại trừ ở cột trái để kiểm tra chi tiết.
+                </p>
+              ) : (
+                <table className="w-full text-left text-xs border-collapse min-w-[540px]">
+                  <thead>
+                    <tr className="border-b border-[#E2E8F0] text-[#64748B]">
+                      <th className="py-1.5 pr-2 font-semibold">Mã</th>
+                      <th className="py-1.5 pr-2 font-semibold">Chương trình / Tin</th>
+                      <th className="py-1.5 pr-2 font-semibold">Nguồn</th>
+                      <th className="py-1.5 pr-2 font-semibold">Khung mở</th>
+                      <th className="py-1.5 font-semibold">Chỉ tiêu</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F1F5F9] tabular-nums">
+                    {snapshot.matchingRows.slice(0, 30).map((row) => (
+                      <tr key={row.id}>
+                        <td className="py-1.5 pr-2 font-mono text-[11px] text-[#0B3B8C]">{row.id}</td>
+                        <td className="py-1.5 pr-2 text-[#0F172A] max-w-[210px] truncate">
+                          {row.title}
+                          {!row.mapped ? (
+                            <span className="ml-1 text-[10px] text-[#94A3B8]">(tin cũ)</span>
+                          ) : null}
+                        </td>
+                        <td className="py-1.5 pr-2 font-mono text-[11px]">{row.dataSource}</td>
+                        <td className="py-1.5 pr-2 text-[#475569]">{row.openWindowLabel}</td>
+                        <td className="py-1.5 font-medium">{row.seatsLabel}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </>
+          ) : (
+            <>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F172A] mb-2">
+                Chi tiết bị loại: {EXCLUSION_LABELS[selectedReason] || selectedReason} ({drilldownExcluded.length} dòng)
+              </h3>
+              {drilldownExcluded.length === 0 ? (
+                <p className="text-xs text-[#64748B] py-6 text-center">Không có bản ghi nào thuộc lý do này.</p>
+              ) : (
+                <table className="w-full text-left text-xs border-collapse min-w-[540px]">
+                  <thead>
+                    <tr className="border-b border-[#E2E8F0] text-[#64748B]">
+                      <th className="py-1.5 pr-2 font-semibold">Mã</th>
+                      <th className="py-1.5 pr-2 font-semibold">Tên chương trình</th>
+                      <th className="py-1.5 pr-2 font-semibold">Đơn vị</th>
+                      <th className="py-1.5 pr-2 font-semibold">Nguồn</th>
+                      <th className="py-1.5 font-semibold">Khung hạn</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F1F5F9] tabular-nums">
+                    {drilldownExcluded.slice(0, 40).map((row) => (
+                      <tr key={row.id}>
+                        <td className="py-1.5 pr-2 font-mono text-[11px] text-[#B91C1C]">{row.id}</td>
+                        <td className="py-1.5 pr-2 text-[#0F172A] max-w-[220px] truncate">{row.title}</td>
+                        <td className="py-1.5 pr-2 font-mono text-[11px]">{row.institutionId}</td>
+                        <td className="py-1.5 pr-2 font-mono text-[11px]">{row.dataSource}</td>
+                        <td className="py-1.5 text-[#475569]">{row.openWindowLabel}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </>
           )}
         </div>
       </div>

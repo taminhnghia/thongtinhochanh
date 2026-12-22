@@ -12,16 +12,22 @@ import {
   computeCatalogMetrics,
   formatTuitionDisplay,
   getRemainingSeats,
+  getUniqueConfirmedEnrollmentsSummary,
   getVerifiedOutcomeIfPublishable,
   matchesCatalogFilter,
   normalizeVietnameseText,
+  selectCatalogSnapshot,
 } from '../src/utils/catalogCounting';
 import {
   AsyncSessionEpoch,
+  canRoleTransitionRegistrationStatus,
+  createContentBoundIdempotencyKey,
   evaluateAtomicSeatTransition,
+  evaluateWaitlistOrSeatIntent,
   executeCreateFirstRegistration,
   InFlightSubmissionGuard,
   registrationIdFromIdempotencyKey,
+  requiresReapprovalOnCourseEdit,
 } from '../src/utils/submissionGuard';
 import {
   clearScopedStorageKeys,
@@ -30,6 +36,22 @@ import {
   writeScopedStorage,
   type StorageLike,
 } from '../src/utils/accountStorage';
+import {
+  createApplicationShare,
+  filterProfilesOwnedByParent,
+  getShareVisibleToSchool,
+  revokeApplicationShare,
+} from '../src/utils/familyProfiles';
+import {
+  checkPlanEntitlement,
+  partitionOrganicAndSponsored,
+  transitionSandboxPartnerPlan,
+} from '../src/utils/partnerPlans';
+import {
+  parseNaturalQueryLocally,
+  sanitizeNaturalSearchResult,
+} from '../src/utils/naturalSearchParser';
+import { buildCatalogMigrationDryRun } from '../scripts/migrateCatalogDryRun';
 import { INITIAL_COURSES, INSTITUTIONS } from '../src/data/educationData';
 
 function makeInstitution(overrides: Partial<Institution> = {}): Institution {
@@ -568,4 +590,225 @@ test('v4.1.1 editorial INITIAL_COURSES honesty check: zero mostViewed simulated 
   assert.equal(metrics.recruitingProgramsCount, 0);
   assert.equal(metrics.excluded.missingApproval, 129);
   assert.equal(metrics.excluded.missingWindow, 100);
+});
+
+test('v5.0 A.1 parity: matchesCatalogFilter honors onlyRecruiting and selectCatalogSnapshot separates official (0) vs reference (229)', () => {
+  const now = '2026-12-20T05:00:00Z';
+  const instMap = new Map(INSTITUTIONS.map((i) => [i.id, i]));
+
+  // matchesCatalogFilter with context MUST return 0 rows when onlyRecruiting is true on unverified INITIAL_COURSES
+  const directFiltered = INITIAL_COURSES.filter((c) =>
+    matchesCatalogFilter(
+      c,
+      { onlyRecruiting: true },
+      { institutionMap: instMap, nowMs: Date.parse(now), requireOfficialSource: true }
+    )
+  );
+  assert.equal(directFiltered.length, 0);
+
+  // Unified snapshot guarantees 100% parity between list, counters, educationLevelCounts, and mapPoints
+  const officialSnap = selectCatalogSnapshot(
+    INITIAL_COURSES,
+    INSTITUTIONS,
+    { sourceMode: 'official', onlyRecruiting: true },
+    now
+  );
+  assert.equal(officialSnap.items.length, 0);
+  assert.equal(officialSnap.metrics.recruitingProgramsCount, 0);
+  assert.equal(officialSnap.totalForEducationLevels, 0);
+  assert.equal(officialSnap.mapPoints.length, 0);
+
+  const refSnap = selectCatalogSnapshot(
+    INITIAL_COURSES,
+    INSTITUTIONS,
+    { sourceMode: 'reference', onlyRecruiting: false },
+    now
+  );
+  assert.equal(refSnap.officialItems.length, 0);
+  assert.equal(refSnap.referenceItems.length, 229);
+  assert.equal(refSnap.items.length, 229);
+  assert.equal(refSnap.totalForEducationLevels, 229);
+});
+
+test('v5.0 A.3 skewed device clock vs server clock & gdtx/so-cap levels', () => {
+  const inst = makeInstitution();
+  const gdtxCourse = makeCourse({
+    id: 'gdtx-1',
+    educationLevel: 'gdtx',
+    openAtMs: Date.parse('2026-12-20T00:00:00Z'),
+    closeAtMs: Date.parse('2026-12-21T00:00:00Z'),
+    windowConfirmed: true,
+    dataSource: 'firestore',
+  });
+  const soCapCourse = makeCourse({
+    id: 'socap-1',
+    educationLevel: 'so-cap',
+    openAtMs: Date.parse('2026-12-20T00:00:00Z'),
+    closeAtMs: Date.parse('2026-12-21T00:00:00Z'),
+    windowConfirmed: true,
+    dataSource: 'firestore',
+  });
+
+  // Server time says window is open (2026-12-20T12:00Z)
+  const serverOpen = selectCatalogSnapshot(
+    [gdtxCourse, soCapCourse],
+    [inst],
+    { sourceMode: 'official', onlyRecruiting: true },
+    '2026-12-20T12:00:00Z'
+  );
+  assert.equal(serverOpen.items.length, 2);
+  assert.equal(serverOpen.educationLevelCounts.gdtx, 1);
+  assert.equal(serverOpen.educationLevelCounts['so-cap'], 1);
+
+  // Server time after exclusive end (2026-12-21T00:00Z) closes both even if device clock was skewed earlier
+  const serverClosed = selectCatalogSnapshot(
+    [gdtxCourse, soCapCourse],
+    [inst],
+    { sourceMode: 'official', onlyRecruiting: true },
+    '2026-12-21T00:00:00Z'
+  );
+  assert.equal(serverClosed.items.length, 0);
+  assert.equal(serverClosed.metrics.excluded.expired, 2);
+});
+
+test('v5.0 B family profiles: 2 parents, multiple children, selective field share & revoke isolation', () => {
+  const nowIso = '2026-12-21T00:00:00Z';
+  const childA1 = {
+    id: 'child-a1',
+    parentUid: 'parent-A',
+    displayName: 'Nguyễn An',
+    birthYear: 2012,
+    educationLevel: 'thcs' as const,
+    phone: '0901111111',
+    transcriptSummary: 'Học sinh giỏi 8.9',
+    documents: [{ id: 'doc-1', label: 'Học bạ', kind: 'transcript' as const, sensitive: true, allowAiProcessing: false as const, uploadedAtIso: nowIso }],
+    createdAtIso: nowIso,
+    updatedAtIso: nowIso,
+  };
+  const childA2 = { ...childA1, id: 'child-a2', displayName: 'Nguyễn Bình' };
+  const childB1 = { ...childA1, id: 'child-b1', parentUid: 'parent-B', displayName: 'Trần Chi' };
+
+  assert.equal(filterProfilesOwnedByParent([childA1, childA2, childB1], 'parent-A').length, 2);
+  assert.equal(filterProfilesOwnedByParent([childA1, childA2, childB1], 'parent-B').length, 1);
+
+  // Parent B cannot create share for Parent A's child
+  assert.throws(() =>
+    createApplicationShare('parent-B', childA1, {
+      id: 'share-bad',
+      institutionId: 'school-1',
+      courseId: 'c-1',
+      sharedFields: ['displayName'],
+      sharedDocumentIds: [],
+    })
+  );
+
+  // Selective share reveals only consented fields to target school, hides from other school
+  const share = createApplicationShare('parent-A', childA1, {
+    id: 'share-1',
+    institutionId: 'school-1',
+    courseId: 'c-1',
+    sharedFields: ['displayName', 'educationLevel'],
+    sharedDocumentIds: ['doc-1'],
+  });
+  const visibleToTarget = getShareVisibleToSchool(share, 'school-1');
+  assert.ok(visibleToTarget);
+  assert.equal(visibleToTarget?.fieldSnapshot.displayName, 'Nguyễn An');
+  assert.equal(visibleToTarget?.fieldSnapshot.phone, undefined);
+  assert.equal(visibleToTarget?.fieldSnapshot.transcriptSummary, undefined);
+  assert.equal(getShareVisibleToSchool(share, 'school-2'), null);
+
+  // Revoke immediately blocks target school access
+  const revoked = revokeApplicationShare('parent-A', share, 'Đổi nguyện vọng');
+  assert.equal(getShareVisibleToSchool(revoked, 'school-1'), null);
+});
+
+test('v5.0 A.3/A.4/B waitlist vs hold, content-bound idempotency, extended CRM RBAC, unique enrollments & critical-edit re-approval', () => {
+  const fullState = { capacity: 5, activeHoldCount: 2, confirmedCount: 3 };
+  assert.equal(evaluateWaitlistOrSeatIntent(fullState, 'hold', false).allowed, false);
+  const routed = evaluateWaitlistOrSeatIntent(fullState, 'hold', true);
+  assert.equal(routed.allowed, true);
+  assert.equal(routed.effectiveIntent, 'waitlist');
+  assert.equal(routed.decrementsSeat, false);
+  assert.equal(evaluateWaitlistOrSeatIntent(fullState, 'consult', false).decrementsSeat, false);
+
+  const k1 = createContentBoundIdempotencyKey({ uid: 'u1', courseId: 'c1', intent: 'hold', phoneOrEmail: '0900111222', clientNonce: 'n1' });
+  const k2 = createContentBoundIdempotencyKey({ uid: 'u1', courseId: 'c1', intent: 'hold', phoneOrEmail: '0900111222', clientNonce: 'n1' });
+  const k3 = createContentBoundIdempotencyKey({ uid: 'u1', courseId: 'c1', intent: 'consult', phoneOrEmail: '0900111222', clientNonce: 'n1' });
+  assert.equal(k1, k2);
+  assert.notEqual(k1, k3);
+
+  assert.equal(canRoleTransitionRegistrationStatus('learner', 'new', 'enrolled'), false);
+  assert.equal(canRoleTransitionRegistrationStatus('learner', 'new', 'withdrawn'), true);
+  assert.equal(canRoleTransitionRegistrationStatus('counselor', 'assigned', 'scheduled'), true);
+  assert.equal(canRoleTransitionRegistrationStatus('counselor', 'scheduled', 'enrolled'), false);
+  assert.equal(canRoleTransitionRegistrationStatus('school_manager', 'reviewing', 'enrolled'), true);
+  assert.equal(canRoleTransitionRegistrationStatus('school_manager', 'rejected', 'new'), false);
+
+  const enrollSummary = getUniqueConfirmedEnrollmentsSummary([
+    { status: 'enrolled', learnerUid: 'u1', email: 'a@test.vn' },
+    { status: 'enrolled', learnerUid: 'u1', email: 'a@test.vn' }, // duplicate confirmed row
+    { status: 'enrolled', learnerUid: 'u2', email: 'b@test.vn' },
+    { status: 'contacted', learnerUid: 'u3', email: 'c@test.vn' },
+  ]);
+  assert.equal(enrollSummary.totalLeadRows, 4);
+  assert.equal(enrollSummary.confirmedRows, 3);
+  assert.equal(enrollSummary.uniqueConfirmedLearners, 2);
+  assert.equal(enrollSummary.duplicateConfirmedRows, 1);
+
+  const noReapp = requiresReapprovalOnCourseEdit({ summary: 'Cũ', tuitionVnd: 1000 }, { summary: 'Mới' });
+  assert.equal(noReapp.required, false);
+  const needsReapp = requiresReapprovalOnCourseEdit({ tuitionVnd: 1000, closeAt: '2027-01-01' }, { closeAt: '2027-02-01' });
+  assert.equal(needsReapp.required, true);
+  assert.deepEqual(needsReapp.changedFields, ['closeAt']);
+});
+
+test('v5.0 C partner entitlements, sandbox switch, sponsored ranking separation, natural search sanitizer & migration dry-run', () => {
+  assert.equal(checkPlanEntitlement('free', { programsCount: 4, branchesCount: 1, counselorsCount: 1 }, 'program').allowed, true);
+  assert.equal(checkPlanEntitlement('free', { programsCount: 5, branchesCount: 1, counselorsCount: 1 }, 'program').allowed, false);
+  assert.equal(checkPlanEntitlement('free', { programsCount: 0, branchesCount: 0, counselorsCount: 0 }, 'analytics').allowed, false);
+  assert.equal(checkPlanEntitlement('pro', { programsCount: 0, branchesCount: 0, counselorsCount: 0 }, 'analytics').allowed, true);
+
+  const upgraded = transitionSandboxPartnerPlan(
+    { institutionId: 'ueh', tier: 'free', status: 'active', updatedAtIso: '2026-12-20T00:00:00Z', updatedBy: 'admin', billingActive: false },
+    'business',
+    'admin'
+  );
+  assert.equal(upgraded.tier, 'business');
+  assert.equal(upgraded.status, 'sandbox');
+  assert.equal(upgraded.billingActive, false);
+
+  const partitioned = partitionOrganicAndSponsored([
+    { id: '1', isSponsored: true },
+    { id: '2', isSponsored: false },
+    { id: '3' },
+  ]);
+  assert.deepEqual(partitioned.sponsored.map((x) => x.id), ['1']);
+  assert.deepEqual(partitioned.organic.map((x) => x.id), ['2', '3']);
+
+  const localParsed = parseNaturalQueryLocally('khóa sơ cấp online dưới 5 triệu');
+  assert.equal(localParsed.selectedEducationLevel, 'so-cap');
+  assert.equal(localParsed.radiusFilter, 'online');
+  assert.equal(localParsed.maxTuitionVnd, 5_000_000);
+
+  const sanitized = sanitizeNaturalSearchResult(
+    {
+      searchQuery: 'python',
+      selectedProgramType: 'INVALID',
+      selectedEducationLevel: 'gdtx',
+      radiusFilter: 'online',
+      maxTuitionVnd: 3000000,
+      onlyRecruiting: true,
+      suggestedCourseIds: ['real-1', 'hallucinated-999'],
+    },
+    new Set(['real-1'])
+  );
+  assert.equal(sanitized.selectedProgramType, 'all');
+  assert.equal(sanitized.selectedEducationLevel, 'gdtx');
+  assert.deepEqual(sanitized.suggestedCourseIds, ['real-1']);
+
+  const dryRun = buildCatalogMigrationDryRun(INITIAL_COURSES, '2026-12-21T00:00:00Z');
+  assert.equal(dryRun.dryRun, true);
+  assert.equal(dryRun.totalScanned, 229);
+  assert.equal(dryRun.missingApprovalCount, 129);
+  assert.equal(dryRun.entries.filter((e) => e.action === 'ready_mapped').length, 0);
 });

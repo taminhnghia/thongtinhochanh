@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v4.1.1';
+export const APP_VERSION = 'v5.0.0-rc1';
 export const APP_RELEASE_DATE = '21/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v5.0.0-rc1',
+    date: '21/12/2026',
+    summary: 'Bản ứng viên V5.0 (RC1): hợp nhất danh sách, bộ đếm, cấp học và bản đồ qua selector duy nhất selectCatalogSnapshot (tách rõ Chính thức vs Tham khảo); sửa onlyRecruiting và bổ sung gdtx/so-cap; thêm đồng bộ giờ máy chủ /api/catalog/time và kiểm tra request.time trong firestore.rules; chặn gửi hồ sơ chính thức lên bản ghi tham khảo/editorial_seed; thêm phân hệ phụ huynh quản lý nhiều hồ sơ con với bản chụp chia sẻ có thể thu hồi (FamilyProfilesPanel); thêm gói đối tác sandbox không thu phí (/api/partner/check-entitlement), bộ phân tích tìm kiếm tự nhiên Gemini (/api/ai/natural-search), ma trận CRM 12 trạng thái, script migration dry-run và firestore.indexes.json. Chưa phát hành GA cho tới khi hoàn tất kiểm thử emulator Java 21, staging và đối soát production.',
+  },
   {
     version: 'v4.1.1',
     date: '21/12/2026',

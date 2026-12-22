@@ -76,6 +76,7 @@ interface CourseDetailModalProps {
   user: User | null;
   effectiveRole: EffectiveAuthRole;
   isFirestoreSeeded: boolean;
+  isReferenceMode?: boolean;
   onSignIn: () => void;
   onToggleSave: (courseId: string) => void;
   onOpenSchoolSubpage: (institutionId: string) => void;
@@ -96,6 +97,7 @@ export function CourseDetailModal({
   user,
   effectiveRole,
   isFirestoreSeeded,
+  isReferenceMode = false,
   onSignIn,
   onToggleSave,
   onOpenSchoolSubpage,
@@ -837,8 +839,48 @@ export function CourseDetailModal({
                   </p>
                 </div>
               </div>
+            ) : isReferenceMode ||
+              course.dataSource === 'editorial_seed' ||
+              course.dataSource === 'demo' ||
+              course.isDemo ? (
+              <div className="p-4 bg-[#FFFBEB] border border-[#FDE68A] rounded-lg text-xs text-[#92400E] space-y-2">
+                <p className="font-semibold">
+                  Bản ghi tham khảo — chưa mở nhận hồ sơ chính thức trực tuyến
+                </p>
+                <p>
+                  Thông tin khóa học này đang thuộc danh mục biên tập tham khảo hoặc chưa hoàn tất xác minh thời hạn tuyển sinh với trường. Để bảo đảm an toàn dữ liệu, hệ thống tạm khóa gửi hồ sơ chính thức cho mục này.
+                </p>
+                {course.officialSourceUrl && (
+                  <p>
+                    Nguồn tham khảo chính thức:{' '}
+                    <a
+                      href={course.officialSourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline font-semibold text-[#0B3B8C]"
+                    >
+                      {course.officialSourceUrl}
+                    </a>
+                  </p>
+                )}
+              </div>
             ) : (
               <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {(course.feeRefundPolicy || course.extraFeesNote || course.instructorSummary || course.officialSourceUrl) && (
+                  <div className="sm:col-span-2 p-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded text-[11px] text-[#475569] space-y-1">
+                    {course.instructorSummary && <div><strong>Giảng viên / đơn vị:</strong> {course.instructorSummary}</div>}
+                    {course.extraFeesNote && <div><strong>Phí phát sinh (nếu có):</strong> {course.extraFeesNote}</div>}
+                    {course.feeRefundPolicy && <div><strong>Chính sách hoàn / bảo lưu:</strong> {course.feeRefundPolicy}</div>}
+                    {course.officialSourceUrl && (
+                      <div>
+                        <strong>Nguồn đối chiếu:</strong>{' '}
+                        <a href={course.officialSourceUrl} target="_blank" rel="noopener noreferrer" className="text-[#0B3B8C] underline">
+                          {course.officialSourceUrl}
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-medium text-[#334155] mb-1">
                     Họ và tên học viên *
@@ -970,6 +1012,8 @@ export function CourseDetailModal({
                         ? 'Đang gửi yêu cầu…'
                         : seatInfo.status === 'full'
                         ? 'Đã đủ chỉ tiêu'
+                        : seatInfo.status === 'waitlist'
+                        ? 'Đăng ký danh sách chờ'
                         : regIntent === 'trial'
                         ? 'Gửi yêu cầu học thử'
                         : regIntent === 'callback'

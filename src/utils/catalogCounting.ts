@@ -22,6 +22,8 @@ export const EDUCATION_LEVEL_LABELS: Record<EducationLevel, string> = {
   'chung-chi': 'Chứng chỉ',
   'du-hoc': 'Du học',
   'doanh-nghiep': 'Đào tạo doanh nghiệp',
+  gdtx: 'Giáo dục thường xuyên',
+  'so-cap': 'Sơ cấp nghề',
 };
 
 export interface CatalogFilterCriteria {
@@ -35,6 +37,7 @@ export interface CatalogFilterCriteria {
   hasUserSelectedLocation?: boolean;
   includeDemo?: boolean;
   onlyRecruiting?: boolean;
+  sourceMode?: 'official' | 'reference' | 'all';
 }
 
 export interface SeatAvailability {
@@ -99,12 +102,61 @@ export interface ReconciliationSnapshot {
     openWindowLabel: string;
     seatsLabel: string;
     dataSource: string;
+    officialSourceUrl?: string;
+    windowConfirmed: boolean;
   }>;
   excludedRows: Array<{
     id: string;
+    institutionId: string;
     title: string;
     reason: string;
+    dataSource: string;
+    officialSourceUrl?: string;
+    openWindowLabel: string;
   }>;
+}
+
+export interface CatalogFilterContext {
+  institutionMap: Map<string, Institution>;
+  nowMs: number;
+  includeDemo?: boolean;
+  requireOfficialSource?: boolean;
+}
+
+export interface CatalogSnapshotResult<
+  T extends CourseProgram & { distanceKm?: number; institution?: Institution }
+> {
+  snapshotAtIso: string;
+  timezone: typeof VN_TIMEZONE;
+  sourceMode: 'official' | 'reference' | 'all';
+  /** Official live recruiting items (approved, non-demo, non-editorial, valid window, seats available) */
+  officialItems: T[];
+  /** Reference / editorial / pending items kept strictly separate from official recruiting counts */
+  referenceItems: T[];
+  /** Active list matching the requested sourceMode & filter criteria */
+  items: T[];
+  /** Authoritative counters derived from the exact same filtered set */
+  metrics: CatalogMetrics;
+  /** Counts per education level for the active sourceMode */
+  educationLevelCounts: Record<EducationLevel, number>;
+  /** Total represented in educationLevelCounts (guaranteed parity with list) */
+  totalForEducationLevels: number;
+  /** Map points derived strictly from the active list with valid coordinates */
+  mapPoints: Array<{
+    courseId: string;
+    institutionId: string;
+    title: string;
+    lat: number;
+    lng: number;
+    isOfficial: boolean;
+  }>;
+}
+
+export interface UniqueConfirmedEnrollmentsSummary {
+  totalLeadRows: number;
+  confirmedRows: number;
+  uniqueConfirmedLearners: number;
+  duplicateConfirmedRows: number;
 }
 
 /** Accent-insensitive Vietnamese text normalization for search matching. */
@@ -262,15 +314,25 @@ export type CourseExclusionReason =
   | 'expired'
   | 'full';
 
+/** Return true when a course comes from an official non-demo, non-editorial source. */
+export function isOfficialCourse(course: Pick<CourseProgram, 'dataSource' | 'isDemo'>): boolean {
+  if (course.isDemo === true) return false;
+  if (course.dataSource === 'demo' || course.dataSource === 'editorial_seed') return false;
+  return true;
+}
+
 /** Check whether a course/cohort is currently open and publicly recruiting under [openAt, closeAt). */
 export function evaluateRecruitingStatus(
   course: CourseProgram,
   institutionMap: Map<string, Institution>,
   nowMs: number,
-  options: { includeDemo?: boolean } = {}
+  options: { includeDemo?: boolean; requireOfficialSource?: boolean } = {}
 ): { recruiting: boolean; waitlist: boolean; reason?: CourseExclusionReason } {
   if (course.isDeleted) return { recruiting: false, waitlist: false, reason: 'deleted' };
-  if (course.isDemo && !options.includeDemo) {
+  if (
+    (course.isDemo || course.dataSource === 'demo' || (options.requireOfficialSource && course.dataSource === 'editorial_seed')) &&
+    !options.includeDemo
+  ) {
     return { recruiting: false, waitlist: false, reason: 'demo' };
   }
   if (course.isHidden) return { recruiting: false, waitlist: false, reason: 'hidden' };
@@ -309,8 +371,14 @@ export function evaluateRecruitingStatus(
     if (course.windowConfirmed === false) {
       return { recruiting: false, waitlist: false, reason: 'missing_window' };
     }
-    const openMs = parseToUtcMs(course.openAt, 'start');
-    const closeMs = parseToUtcMs(course.closeAt, 'end');
+    const openMs =
+      typeof course.openAtMs === 'number' && Number.isFinite(course.openAtMs)
+        ? course.openAtMs
+        : parseToUtcMs(course.openAt, 'start');
+    const closeMs =
+      typeof course.closeAtMs === 'number' && Number.isFinite(course.closeAtMs)
+        ? course.closeAtMs
+        : parseToUtcMs(course.closeAt, 'end');
     if (openMs === null || closeMs === null || closeMs <= openMs) {
       return { recruiting: false, waitlist: false, reason: 'missing_window' };
     }
@@ -336,8 +404,19 @@ export function evaluateRecruitingStatus(
 /** Shared filter predicate used identically by course list AND counters. */
 export function matchesCatalogFilter(
   course: CourseProgram & { distanceKm?: number; institution?: Institution },
-  filter: CatalogFilterCriteria
+  filter: CatalogFilterCriteria,
+  context?: CatalogFilterContext
 ): boolean {
+  if (filter.onlyRecruiting && context) {
+    const ev = evaluateRecruitingStatus(course, context.institutionMap, context.nowMs, {
+      includeDemo: filter.includeDemo ?? context.includeDemo,
+      requireOfficialSource: context.requireOfficialSource,
+    });
+    if (!ev.recruiting) return false;
+  }
+  if (filter.sourceMode === 'official' && !isOfficialCourse(course)) {
+    return false;
+  }
   if (filter.selectedProgramType && filter.selectedProgramType !== 'all') {
     if (course.programType !== filter.selectedProgramType) return false;
   }
@@ -450,10 +529,11 @@ export function computeCatalogMetrics(
   }
 
   for (const course of dedupedCourses.values()) {
-    if (!matchesCatalogFilter(course, filter)) continue;
+    if (!matchesCatalogFilter(course, { ...filter, onlyRecruiting: false })) continue;
 
     const status = evaluateRecruitingStatus(course, instMap, nowMs, {
       includeDemo: filter.includeDemo,
+      requireOfficialSource: filter.sourceMode === 'official',
     });
 
     if (!status.recruiting) {
@@ -542,6 +622,166 @@ export function computeCatalogMetrics(
   };
 }
 
+/**
+ * Single authoritative selector powering Home counters, search list,
+ * education-level pills, map pins, school storefront counts, and reconciliation.
+ * Guarantees 100% parity between rendered list items and reported counts.
+ */
+export function selectCatalogSnapshot<
+  T extends CourseProgram & { distanceKm?: number; institution?: Institution }
+>(
+  courses: T[],
+  institutions: Institution[],
+  filter: CatalogFilterCriteria = {},
+  nowUtcIso: string = new Date().toISOString()
+): CatalogSnapshotResult<T> {
+  const nowMs = Date.parse(nowUtcIso);
+  const instMap = new Map<string, Institution>(institutions.map((i) => [i.id, i]));
+  const sourceMode = filter.sourceMode ?? (filter.onlyRecruiting ? 'official' : 'all');
+
+  const deduped = new Map<string, T>();
+  for (const c of courses) {
+    if (!deduped.has(c.id)) {
+      deduped.set(c.id, c);
+    }
+  }
+
+  const baseFilterWithoutMode: CatalogFilterCriteria = {
+    ...filter,
+    onlyRecruiting: false,
+    sourceMode: 'all',
+  };
+
+  const officialItems: T[] = [];
+  const referenceItems: T[] = [];
+
+  for (const course of deduped.values()) {
+    if (!matchesCatalogFilter(course, baseFilterWithoutMode)) continue;
+
+    const ev = evaluateRecruitingStatus(course, instMap, nowMs, {
+      includeDemo: filter.includeDemo,
+      requireOfficialSource: true,
+    });
+    if (ev.recruiting && isOfficialCourse(course)) {
+      officialItems.push(course);
+    } else {
+      referenceItems.push(course);
+    }
+  }
+
+  const items: T[] =
+    sourceMode === 'official'
+      ? officialItems
+      : sourceMode === 'reference'
+      ? referenceItems
+      : filter.onlyRecruiting
+      ? officialItems
+      : [...officialItems, ...referenceItems];
+
+  const metrics = computeCatalogMetrics(
+    Array.from(deduped.values()),
+    institutions,
+    { ...filter, sourceMode },
+    nowUtcIso
+  );
+
+  const educationLevelCounts: Record<EducationLevel, number> = {
+    'mam-non': 0,
+    'tieu-hoc': 0,
+    thcs: 0,
+    thpt: 0,
+    gdtx: 0,
+    'so-cap': 0,
+    'trung-cap': 0,
+    'cao-dang': 0,
+    'dai-hoc': 0,
+    'sau-dai-hoc': 0,
+    'ngan-han': 0,
+    'chung-chi': 0,
+    'du-hoc': 0,
+    'doanh-nghiep': 0,
+  };
+  for (const item of items) {
+    const lvl = inferEducationLevel(item);
+    educationLevelCounts[lvl] = (educationLevelCounts[lvl] || 0) + 1;
+  }
+
+  const mapPoints: CatalogSnapshotResult<T>['mapPoints'] = [];
+  for (const item of items) {
+    if (
+      typeof item.lat === 'number' &&
+      typeof item.lng === 'number' &&
+      Number.isFinite(item.lat) &&
+      Number.isFinite(item.lng)
+    ) {
+      mapPoints.push({
+        courseId: item.id,
+        institutionId: item.institutionId,
+        title: item.title,
+        lat: item.lat,
+        lng: item.lng,
+        isOfficial: officialItems.includes(item),
+      });
+    }
+  }
+
+  return {
+    snapshotAtIso: nowUtcIso,
+    timezone: VN_TIMEZONE,
+    sourceMode,
+    officialItems,
+    referenceItems,
+    items,
+    metrics,
+    educationLevelCounts,
+    totalForEducationLevels: items.length,
+    mapPoints,
+  };
+}
+
+/** Count unique confirmed enrollments (deduped by learnerUid, then email, then phone). */
+export function getUniqueConfirmedEnrollmentsSummary(
+  registrations: Array<{
+    status: string;
+    learnerUid?: string;
+    email?: string;
+    phone?: string;
+    createdAt?: string;
+  }>,
+  period?: { fromMs?: number; toMs?: number }
+): UniqueConfirmedEnrollmentsSummary {
+  let totalLeadRows = 0;
+  let confirmedRows = 0;
+  const uniqueKeys = new Set<string>();
+
+  for (const reg of registrations) {
+    if (period && reg.createdAt) {
+      const ts = Date.parse(reg.createdAt);
+      if (Number.isFinite(ts)) {
+        if (typeof period.fromMs === 'number' && ts < period.fromMs) continue;
+        if (typeof period.toMs === 'number' && ts >= period.toMs) continue;
+      }
+    }
+    totalLeadRows += 1;
+    if (reg.status === 'enrolled') {
+      confirmedRows += 1;
+      const key =
+        (reg.learnerUid && `uid:${reg.learnerUid.trim()}`) ||
+        (reg.email && `email:${reg.email.trim().toLowerCase()}`) ||
+        (reg.phone && `phone:${reg.phone.replace(/\D/g, '')}`) ||
+        `row:${confirmedRows}`;
+      uniqueKeys.add(key);
+    }
+  }
+
+  return {
+    totalLeadRows,
+    confirmedRows,
+    uniqueConfirmedLearners: uniqueKeys.size,
+    duplicateConfirmedRows: Math.max(0, confirmedRows - uniqueKeys.size),
+  };
+}
+
 /** Build an auditable reconciliation snapshot for the Admin CMS. */
 export function buildReconciliationSnapshot(
   source: ReconciliationSnapshot['source'],
@@ -551,7 +791,12 @@ export function buildReconciliationSnapshot(
 ): ReconciliationSnapshot {
   const nowMs = Date.parse(nowUtcIso);
   const instMap = new Map(institutions.map((i) => [i.id, i]));
-  const metrics = computeCatalogMetrics(courses, institutions, {}, nowUtcIso);
+  const metrics = computeCatalogMetrics(
+    courses,
+    institutions,
+    { sourceMode: source === 'firestore' ? 'official' : 'all' },
+    nowUtcIso
+  );
 
   const matchingRows: ReconciliationSnapshot['matchingRows'] = [];
   const excludedRows: ReconciliationSnapshot['excludedRows'] = [];
@@ -560,12 +805,25 @@ export function buildReconciliationSnapshot(
   for (const c of courses) {
     if (seen.has(c.id)) continue;
     seen.add(c.id);
-    const ev = evaluateRecruitingStatus(c, instMap, nowMs);
+    const ev = evaluateRecruitingStatus(c, instMap, nowMs, {
+      requireOfficialSource: source === 'firestore',
+    });
+    const openWindowLabel = c.isContinuous
+      ? 'Liên tục'
+      : c.openAt && c.closeAt
+      ? `${c.openAt} → ${c.closeAt}`
+      : 'Chờ đối soát thời hạn';
+    const dataSource =
+      c.dataSource || (source === 'editorial_seed' ? 'editorial_seed' : 'firestore');
     if (!ev.recruiting) {
       excludedRows.push({
         id: c.id,
+        institutionId: c.institutionId,
         title: c.title,
         reason: ev.reason || 'unknown',
+        dataSource,
+        officialSourceUrl: c.officialSourceUrl,
+        openWindowLabel,
       });
       continue;
     }
@@ -578,20 +836,18 @@ export function buildReconciliationSnapshot(
       mapped: Boolean(c.programId && c.cohortId),
       title: c.title,
       approvalStatus: c.approvalStatus || 'missing',
-      openWindowLabel: c.isContinuous
-        ? 'Liên tục'
-        : c.openAt && c.closeAt
-        ? `${c.openAt} → ${c.closeAt}`
-        : 'Chờ đối soát thời hạn',
+      openWindowLabel,
       seatsLabel: seats.label,
-      dataSource: c.dataSource || (source === 'editorial_seed' ? 'editorial_seed' : 'firestore'),
+      dataSource,
+      officialSourceUrl: c.officialSourceUrl,
+      windowConfirmed: c.windowConfirmed === true || c.isContinuous === true,
     });
   }
 
   return {
     source,
     criteriaSummary:
-      'approvalStatus == approved · đơn vị đang hoạt động · không demo/xóa/ẩn/tạm dừng · nằm trong khung [openAt, closeAt) theo Asia/Ho_Chi_Minh hoặc liên tục · còn chỉ tiêu',
+      'approvalStatus == approved · nguồn chính thức (không demo/editorial_seed) · đơn vị đang hoạt động · không xóa/ẩn/tạm dừng · nằm trong khung [openAt, closeAt) theo Asia/Ho_Chi_Minh hoặc liên tục đã xác nhận · còn chỉ tiêu',
     snapshotAtIso: nowUtcIso,
     timezone: VN_TIMEZONE,
     metrics,

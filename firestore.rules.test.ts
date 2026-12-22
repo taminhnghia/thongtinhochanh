@@ -53,13 +53,22 @@ test('Static rule guards match all 16 adversarial specifications & modular isVal
   assert.match(rulesText, /function isValidCourseHierarchy\(/);
   assert.match(rulesText, /function isValidCourseMeta\(/);
   assert.match(rulesText, /function isCourseOpenForRegistration\(/);
+  assert.match(rulesText, /function isCourseWindowOpenForServerTime\(/);
+  assert.match(rulesText, /function isSeatIntentAllowedForCourse\(/);
+  assert.match(rulesText, /function isValidCourseDisclosure\(/);
+  assert.match(rulesText, /request\.time >= c\.openAtTs && request\.time < c\.closeAtTs/);
+  assert.match(rulesText, /editorial_seed/);
+  assert.match(rulesText, /match \/childProfiles\/\{childId\}/);
+  assert.match(rulesText, /match \/applicationShares\/\{shareId\}/);
+  assert.match(rulesText, /match \/partnerSubscriptions\/\{instId\}/);
+  assert.match(rulesText, /incoming\(\)\.billingActive == false/);
   assert.match(rulesText, /resource != null && \(/);
   assert.match(rulesText, /function isVerifiedUser\(\)[\s\S]*?email_verified == true/);
   assert.match(rulesText, /match \/registrationInternalNotes\/\{registrationId\}/);
   assert.match(rulesText, /incoming\(\)\.staffNote == ''/);
   assert.match(rulesText, /c\.approvalStatus == 'approved'/);
   assert.match(rulesText, /match \/auditLogs\/\{logId\}[\s\S]*?allow update, delete: if false;/);
-  assert.match(rulesText, /existing\(\)\.status != 'cancelled'/);
+  assert.match(rulesText, /existing\(\)\.status in \['cancelled', 'rejected', 'withdrawn'\]/);
   assert.match(rulesText, /'institutionId' in incoming\(\) && isSchoolManagerFor\(incoming\(\)\.institutionId\)/);
   assert.equal(DIRTY_DOZEN_SECURITY_CASES.length, 16);
 });
@@ -117,6 +126,12 @@ test('Firestore Emulator live enforcement: all 16 adversarial cases + first-time
     seatsLeft: 1,
     postedDate: '2026-12-19',
     approvalStatus: 'approved',
+    dataSource: 'firestore',
+    windowConfirmed: true,
+    isContinuous: true,
+    capacity: 10,
+    activeHoldCount: 0,
+    confirmedCount: 0,
     createdBy: 'editor-1',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -247,6 +262,32 @@ test('Firestore Emulator live enforcement: all 16 adversarial cases + first-time
     await assertSucceeds(learner1.doc('registrations/reg-first-time-001').get());
     await assertSucceeds(mgrUeh.doc('registrations/reg-first-time-001').get());
     await assertFails(mgrOther.doc('registrations/reg-first-time-001').get());
+
+    // V5.0 checks: editorial_seed / unconfirmed window / full capacity hold rejected, waitlist allowed
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      const now = new Date();
+      await db.doc('courses/course-editorial').set({ ...makeCoursePayload({ id: 'course-editorial', dataSource: 'editorial_seed' }), createdAt: now, updatedAt: now });
+      await db.doc('courses/course-full').set({ ...makeCoursePayload({ id: 'course-full', capacity: 1, activeHoldCount: 1, confirmedCount: 0 }), createdAt: now, updatedAt: now });
+      await db.doc('childProfiles/child-p1').set({ id: 'child-p1', parentUid: 'learner-1', displayName: 'Bé An', updatedAt: now });
+    });
+    await assertFails(learner1.doc('registrations/reg-editorial').set(makeRegPayload({ courseId: 'course-editorial' })));
+    await assertFails(learner1.doc('registrations/reg-full-hold').set(makeRegPayload({ courseId: 'course-full', intent: 'hold' })));
+    await assertSucceeds(learner1.doc('registrations/reg-full-wait').set(makeRegPayload({ courseId: 'course-full', intent: 'waitlist' })));
+    // Parent isolation & selective share revocation
+    await assertFails(learner2.doc('childProfiles/child-p1').get());
+    await assertSucceeds(learner1.doc('applicationShares/share-1').set({
+      id: 'share-1', parentUid: 'learner-1', childProfileId: 'child-p1',
+      institutionId: 'ueh', courseId: 'course-approved', status: 'active',
+      fieldSnapshot: { displayName: 'Bé An' },
+    }));
+    await assertSucceeds(mgrUeh.doc('applicationShares/share-1').get());
+    await assertFails(mgrOther.doc('applicationShares/share-1').get());
+    await assertSucceeds(learner1.doc('applicationShares/share-1').update({ status: 'revoked' }));
+    await assertFails(mgrUeh.doc('applicationShares/share-1').get());
+    // Partner subscription billingActive MUST stay false
+    await assertFails(admin.doc('partnerSubscriptions/ueh').set({ institutionId: 'ueh', tier: 'pro', status: 'sandbox', billingActive: true }));
+    await assertSucceeds(admin.doc('partnerSubscriptions/ueh').set({ institutionId: 'ueh', tier: 'pro', status: 'sandbox', billingActive: false }));
   } finally {
     await testEnv.cleanup();
   }

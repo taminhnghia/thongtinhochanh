@@ -194,8 +194,8 @@ export default function HeroMasthead({
                 {showReferenceCatalog ? (
                   <span className="text-[#B45309] font-medium">
                     {lang === 'en'
-                      ? `Reference catalog (not live): ${loadedCoursesCount ?? 0} entries`
-                      : `Danh mục biên tập tham khảo (không cộng vào số tuyển thật): ${loadedCoursesCount ?? 0} mục`}
+                      ? `Preview mode — all reference courses open (not live): ${loadedCoursesCount ?? 0} entries`
+                      : `Đang mở xem tạm tất cả khóa học tham khảo (không cộng số tuyển thật): ${loadedCoursesCount ?? 0} mục`}
                   </span>
                 ) : !isCompleteCatalog ? (
                   <>

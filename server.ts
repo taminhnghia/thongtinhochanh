@@ -4,6 +4,9 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import { checkPlanEntitlement } from './src/utils/partnerPlans';
+import type { PartnerPlanTier } from './src/types/education';
+import { sanitizeNaturalSearchResult } from './src/utils/naturalSearchParser';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -135,9 +138,13 @@ async function loadPublicCatalog() {
     const institutions = (mod.INSTITUTIONS || []).filter(
       (i) => !i.isDeleted && i.isActive !== false && !i.isDemo
     );
+    // STRICT: Never default missing approvalStatus to 'approved' and never include demo/editorial_seed in official sitemap
     const courses = (mod.INITIAL_COURSES || []).filter(
       (c) =>
-        (c.approvalStatus || 'approved') === 'approved' &&
+        c.approvalStatus === 'approved' &&
+        (c.windowConfirmed === true || c.isContinuous === true) &&
+        c.dataSource !== 'editorial_seed' &&
+        c.dataSource !== 'demo' &&
         !c.isDeleted &&
         !c.isDemo &&
         !c.isHidden
@@ -646,6 +653,150 @@ async function startServer() {
       res.status(502).json({
         error: `Không thể chấm điểm bài phỏng vấn lúc này (${message.slice(0, 120)}).`,
       });
+    }
+  });
+
+  // Trusted server clock endpoint for Asia/Ho_Chi_Minh admission window evaluation
+  app.get('/api/catalog/time', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      serverNowIso: new Date().toISOString(),
+      timezone: 'Asia/Ho_Chi_Minh',
+      source: 'server',
+    });
+  });
+
+  // Server-side partner plan entitlement evaluator (sandbox-safe; never bills)
+  app.post('/api/partner/check-entitlement', (req, res) => {
+    const body = (req.body || {}) as {
+      tier?: string;
+      resource?: string;
+      metric?: string;
+      currentUsage?: number;
+      usage?: { programsCount?: number; branchesCount?: number; counselorsCount?: number };
+    };
+    const validTiers = new Set(['free', 'pro', 'business', 'enterprise']);
+    const validResources = new Set(['program', 'branch', 'counselor', 'analytics', 'qr', 'campaigns', 'api']);
+    const resourceAlias: Record<string, string> = {
+      programs: 'program',
+      branches: 'branch',
+      counselors: 'counselor',
+    };
+    const rawResource = body.resource || body.metric || '';
+    const resource = resourceAlias[rawResource] || rawResource;
+    if (!body.tier || !validTiers.has(body.tier)) {
+      res.status(400).json({ error: 'Gói đối tác không hợp lệ.' });
+      return;
+    }
+    if (!validResources.has(resource)) {
+      res.status(400).json({ error: 'Chỉ số quyền hạn không hợp lệ.' });
+      return;
+    }
+    const usage = {
+      programsCount: Number(body.usage?.programsCount ?? (resource === 'program' ? body.currentUsage : 0)) || 0,
+      branchesCount: Number(body.usage?.branchesCount ?? (resource === 'branch' ? body.currentUsage : 0)) || 0,
+      counselorsCount: Number(body.usage?.counselorsCount ?? (resource === 'counselor' ? body.currentUsage : 0)) || 0,
+    };
+    const result = checkPlanEntitlement(
+      body.tier as PartnerPlanTier,
+      usage,
+      resource as 'program' | 'branch' | 'counselor' | 'analytics' | 'qr' | 'campaigns' | 'api'
+    );
+    res.json({ ...result, billingActive: false });
+  });
+
+  // Server-side Gemini natural-language course search -> editable filters + grounded course IDs
+  const NATURAL_SEARCH_SCHEMA = {
+    type: 'object',
+    properties: {
+      searchQuery: { type: 'string' },
+      selectedProgramType: {
+        type: 'string',
+        enum: ['all', 'chung-chi', 'chuyen-de', 'he-dao-tao', 'ky-nang'],
+      },
+      selectedEducationLevel: {
+        type: 'string',
+        enum: [
+          'all', 'mam-non', 'tieu-hoc', 'thcs', 'thpt', 'gdtx', 'so-cap',
+          'trung-cap', 'cao-dang', 'dai-hoc', 'sau-dai-hoc', 'ngan-han',
+          'chung-chi', 'du-hoc', 'doanh-nghiep',
+        ],
+      },
+      radiusFilter: { type: 'string', enum: ['all', 'online', '2', '5', '10', '20'] },
+      maxTuitionVnd: { type: 'number' },
+      onlyRecruiting: { type: 'boolean' },
+      explanation: { type: 'string' },
+      suggestedCourseIds: { type: 'array', items: { type: 'string' } },
+    },
+    required: ['searchQuery', 'selectedProgramType', 'selectedEducationLevel', 'radiusFilter', 'onlyRecruiting', 'explanation', 'suggestedCourseIds'],
+  };
+
+  app.post('/api/ai/natural-search', async (req, res) => {
+    const body = (req.body || {}) as {
+      query?: string;
+      consentGiven?: boolean;
+      catalogSummary?: Array<{ id: string; title: string; institution?: string; tuitionVnd?: number; city?: string; isOnline?: boolean }>;
+    };
+    if (body.consentGiven !== true) {
+      res.status(400).json({ error: 'Cần xác nhận đồng ý gửi câu truy vấn tìm kiếm tới dịch vụ AI.' });
+      return;
+    }
+    const query = typeof body.query === 'string' ? body.query.trim() : '';
+    if (query.length < 3 || query.length > 300) {
+      res.status(400).json({ error: 'Câu hỏi tìm kiếm cần từ 3 đến 300 ký tự.' });
+      return;
+    }
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'Chưa cấu hình GEMINI_API_KEY trên máy chủ. Bạn vẫn có thể dùng bộ lọc từ khóa trực tiếp.',
+      });
+      return;
+    }
+
+    const safeCatalog = Array.isArray(body.catalogSummary)
+      ? body.catalogSummary
+          .filter((item) => item && typeof item.id === 'string' && typeof item.title === 'string')
+          .slice(0, 60)
+          .map((item) => ({
+            id: item.id.slice(0, 80),
+            title: item.title.slice(0, 120),
+            institution: typeof item.institution === 'string' ? item.institution.slice(0, 80) : '',
+            tuitionVnd: typeof item.tuitionVnd === 'number' ? item.tuitionVnd : -1,
+            city: typeof item.city === 'string' ? item.city.slice(0, 40) : '',
+            isOnline: Boolean(item.isOnline),
+          }))
+      : [];
+    const allowedIds = new Set(safeCatalog.map((c) => c.id));
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+
+    try {
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        store: false,
+        system_instruction:
+          'Bạn là bộ phân tích câu tìm kiếm khóa học tiếng Việt cho Học Hành Asia. Chỉ trả về JSON đúng schema. Chỉ được chọn suggestedCourseIds có thật trong catalogSummary. Không tự bịa khóa học hoặc học phí.',
+        input: JSON.stringify({ query, catalogSummary: safeCatalog }),
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: NATURAL_SEARCH_SCHEMA,
+        },
+      });
+      const text = extractInteractionText(interaction);
+      if (!text) {
+        res.status(502).json({ error: 'Dịch vụ AI không trả về dữ liệu phân tích.' });
+        return;
+      }
+      const parsed = JSON.parse(text);
+      res.json(sanitizeNaturalSearchResult(parsed, allowedIds, query));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Lỗi kết nối dịch vụ AI.';
+      res.status(502).json({ error: `Không thể phân tích câu tìm kiếm lúc này (${message.slice(0, 100)}).` });
     }
   });
 

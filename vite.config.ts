@@ -39,6 +39,24 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    build: {
+      chunkSizeWarningLimit: 700,
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (id.includes('node_modules/firebase/')) return 'vendor-firebase';
+            if (id.includes('node_modules/lucide-react/')) return 'vendor-icons';
+            if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) {
+              return 'vendor-react';
+            }
+            if (id.includes('/src/data/realCoursesExpansion')) return 'data-reference-catalog';
+            if (id.includes('/src/data/dailyNewsData') || id.includes('/src/data/educationData')) {
+              return 'data-editorial';
+            }
+          },
+        },
+      },
+    },
     server: {
       // Allow dynamic cloud/Vercel sandbox & preview hosts (*.vercel.run, *.vercel.app, custom domains).
       allowedHosts: true as const,

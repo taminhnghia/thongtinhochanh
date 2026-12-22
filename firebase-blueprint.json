@@ -65,7 +65,7 @@
         },
         "role": {
           "type": "string",
-          "enum": ["super_admin", "editor", "school_manager", "learner"]
+          "enum": ["super_admin", "editor", "school_manager", "counselor", "parent", "learner"]
         },
         "managedInstitutionId": {
           "type": "string",
@@ -342,8 +342,16 @@
         },
         "approvalStatus": {
           "type": "string",
-          "enum": ["approved", "pending", "rejected"]
+          "enum": ["approved", "pending", "rejected", "draft", "expired", "flagged"]
         },
+        "windowConfirmed": { "type": "boolean" },
+        "openAtTs": { "type": "string", "format": "date-time" },
+        "closeAtTs": { "type": "string", "format": "date-time" },
+        "officialSourceUrl": { "type": "string", "maxLength": 300 },
+        "windowEvidenceNote": { "type": "string", "maxLength": 400 },
+        "feeRefundPolicy": { "type": "string", "maxLength": 400 },
+        "extraFeesNote": { "type": "string", "maxLength": 300 },
+        "instructorSummary": { "type": "string", "maxLength": 300 },
         "createdBy": {
           "type": "string",
           "maxLength": 128
@@ -443,8 +451,18 @@
         },
         "status": {
           "type": "string",
-          "enum": ["new", "contacted", "enrolled", "cancelled"]
+          "enum": [
+            "new", "assigned", "contacted", "scheduled", "submitted",
+            "needs_docs", "reviewing", "enrolled", "rejected",
+            "withdrawn", "transferred", "cancelled"
+          ]
         },
+        "intent": {
+          "type": "string",
+          "enum": ["consult", "callback", "trial", "visit", "hold", "application", "enroll", "waitlist"]
+        },
+        "childProfileId": { "type": "string", "maxLength": 128 },
+        "applicationShareId": { "type": "string", "maxLength": 128 },
         "staffNote": {
           "type": "string",
           "maxLength": 400
@@ -646,12 +664,51 @@
         "entityId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "action": { "type": "string", "maxLength": 80 },
         "actorUid": { "type": "string", "maxLength": 128 },
-        "actorRole": { "type": "string", "enum": ["super_admin", "editor", "school_manager", "learner"] },
+        "actorRole": { "type": "string", "enum": ["super_admin", "editor", "school_manager", "counselor", "parent", "learner"] },
         "institutionId": { "type": "string", "maxLength": 64 },
         "reason": { "type": "string", "maxLength": 400 },
         "createdAtIso": { "type": "string", "maxLength": 40 }
       },
       "required": ["entityType", "entityId", "action", "actorUid", "actorRole", "createdAtIso"]
+    },
+    "ChildProfile": {
+      "title": "ChildProfile",
+      "description": "Parent-owned student profile used for selective multi-school applications.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "parentUid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "educationLevel": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "parentUid", "displayName", "updatedAt"]
+    },
+    "ApplicationShare": {
+      "title": "ApplicationShare",
+      "description": "Immutable per-school snapshot of parent-approved profile fields and documents, revocable anytime.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "parentUid": { "type": "string", "maxLength": 128 },
+        "childProfileId": { "type": "string", "maxLength": 128 },
+        "institutionId": { "type": "string", "maxLength": 64 },
+        "courseId": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["active", "needs_docs", "withdrawn", "revoked"] }
+      },
+      "required": ["id", "parentUid", "childProfileId", "institutionId", "courseId", "status"]
+    },
+    "PartnerSubscription": {
+      "title": "PartnerSubscription",
+      "description": "Sandbox-safe partner entitlement plan (billingActive always false).",
+      "type": "object",
+      "properties": {
+        "institutionId": { "type": "string", "maxLength": 64 },
+        "tier": { "type": "string", "enum": ["free", "pro", "business", "enterprise"] },
+        "status": { "type": "string", "enum": ["active", "sandbox", "grace"] },
+        "billingActive": { "type": "boolean" }
+      },
+      "required": ["institutionId", "tier", "status", "billingActive"]
     }
   },
   "firestore": {
@@ -690,6 +747,18 @@
     "/courseReviews/{reviewId}": {
       "schema": { "$ref": "#/entities/CourseReview" },
       "description": "Public learner reviews and Q&A per course with official replies from school managers or editors."
+    },
+    "/childProfiles/{childId}": {
+      "schema": { "$ref": "#/entities/ChildProfile" },
+      "description": "Parent-owned student profiles strictly isolated to owner parent UID and super admin."
+    },
+    "/applicationShares/{shareId}": {
+      "schema": { "$ref": "#/entities/ApplicationShare" },
+      "description": "Revocable per-school immutable snapshots of consented child profile fields."
+    },
+    "/partnerSubscriptions/{instId}": {
+      "schema": { "$ref": "#/entities/PartnerSubscription" },
+      "description": "Sandbox-safe partner entitlement tiers managed by super admin with billingActive locked false."
     }
   }
 }

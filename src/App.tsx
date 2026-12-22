@@ -88,6 +88,7 @@ import {
   deleteCourseInFirestore,
   ensureUserProfile,
   fetchEffectiveUserRole,
+  fetchServerClockIso,
   loadPublicCatalog,
   loadRegistrationsFromFirestore,
   saveInstitutionInFirestore,
@@ -130,10 +131,8 @@ import {
   updateDocumentMeta,
 } from './utils/appRouting';
 import {
-  computeCatalogMetrics,
   EDUCATION_LEVEL_LABELS,
-  inferEducationLevel,
-  matchesCatalogFilter,
+  selectCatalogSnapshot,
 } from './utils/catalogCounting';
 import { calculateDistanceKm } from './utils/distance';
 import { AsyncSessionEpoch } from './utils/submissionGuard';
@@ -321,11 +320,14 @@ export default function App() {
   const [isFirestoreLive, setIsFirestoreLive] = useState(false);
   const [isCompleteCourses, setIsCompleteCourses] = useState(true);
   const [isCompleteInstitutions, setIsCompleteInstitutions] = useState(true);
-  const [showReferenceCatalog, setShowReferenceCatalog] = useState(false);
+  // Temporarily open all 229 reference courses & 70 institutions for preview while keeping official live counts strictly separated
+  const [showReferenceCatalog, setShowReferenceCatalog] = useState(true);
   const [catalogLoadState, setCatalogLoadState] = useState<CatalogLoadState>('loading');
   const [catalogError, setCatalogError] = useState('');
   const [hasMoreCourses, setHasMoreCourses] = useState(false);
   const [catalogClockIso, setCatalogClockIso] = useState(() => new Date().toISOString());
+  const [clockSource, setClockSource] = useState<'server' | 'device'>('device');
+  const clockOffsetMsRef = useRef(0);
 
   // Local editorial/reference state (never silently mixed into live Firestore counts)
   const [localCourses, setLocalCourses] = useState<CourseProgram[]>(() =>
@@ -566,15 +568,27 @@ export default function App() {
     refreshPublicCatalog();
   }, [refreshPublicCatalog]);
 
-  // Keep recruiting window clock live even when user makes no interactions
+  // Keep recruiting window clock synced with server time (Asia/Ho_Chi_Minh) even without user interactions
   useEffect(() => {
-    const tick = () => setCatalogClockIso(new Date().toISOString());
+    let active = true;
+    const syncServerClock = async () => {
+      const clock = await fetchServerClockIso();
+      if (!active) return;
+      clockOffsetMsRef.current = clock.offsetMs;
+      setClockSource(clock.source);
+      setCatalogClockIso(clock.iso);
+    };
+    syncServerClock();
+    const tick = () => {
+      setCatalogClockIso(new Date(Date.now() + clockOffsetMsRef.current).toISOString());
+    };
     const id = window.setInterval(tick, 60_000);
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') tick();
+      if (document.visibilityState === 'visible') syncServerClock();
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      active = false;
       window.clearInterval(id);
       document.removeEventListener('visibilitychange', onVisibility);
     };
@@ -941,36 +955,65 @@ export default function App() {
     });
   }, [allCourses, activeInstitutions, learnerLocation]);
 
+  // SINGLE authoritative V5.0 selector ensuring parity across Hero counters, list, level counts, and map
+  const activeSourceMode: 'official' | 'reference' = usingReferenceCatalog ? 'reference' : 'official';
+
+  const catalogSnapshot = useMemo(
+    () =>
+      selectCatalogSnapshot(
+        allCoursesWithDistance,
+        activeInstitutions,
+        {
+          searchQuery,
+          selectedProgramType,
+          selectedInstitutionId,
+          selectedCategoryId,
+          selectedSubcategory,
+          selectedEducationLevel,
+          radiusFilter,
+          hasUserSelectedLocation,
+          sourceMode: activeSourceMode,
+          onlyRecruiting: !usingReferenceCatalog,
+        },
+        catalogClockIso
+      ),
+    [
+      allCoursesWithDistance,
+      activeInstitutions,
+      searchQuery,
+      selectedProgramType,
+      selectedInstitutionId,
+      selectedCategoryId,
+      selectedSubcategory,
+      selectedEducationLevel,
+      radiusFilter,
+      hasUserSelectedLocation,
+      activeSourceMode,
+      usingReferenceCatalog,
+      catalogClockIso,
+    ]
+  );
+
+  // Headline platform-wide counters computed strictly from official live recruiting rows
   const catalogMetrics = useMemo(
     () =>
-      computeCatalogMetrics(
+      selectCatalogSnapshot(
         allCoursesWithDistance,
         activeInstitutions,
         {
           searchQuery: '',
+          sourceMode: 'official',
           onlyRecruiting: true,
         },
         catalogClockIso
-      ),
+      ).metrics,
     [allCoursesWithDistance, activeInstitutions, catalogClockIso]
   );
 
-  // Shared filter predicate for list rendering AND counts
+  // List matches the exact same snapshot & activeSourceMode
   const filteredCourses = useMemo(() => {
-    const filtered = allCoursesWithDistance.filter((course) =>
-      matchesCatalogFilter(course, {
-        searchQuery,
-        selectedProgramType,
-        selectedInstitutionId,
-        selectedCategoryId,
-        selectedSubcategory,
-        selectedEducationLevel,
-        radiusFilter,
-        hasUserSelectedLocation,
-      })
-    );
-
-    return filtered.sort((a, b) => {
+    const sorted = [...catalogSnapshot.items];
+    return sorted.sort((a, b) => {
       if (sortMode === 'distance' && hasUserSelectedLocation) {
         const distA = a.isOnline ? 9999 : a.distanceKm;
         const distB = b.isOnline ? 9999 : b.distanceKm;
@@ -985,43 +1028,33 @@ export default function App() {
       }
       return (b.viewEventCount || 0) - (a.viewEventCount || 0);
     });
-  }, [
-    allCoursesWithDistance,
-    searchQuery,
-    selectedProgramType,
-    selectedInstitutionId,
-    selectedCategoryId,
-    selectedSubcategory,
-    selectedEducationLevel,
-    radiusFilter,
-    hasUserSelectedLocation,
-    sortMode,
-  ]);
+  }, [catalogSnapshot.items, sortMode, hasUserSelectedLocation]);
 
+  // Education-level pill counts come from the same sourceMode (without level filter applied)
   const { educationLevelCounts, totalForEducationLevels } = useMemo(() => {
-    const counts: Partial<Record<EducationLevel, number>> = {};
-    let total = 0;
-    for (const c of allCoursesWithDistance) {
-      if (
-        !matchesCatalogFilter(c, {
-          searchQuery,
-          selectedProgramType,
-          selectedInstitutionId,
-          selectedCategoryId,
-          selectedSubcategory,
-          radiusFilter,
-          hasUserSelectedLocation,
-        })
-      ) {
-        continue;
-      }
-      const lvl = inferEducationLevel(c);
-      counts[lvl] = (counts[lvl] || 0) + 1;
-      total += 1;
-    }
-    return { educationLevelCounts: counts, totalForEducationLevels: total };
+    const levelSnapshot = selectCatalogSnapshot(
+      allCoursesWithDistance,
+      activeInstitutions,
+      {
+        searchQuery,
+        selectedProgramType,
+        selectedInstitutionId,
+        selectedCategoryId,
+        selectedSubcategory,
+        radiusFilter,
+        hasUserSelectedLocation,
+        sourceMode: activeSourceMode,
+        onlyRecruiting: !usingReferenceCatalog,
+      },
+      catalogClockIso
+    );
+    return {
+      educationLevelCounts: levelSnapshot.educationLevelCounts,
+      totalForEducationLevels: levelSnapshot.totalForEducationLevels,
+    };
   }, [
     allCoursesWithDistance,
+    activeInstitutions,
     searchQuery,
     selectedProgramType,
     selectedInstitutionId,
@@ -1029,6 +1062,9 @@ export default function App() {
     selectedSubcategory,
     radiusFilter,
     hasUserSelectedLocation,
+    activeSourceMode,
+    usingReferenceCatalog,
+    catalogClockIso,
   ]);
 
   const hasActiveFilters =
@@ -1727,6 +1763,8 @@ export default function App() {
             <AdminCms
               user={user}
               authReady={authReady}
+              clockSource={clockSource}
+              nowUtcIso={catalogClockIso}
               effectiveRole={effectiveRole}
               isFirestoreSeeded={isFirestoreSeeded}
               catalogLoadState={catalogLoadState}
@@ -2493,6 +2531,7 @@ export default function App() {
         user={user}
         effectiveRole={effectiveRole}
         isFirestoreSeeded={isFirestoreSeeded}
+        isReferenceMode={usingReferenceCatalog}
         onSignIn={handleSignIn}
         onToggleSave={handleToggleSave}
         onOpenSchoolSubpage={openSchoolSubpage}

@@ -65,8 +65,16 @@ const INSTITUTION_TYPES: Institution['type'][] = [
 
 const REG_STATUS_LABELS: Record<RegistrationStatus, string> = {
   new: 'Mới nhận',
+  assigned: 'Đã phân công',
   contacted: 'Đã liên hệ',
+  scheduled: 'Đã hẹn lịch',
+  submitted: 'Đã nộp hồ sơ',
+  needs_docs: 'Cần bổ sung',
+  reviewing: 'Đang xét duyệt',
   enrolled: 'Đã ghi danh',
+  rejected: 'Từ chối',
+  withdrawn: 'Đã rút hồ sơ',
+  transferred: 'Chuyển đợt',
   cancelled: 'Đã hủy',
 };
 
