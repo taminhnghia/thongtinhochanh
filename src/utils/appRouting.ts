@@ -49,6 +49,12 @@ export function parseAppRoute(
     if (clean === '/ho-so-hoc-tap') {
       return { view: 'passport', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
     }
+    if (clean === '/doi-tac') {
+      return { view: 'partner-portal', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
+    }
+    if (clean === '/dang-nhu-cau') {
+      return { view: 'requests', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
+    }
     if (clean === '/cong-truong' || clean === '/gian-hang') {
       return { view: 'storefront', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
     }
@@ -110,6 +116,10 @@ export function buildShareablePath(view: AppView, entityId?: string | null): str
       return '/lo-trinh-ai';
     case 'passport':
       return '/ho-so-hoc-tap';
+    case 'partner-portal':
+      return '/doi-tac';
+    case 'requests':
+      return '/dang-nhu-cau';
     case 'storefront':
       return safeId ? `/cong-truong/${safeId}` : '/cong-truong';
     case 'school':

@@ -1,21 +1,39 @@
-# Backend Runtime & Vercel Adapter Notes
+# Backend Runtime & Vercel Serverless Parity (`v7.0.0-rc1`)
 
-`server.ts` is the canonical Express + Vite backend runtime for Học Hành Asia and provides:
+Toàn bộ logic backend dùng chung được hợp nhất tại **`src/server/sharedHandlers.ts`** và được tái sử dụng trực tiếp bởi cả:
+1. **Express + Vite runtime (`server.ts`)** — chạy cục bộ / Cloud Run / Node.js server (`npm run dev`, `npm start`).
+2. **9 Vercel Serverless Functions (`api/**`)** — wrapper mỏng gọi thẳng `sharedHandlers.ts` (không nhân đôi logic nghiệp vụ).
 
-- `GET /api/catalog/time` — Trusted server clock (`Asia/Ho_Chi_Minh`)
-- `POST /api/partner/check-entitlement` — Partner tier entitlement evaluation (`billingActive: false`)
-- `POST /api/ai/natural-search` — Consent-gated Gemini (`gemini-helium`, `store: false`) natural-language search filter parser
-- `POST /api/ai/skill-gap` — Consent-gated skill-gap advisor
-- `POST /api/ai/interview-feedback` — Interview feedback endpoint
-- `GET /sitemap.xml` & `GET /robots.txt` — Dynamic official SEO endpoints
-- Catch-all `ALL /api/*` returning JSON `404` (never SPA HTML)
+---
 
-## Deployment Parity Caveat
+## 1. Danh sách 9 endpoint đồng bộ Express ↔ Vercel
 
-`vercel.json` currently excludes `/api/` from the SPA rewrite (`source: "/((?!api/).*)"`) so unknown API routes do not return `index.html`. However, **static Vite deploys on Vercel do NOT automatically execute `server.ts`**.
+| Route công khai | Method | Vercel Function | Handler dùng chung (`src/server/sharedHandlers.ts`) | Chức năng & Bảo vệ |
+| --- | --- | --- | --- | --- |
+| `/api/catalog/time` | `GET` | `api/catalog/time.ts` (+ alias `api/catalog-time.ts`) | `handleCatalogTime` | Đồng hồ server `Asia/Ho_Chi_Minh`, `Cache-Control: no-store` |
+| `/api/v6/taxonomy` | `GET` | `api/v6/taxonomy.ts` (+ alias `api/v6-taxonomy.ts`) | `handleTaxonomy` | Hệ sinh thái 16 nhóm ngành `HH01–HH16`, `version: "v7.0.0-rc1"`, `livePaymentsEnabled: false`, trạng thái `aiConfigured` |
+| `/api/ai/learning-navigator` | `POST` | `api/ai/learning-navigator.ts` | `handleLearningNavigator` | Consent-gated (`consentGiven: true`), rate limit, timeout 25s, gọi Gemini server-side hoặc fallback `rule_based_fallback` minh bạch |
+| `/api/ai/natural-search` | `POST` | `api/ai/natural-search.ts` | `handleNaturalSearch` | Consent-gated, phân tích ngôn ngữ tự nhiên sang bộ lọc catalog |
+| `/api/ai/skill-gap` | `POST` | `api/ai/skill-gap.ts` | `handleSkillGap` | Consent-gated, yêu cầu ≥ 20 ký tự mô tả CV/JD |
+| `/api/ai/mock-interview` | `POST` | `api/ai/mock-interview.ts` | `handleMockInterview` | Sinh câu hỏi & đánh giá câu trả lời phỏng vấn có timeout 25s |
+| `/api/partner/check-entitlement` | `POST` | `api/partner/check-entitlement.ts` | `handlePartnerEntitlement` | Kiểm tra hạn mức gói `free`/`pro`/`business`/`enterprise` (`billingActive: false`) |
+| `/sitemap.xml` | `GET` | `api/sitemap.ts` (rewrite trong `vercel.json`) | `buildSitemapXml` | Sitemap động gồm cả các route V6–V7 (`/lai-xe`, `/hoc-nghe`, `/nghiep-vu`, `/chung-chi`, `/lo-trinh-ai`, `/doi-tac`, `/dang-nhu-cau`) |
+| `/robots.txt` | `GET` | `api/robots.ts` (rewrite trong `vercel.json`) | `buildRobotsTxt` | `Disallow: /cms`, `/api/`, `/ho-so-hoc-tap` |
 
-To serve `/api/*`, `/sitemap.xml`, and `/robots.txt` on Vercel, deploy either:
-1. A Node.js host running `npm run build && npm start` (`node server.ts` or compiled `tsx server.ts`), OR
-2. Thin Vercel Serverless Functions inside `api/` that reuse the pure helpers in `src/utils/partnerPlans.ts` and `src/utils/naturalSearchParser.ts`.
+Catch-all `ALL /api/*` trong `server.ts` được đặt **sau** toàn bộ 7 route `/api/*` và trả JSON `404` (không bao giờ trả SPA HTML).
 
-Status in V5.0 RC1: Express runtime verified locally; **Vercel serverless runtime NOT yet verified against a staging deployment**.
+---
+
+## 2. Cơ chế an toàn dùng chung
+
+- **API key chỉ ở server:** `GEMINI_API_KEY` chỉ được đọc trong `src/server/sharedHandlers.ts` (không bundle ra client).
+- **Rate limiting:** sliding-window limiter theo IP trên mỗi instance (cần Redis/KV nếu mở rộng multi-region production).
+- **Timeout guard:** bao bọc lời gọi AI bằng giới hạn `25s`, trả HTTP `504` khi quá hạn thay vì treo kết nối.
+- **Security headers (Express):** `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, và `X-Robots-Tag: noindex, nofollow` trên `/cms`, `/api/*`, `/ho-so-hoc-tap`.
+
+---
+
+## 3. Trạng thái kiểm chứng
+
+- **Express (`server.ts`):** Đã kiểm chứng live `curl` trên `http://127.0.0.1:3000` (xem `TEST_PLAN.md`).
+- **Vercel Serverless Functions (`api/**`):** Đã triển khai mã nguồn đồng bộ và cấu hình `vercel.json`, **chưa smoke-test trên một deployment Vercel staging thực tế**.

@@ -1,30 +1,40 @@
-# Changelog
+# Changelog — Học Hành Asia
 
-## `v6.0.0-rc1` (22/12/2026) — Unified Education Super Platform
-- **Hệ sinh thái 16 nhóm ngành (`HH01–HH16`)**: bổ sung danh mục đa cấp, thuộc tính động và bộ lọc trong `src/data/v6EcosystemData.ts`, mở rộng động từ **Admin CMS → Hệ sinh thái** (`EcosystemGovernancePanel.tsx`).
-- **Driving Academy (`/lai-xe`)**: phân tích chi phí từng hạng bằng, luyện thi lý thuyết có nguồn/phiên bản/cảnh báo không phải đề chính thức, mô phỏng phản xạ tình huống, quản lý lịch tập lái theo UID + tải nhắc lịch `.ics`.
-- **Vocational Academy (`/hoc-nghe`)**: 12 nhóm nghề thực hành kèm chi tiết đầu ra, thời lượng, thiết bị, yêu cầu đầu vào và liên kết định hướng AI.
-- **Professional Academy (`/nghiep-vu`)**: 12 nhóm nghiệp vụ phân tách rõ 4 cấp pháp lý (kỹ năng, chứng nhận hoàn thành, chứng chỉ chuyên môn, chứng chỉ hành nghề).
-- **Certification Center (`/chung-chi`)**: tra cứu lịch/thời hạn/gia hạn, đối soát mã chứng chỉ phát hành trong nền tảng, tải `.ics` nhắc hạn; tuyệt đối không mô phỏng chứng chỉ nhà nước.
-- **AI Learning Navigator (`/lo-trinh-ai`)**: endpoint `POST /api/ai/learning-navigator` (Gemini `gemini-helium`, `store: false`, bắt buộc `consentGiven: true`) trả lộ trình 7 bước, chỉ gợi ý `suggestedCourseIds` từ catalog truyền lên và phân nhãn `verified` / `reference` / `outdated_or_unverified`.
-- **Learning Passport 360 (`/ho-so-hoc-tap`)**: nâng cấp bản in tóm tắt CV và adapter tích hợp tách rời (`ViecAI`, `NEXO ERP`, `VinaOffice`) đều yêu cầu đồng ý người dùng.
-- **So sánh khóa học 2–4 khóa**: nâng giới hạn khay so sánh lên 4 khóa, bổ sung đối chiếu học phí niêm yết, ghi chú phí phát sinh (`extraFeesNote`) và chính sách hoàn phí (`feeRefundPolicy`).
-- **Trang chủ & Navigation**: thêm `EcosystemIntentStrip` với 10 nhu cầu học thực tế + Mega Menu `Hệ sinh thái` gọn trên `Header.tsx`.
-- **API & Server**: thêm `GET /api/v6/taxonomy`, `POST /api/ai/learning-navigator`, Vercel serverless handlers (`/api/catalog-time.ts`, `/api/v6-taxonomy.ts`), cập nhật `/sitemap.xml` bổ sung 5 route mới và **di chuyển catch-all 404 `/api/*` xuống sau toàn bộ endpoint API** để tránh chặn nhầm 404.
-- **Bảo mật & Rules**: mở rộng không phá hủy `firestore.rules`, `firebase-blueprint.json`, `firestore.indexes.json` cho `educationCategories`, `drivingPracticeBookings`, `learningPassports`, `verificationRecords`, `featureFlags` (khóa `livePaymentsEnabled == false`).
-- **Tương thích helpers**: bổ sung `downloadCustomIcs` trong `src/utils/exportTools.ts`, sửa tham số `readScopedStorage`/`writeScopedStorage` trong `DrivingAcademyHub.tsx`, dùng field sẵn có trong `CompareBar.tsx` để `tsc --noEmit` đạt 0 lỗi.
-- **Kiểm thử**: mở rộng bộ unit test từ 19 lên **22/22 pass**.
+## `v7.0.0-rc1` (2026-12-22) — Nâng cấp V6.1–V7.0: Backend Parity, Dynamic Academy, Partner Portal, Request Marketplace & Ecosystem
 
-## `v5.0.0-rc1`
-- Tách bạch rõ nguồn live / biên tập / demo; chuẩn hóa bộ đếm `matchesCatalogFilter` và thời gian máy chủ (`/api/catalog/time`).
-- Bổ sung hồ sơ gia đình (nhiều phụ huynh, nhiều con, chia sẻ có chọn lọc & thu hồi quyền), CRM mở rộng RBAC, waitlist vs hold, idempotency ràng buộc nội dung.
-- Bổ sung `/api/partner/check-entitlement` (`billingActive: false`), `/api/ai/natural-search` (consent bắt buộc), dry-run migration (`scripts/migrateCatalogDryRun.ts`).
-- Giữ nguyên chế độ mở tạm toàn bộ dữ liệu tham khảo (`showReferenceCatalog = true`) theo yêu cầu người dùng.
+### V6.1 — Vercel & Express Shared Backend Parity (P0)
+- Hợp nhất toàn bộ logic API và SEO vào `src/server/sharedHandlers.ts` (sliding-window rate limit, timeout 25s, validate input, consent guard, `GEMINI_API_KEY` server-only, fallback quy tắc minh bạch).
+- Bổ sung 9 Vercel Serverless Functions mỏng tại `api/` đồng bộ hoàn toàn với Express `server.ts`: `/api/catalog/time`, `/api/v6/taxonomy`, `/api/ai/learning-navigator`, `/api/ai/natural-search`, `/api/ai/skill-gap`, `/api/ai/mock-interview`, `/api/partner/check-entitlement`, `/sitemap.xml`, `/robots.txt` (kèm rewrites trong `vercel.json`).
+- Khắc phục triệt để thứ tự catch-all `ALL /api/*` trong `server.ts`; thêm header bảo mật (`X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`) và `X-Robots-Tag: noindex, nofollow` cho `/cms`, `/api/*`, `/ho-so-hoc-tap`.
 
-## `v4.1.1`
-- Tách nhỏ `isValidCourse` trong `firestore.rules` để tránh lỗi `Expression is too complex`.
-- Sửa luồng tạo hồ sơ lần đầu (không `getDoc` trước `setDoc` trên ID chưa tồn tại).
-- Loại bỏ fallback `INITIAL_COURSES` khi Firestore rỗng và gỡ mọi chỉ số mô phỏng (`mostViewed` theo index).
-- Bỏ cắt ngọn khi đếm khóa/trường (test 2001 khóa / 1001 trường).
-- Cách ly client storage theo UID (`accountStorage.ts`).
-- Tích hợp thẻ xác minh Google Search Console (`google-site-verification`) vào `index.html`.
+### V6.2 — Master Data V2 & Dynamic Academy Engine
+- Thêm `src/utils/vnDateTime.ts` xử lý ngày hợp lệ theo múi giờ Việt Nam (`Asia/Ho_Chi_Minh`) và `src/data/adminDivisions.ts` (`2026.1-vn-ref`, 8 tỉnh/thành mẫu có phiên bản).
+- Thêm `src/components/DynamicAcademyShell.tsx` làm shell dùng chung cho **Vocational Academy**, **Professional Academy** và **Certification Trust Center** (trust banner, lọc từ khóa + tỉnh thành, ghép khóa học grounded).
+- **Driving Academy Pro:** phân tách `bookingKind` (`self_plan` / `booking_request` / `center_confirmed`), trường giảng viên/xe tập, ngày mặc định hợp lệ theo giờ VN.
+- **Vocational Academy Pro:** so sánh 2–3 ngành nghề & công cụ tính ngân sách học phí.
+- **Certification Trust Center:** nhắc hạn theo giờ VN, cam kết không giả lập trạng thái `Verified` từ mã nhập tay.
+
+### V6.3 — Partner Portal & Marketplace 360
+- Thêm `/doi-tac` (`PartnerPortalHub.tsx`): 6 loại hình đối tác, luồng xét duyệt `pending_review`, 3 gói sandbox (`Partner Basic` / `Pro` / `Enterprise`, `billingActive: false`), cô lập dữ liệu theo tenant/UID.
+- Thêm `MarketplaceFlowTracker.tsx`: theo dõi 8 giai đoạn Marketplace 360 và hàm kiểm soát `canSubmitVerifiedReview(stage)`.
+
+### V6.4 — AI Career Intelligence & Learning Passport 360 Pro
+- Mở rộng `AiLearningNavigatorHub.tsx` lên **10 chế độ định hướng**, truyền `mode` về backend và hiển thị nhãn rõ **`Khung theo quy tắc (không dùng AI)`** khi dùng fallback.
+- Bổ sung adapter thứ 4 **ROAR Coffee** cạnh **ViecAI**, **NEXO ERP** và **VinaOffice** trong `LearningPassportHub.tsx` và `v6EcosystemData.ts`.
+
+### V6.5 — Education Request Marketplace, Routing, Mega Menu & SEO
+- Thêm `/dang-nhu-cau` (`EducationRequestMarketplaceHub.tsx`): 5 mẫu nhu cầu, chống spam 15 giây, công tắc đồng ý chia sẻ liên hệ (`contactConsentShared`), cờ phản ánh/khiếu nại.
+- Cập nhật `appRouting.ts`, `Header.tsx` (Mega Menu & mobile drawer), `LanguageContext.tsx` (`"Bạn muốn học gì hôm nay?"` / `"What would you like to learn today?"`).
+- Sitemap động gồm thêm `/doi-tac`, `/dang-nhu-cau`; đặt `noindex, nofollow` cho `/ho-so-hoc-tap`.
+
+### V7.0 — Security Rules, Performance Chunking, Tests & Docs
+- Cập nhật `firestore.rules`, `firestore.indexes.json`, `firebase-blueprint.json` cho 3 collection mới: `educationRequests`, `educationProposals`, `partnerApplications` (giữ nguyên toàn bộ 15 collection cũ, `npx eslint firestore.rules` pass).
+- Tối ưu tách chunk trong `vite.config.ts`: giảm bundle chính `index-*.js` từ **`891.36 kB`** (`198.69 kB` gzip) xuống **`760.73 kB`** (`158.88 kB` gzip) — tiết kiệm **130.63 kB raw / 39.81 kB gzip**.
+- Mở rộng unit tests lên **24/24 PASS** (`npm test`).
+- Bổ sung `ECOSYSTEM_INTEGRATION.md` và đồng bộ toàn bộ 8 tài liệu kỹ thuật.
+
+---
+
+## `v6.0.0-rc1`
+- Ra mắt hệ sinh thái 16 nhóm ngành `HH01–HH16`, Driving/Vocational/Professional/Certification hubs, AI Learning Navigator và Learning Passport 360 (3 adapter ban đầu).
+- Duy trì `showReferenceCatalog = true` (mở tạm dữ liệu tham khảo kèm cảnh báo) và `livePaymentsEnabled = false`.

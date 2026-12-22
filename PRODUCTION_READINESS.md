@@ -1,31 +1,42 @@
-# Production Readiness Checklist (`v6.0.0-rc1`)
+# Production Readiness Checklist — Học Hành Asia (`v7.0.0-rc1`)
 
-> **Trạng thái tổng quan:** `RC1 — Đạt kiểm tra build, TypeScript, ESLint rules, 22/22 unit test & HTTP smoke test dev; CHƯA đủ điều kiện bật thanh toán thật hoặc xác minh live production.`
+Đánh giá trung thực theo **6 nhóm trạng thái bắt buộc** trước khi chuyển sang production thương mại.
 
-## 1. Hạng mục ĐÃ ĐẠT (Verified)
-- [x] `compile_applet` (`vite build`): **PASS** (`2.72s`, xuất `dist/` sạch).
-- [x] `lint_applet` (`tsc --noEmit`): **PASS** (0 lỗi TypeScript).
-- [x] `npx eslint firestore.rules`: **PASS** (exit 0).
-- [x] `npm test` (`tests/catalogAndGuards.test.ts`): **22/22 PASS** (0 fail, 0 skipped).
-- [x] Dev server smoke test (`http://127.0.0.1:3000`):
-  - [x] `GET /api/v6/taxonomy` → **HTTP 200** (`v6.0.0-rc1`, `HH01–HH16`, `livePaymentsEnabled: false`).
-  - [x] `POST /api/ai/learning-navigator` (không `consentGiven`) → **HTTP 400**.
-  - [x] `POST /api/ai/learning-navigator` (`consentGiven: true`) → **HTTP 200** JSON lộ trình grounded từ Gemini (`gemini-helium`, `store: false`), gắn nhãn `verified: false` trung thực cho dữ liệu tham khảo.
-  - [x] `GET /api/catalog/time` → **HTTP 200**.
-  - [x] `GET /api/nonexistent` → **HTTP 404** JSON.
-  - [x] `GET /sitemap.xml` → chứa đầy đủ `/lai-xe`, `/hoc-nghe`, `/nghiep-vu`, `/chung-chi`, `/lo-trinh-ai`.
-- [x] Thẻ `<meta name="google-site-verification" content="QmehEpRVrVxhfMzg8RODfAbrpuTrPwI1wDe1eXZJu0c" />` còn nguyên trong `index.html` (số lần xuất hiện = `1`).
-- [x] Không bịa đặt đánh giá, tỷ lệ có việc làm, đề thi lái xe chính thức hay chứng chỉ cơ quan nhà nước.
-- [x] Monetization khóa cứng **`livePaymentsEnabled: false`** ở cả ứng dụng lẫn `firestore.rules`.
+---
 
-## 2. Blocker & Giới hạn chưa kiểm chứng (Cần xử lý ngoài sandbox)
-- [ ] **`BLOCKED (NO_JAVA)` — Live Firestore Emulator (`npm run test:rules`)**: Container hiện tại không có Java 21 nên chưa chạy kiểm thử giao dịch thực tế trên emulator đối với 16+ kịch bản rules. Cần chạy trên CI hoặc máy có Java 21 trước khi deploy rules.
-- [ ] **Git branch `v6.0` chưa tạo được**: Workspace hiện không có thư mục `.git` (`NO_GIT`). Cần commit/tag thủ công trên repo GitHub gốc `https://github.com/taminhnghia/thongtinhochanh.git`.
-- [ ] **Chưa xác minh số lượng production**: Chưa kết nối/đối soát trực tiếp dữ liệu live trong Firestore production.
-- [ ] **Port các route Node `/api/ai/*`, `/api/partner/*`, `/sitemap.xml` sang Vercel Serverless** (nếu deploy thuần Vercel không kèm backend Node `server.ts`) và map rewrite `/api/catalog/time` ↔ `/api/catalog-time`.
-- [ ] **Chế độ mở tạm xem trước (`showReferenceCatalog = true`)**: Đang bật theo yêu cầu để người dùng xem toàn bộ `229` khóa & `70` đơn vị tham khảo. Trước khi mở tuyển sinh chính thức, cân nhắc chuyển mặc định về `false` khi đã có dữ liệu live đã duyệt.
+## 1. Đã triển khai (Implemented)
+- Hợp nhất backend dùng chung `src/server/sharedHandlers.ts` cho Express (`server.ts`) và 9 Vercel Serverless Functions (`api/**`).
+- Security headers Express (`nosniff`, `Referrer-Policy`, `X-Robots-Tag: noindex, nofollow` trên `/cms`, `/api/*`, `/ho-so-hoc-tap`).
+- `DynamicAcademyShell` cho Vocational/Professional/Certification; Driving Academy Pro (`bookingKind`, giảng viên, xe tập, ngày hợp lệ giờ VN); đơn vị hành chính có phiên bản (`2026.1-vn-ref`).
+- Partner Portal (`/doi-tac`), Marketplace 360 8-stage flow tracker, Education Request Marketplace (`/dang-nhu-cau`), AI Career Intelligence (10 chế độ + rule-based fallback), Learning Passport 360 Pro (4 adapter gồm **ROAR Coffee**).
+- Mega Menu, copy tìm kiếm `"Bạn muốn học gì hôm nay?"`, routing `#/` cũ, song ngữ VI/EN, `google-site-verification` (count = 1).
+- Rules + blueprint + composite indexes cho 3 collection mới (`educationRequests`, `educationProposals`, `partnerApplications`) và tách chunk Vite.
 
-## 3. Kế hoạch rollback
-1. Khôi phục `src/` về bản `v5.0.0-rc1` đã lưu trên GitHub (các collection Firestore V6.0 đều mang tính bổ sung không phá hủy, không ghi đè hay xóa collection cũ).
-2. Không deploy `firestore.rules` mới trước khi `npm run test:rules` chạy xanh trên môi trường có Java 21.
-3. Giữ nguyên `livePaymentsEnabled: false` trong toàn bộ giai đoạn kiểm thử beta.
+## 2. Đã kiểm thử & Đạt (Tested & Passed)
+- `npm test`: **24/24 pass** (0 fail, 0 skipped).
+- `npx eslint firestore.rules`: **exit 0**.
+- `npm run lint` (`tsc --noEmit`): **0 lỗi**.
+- `npm run build` (`vite build`): **PASS**, entry chunk `760.73 kB` (gzip `158.88 kB`), giảm **130.63 kB raw / 39.81 kB gzip** so với `v6.0.0-rc1`.
+- Live `curl` smoke tests trên Express (`http://127.0.0.1:3000`): pass cho `/api/catalog/time`, `/api/v6/taxonomy`, `/api/partner/check-entitlement` (valid 200 & invalid 400), `/api/ai/learning-navigator` (400 thiếu consent & 200 có consent), `/api/ai/natural-search` (200), `/api/ai/skill-gap` (400 validation), `/api/ai/mock-interview` (504 timeout guard), `/api/nonexistent` (404), `/robots.txt`, `/sitemap.xml` và các security headers.
+
+## 3. Đã triển khai nhưng chưa kiểm chứng thực tế (Implemented but Unverified)
+- Thực thi 9 Vercel Serverless Functions trên **môi trường Vercel staging thật**.
+- Kiểm thử E2E Firestore 2 phiên (học viên ↔ trường ↔ quản trị viên) và quy trình tạo yêu cầu → báo giá → duyệt đánh giá xác thực.
+- Đối soát số lượng khóa học/đơn vị đào tạo trên dự án Firebase production.
+- Kiểm thử luồng `rule_based_fallback` trực tiếp trên HTTP khi `GEMINI_API_KEY` để trống (container hiện có `aiConfigured: true`).
+- Rà soát UX/responsive thực tế trên thiết bị di động thật và tốc độ tải Lighthouse.
+
+## 4. Chỉ ở chế độ Sandbox (Sandbox Only)
+- 4 adapter hệ sinh thái (**ViecAI**, **NEXO ERP**, **VinaOffice**, **ROAR Coffee**) mới dừng ở mức interface/consent UI, chưa gọi API live bên ngoài.
+- Chế độ `showReferenceCatalog = true` đang mở tạm để xem trước toàn bộ danh mục tham khảo (`229` khóa học, `70` đơn vị đào tạo) kèm nhãn cảnh báo.
+- 3 gói đối tác (`Partner Basic`, `Partner Pro`, `Partner Enterprise`) đều đặt `billingActive: false`.
+- Rate limiting đang là in-memory trên từng process/instance.
+
+## 5. Bị chặn bởi môi trường (Blocked)
+- **`NO_JAVA`:** thiếu Java 21 nên không chạy được `npm run test:rules` trên live Firestore Emulator.
+- **`NO_GIT`:** workspace không có thư mục `.git` nên không tạo nhánh/commit trong sandbox.
+
+## 6. Chờ kích hoạt thương mại trong tương lai (Future Commercial Activation)
+- **`livePaymentsEnabled: false`** — chưa tích hợp cổng thanh toán, xuất hóa đơn, đối soát hoa hồng hay thu phí lead/subscription.
+- Chưa kết nối chính thức API xác minh chứng chỉ cơ quan nhà nước hoặc đề thi sát hạch lái xe chính thức.
+- Khi chuyển production: tắt chế độ preview mặc định (`showReferenceCatalog = false` khi live data sẵn sàng), nâng cấp rate limiter sang Redis/KV, chạy full emulator rules test trên CI có Java 21, và hoàn tất DPA/bảo mật cho từng adapter đối tác.

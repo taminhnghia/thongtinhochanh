@@ -33,7 +33,9 @@ export type AppView =
   | 'professional'
   | 'certifications'
   | 'ai-navigator'
-  | 'passport';
+  | 'passport'
+  | 'partner-portal'
+  | 'requests';
 
 export type AppRole =
   | 'super_admin'
@@ -1072,7 +1074,7 @@ export interface MonetizationFeatureFlags {
 }
 
 export interface IntegrationAdapterStatus {
-  id: 'viecai' | 'nexo-erp' | 'vinaoffice';
+  id: 'viecai' | 'nexo-erp' | 'vinaoffice' | 'roar-coffee';
   name: string;
   purpose: string;
   status: 'sandbox_ready' | 'not_connected';
@@ -1091,8 +1093,11 @@ export interface LearningRoadmapStep {
 }
 
 export interface LearningNavigatorPlan {
+  mode?: 'ai_live' | 'rule_based_fallback';
+  aiAvailable?: boolean;
   summary: string;
   dataBasisNote: string;
+  estimatedCostNote?: string;
   steps: LearningRoadmapStep[];
   suggestedCourseIds: string[];
 }

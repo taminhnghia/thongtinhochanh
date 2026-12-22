@@ -6,6 +6,8 @@ const VocationalAcademyHub = lazy(() => import('./components/VocationalAcademyHu
 const ProfessionalAcademyHub = lazy(() => import('./components/ProfessionalAcademyHub'));
 const CertificationCenterHub = lazy(() => import('./components/CertificationCenterHub'));
 const AiLearningNavigatorHub = lazy(() => import('./components/AiLearningNavigatorHub'));
+const PartnerPortalHub = lazy(() => import('./components/PartnerPortalHub'));
+const EducationRequestMarketplaceHub = lazy(() => import('./components/EducationRequestMarketplaceHub'));
 import AffiliatePortalHub from './components/AffiliatePortalHub';
 import AiMockInterviewHub from './components/AiMockInterviewHub';
 import AiSkillGapHub from './components/AiSkillGapHub';
@@ -1604,6 +1606,14 @@ export default function App() {
         title: 'Learning Passport 360 — Hồ sơ học tập suốt đời | Học Hành Asia',
         description: 'Quản lý lịch sử học tập, kỹ năng, chứng chỉ QR, tiến độ thực hành và kết nối hệ sinh thái nghề nghiệp.',
       },
+      'partner-portal': {
+        title: 'Cổng Đối tác Giáo dục — Quản lý tuyển sinh | Học Hành Asia',
+        description: 'Đăng ký đối tác đào tạo, xác minh pháp lý, quản lý chi nhánh, khóa học, lịch thực hành và CRM tuyển sinh.',
+      },
+      requests: {
+        title: 'Sàn Đăng Nhu cầu Học tập — Nhận đề xuất | Học Hành Asia',
+        description: 'Đăng nhu cầu học lái xe, học nghề, ngoại ngữ hoặc đào tạo doanh nghiệp và so sánh đề xuất từ đối tác.',
+      },
     };
     const v6Meta = v6MetaMap[appView];
     if (v6Meta) {
@@ -1611,6 +1621,7 @@ export default function App() {
         title: v6Meta.title,
         description: v6Meta.description,
         canonicalPath: buildShareablePath(appView),
+        robots: appView === 'passport' ? 'noindex, nofollow' : undefined,
         jsonLd: null,
       });
       return;
@@ -1950,34 +1961,69 @@ export default function App() {
         ) : appView === 'vocational' ? (
           <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">Đang tải Học viện Nghề…</div>}>
             <VocationalAcademyHub
+              allCourses={allCoursesWithDistance}
               onBackToPortal={() => returnToPortal()}
               onOpenAiNavigator={(goal) => openV6View('ai-navigator', goal)}
               onFilterPortalKeyword={(kw) => applyPortalIntentFilter({ searchKeyword: kw })}
+              onSelectCourse={(c) => setSelectedCourseId(c.id)}
+              onToggleCompare={(c) => handleToggleCompare(c.id)}
+              compareCourseIds={compareCourseIds}
             />
           </Suspense>
         ) : appView === 'professional' ? (
           <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">Đang tải Học viện Nghiệp vụ…</div>}>
             <ProfessionalAcademyHub
+              allCourses={allCoursesWithDistance}
               onBackToPortal={() => returnToPortal()}
               onOpenAiNavigator={(goal) => openV6View('ai-navigator', goal)}
               onFilterPortalKeyword={(kw) => applyPortalIntentFilter({ searchKeyword: kw })}
+              onSelectCourse={(c) => setSelectedCourseId(c.id)}
+              onToggleCompare={(c) => handleToggleCompare(c.id)}
+              compareCourseIds={compareCourseIds}
             />
           </Suspense>
         ) : appView === 'certifications' ? (
           <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">Đang tải Trung tâm Chứng chỉ…</div>}>
             <CertificationCenterHub
               issuedCertificates={issuedCertificates}
+              allCourses={allCoursesWithDistance}
               onBackToPortal={() => returnToPortal()}
               onFilterPortalKeyword={(kw) => applyPortalIntentFilter({ searchKeyword: kw })}
+              onSelectCourse={(c) => setSelectedCourseId(c.id)}
+              onToggleCompare={(c) => handleToggleCompare(c.id)}
+              compareCourseIds={compareCourseIds}
             />
           </Suspense>
         ) : appView === 'ai-navigator' ? (
-          <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">Đang tải AI Learning Navigator…</div>}>
+          <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">Đang tải AI Career Intelligence…</div>}>
             <AiLearningNavigatorHub
               allCourses={allCoursesWithDistance}
               initialGoal={navigatorPresetGoal}
               onBackToPortal={() => returnToPortal()}
               onSelectCourse={(c) => setSelectedCourseId(c.id)}
+            />
+          </Suspense>
+        ) : appView === 'partner-portal' ? (
+          <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">Đang tải Cổng Đối tác…</div>}>
+            <PartnerPortalHub
+              userUid={user?.uid || null}
+              managedInstitutionId={effectiveRole.managedInstitutionId || null}
+              onBackToPortal={() => returnToPortal()}
+              onOpenStorefront={() => openStorefrontView()}
+              onOpenCms={
+                effectiveRole.role === 'super_admin' ||
+                effectiveRole.role === 'editor' ||
+                effectiveRole.role === 'school_manager'
+                  ? () => openCmsView()
+                  : undefined
+              }
+            />
+          </Suspense>
+        ) : appView === 'requests' ? (
+          <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">Đang tải Sàn nhu cầu học tập…</div>}>
+            <EducationRequestMarketplaceHub
+              userUid={user?.uid || null}
+              onBackToPortal={() => returnToPortal()}
             />
           </Suspense>
         ) : appView === 'passport' ? (

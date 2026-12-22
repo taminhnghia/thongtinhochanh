@@ -1,12 +1,18 @@
-import { ArrowLeft, Scale, Sparkles } from 'lucide-react';
+import { Scale } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { PROFESSIONAL_TRACKS } from '../data/v6EcosystemData';
-import { ProfessionalLegalTier } from '../types/education';
+import type { ProfessionalLegalTier } from '../types/education';
+import type { CourseWithDistance } from './CourseBoard';
+import DynamicAcademyShell from './DynamicAcademyShell';
 
 interface ProfessionalAcademyHubProps {
+  allCourses?: CourseWithDistance[];
   onBackToPortal: () => void;
   onOpenAiNavigator: (presetGoal?: string) => void;
   onFilterPortalKeyword: (keyword: string) => void;
+  onSelectCourse?: (course: CourseWithDistance) => void;
+  onToggleCompare?: (course: CourseWithDistance) => void;
+  compareCourseIds?: string[];
 }
 
 const TIER_TABS: Array<{ id: ProfessionalLegalTier | 'all'; label: string }> = [
@@ -18,61 +24,82 @@ const TIER_TABS: Array<{ id: ProfessionalLegalTier | 'all'; label: string }> = [
 ];
 
 export default function ProfessionalAcademyHub({
+  allCourses = [],
   onBackToPortal,
   onOpenAiNavigator,
   onFilterPortalKeyword,
+  onSelectCourse,
+  onToggleCompare,
+  compareCourseIds,
 }: ProfessionalAcademyHubProps) {
   const [tierFilter, setTierFilter] = useState<ProfessionalLegalTier | 'all'>('all');
+  const [query, setQuery] = useState('');
+  const [cityFilter, setCityFilter] = useState('all');
 
-  const tracks = useMemo(
-    () =>
-      tierFilter === 'all'
-        ? PROFESSIONAL_TRACKS
-        : PROFESSIONAL_TRACKS.filter((t) => t.legalTier === tierFilter),
-    [tierFilter]
-  );
+  const tracks = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return PROFESSIONAL_TRACKS.filter((t) => {
+      const tierOk = tierFilter === 'all' || t.legalTier === tierFilter;
+      const qOk =
+        !q ||
+        `${t.name} ${t.summary} ${t.skills.join(' ')} ${t.targetAudience}`.toLowerCase().includes(q);
+      return tierOk && qOk;
+    });
+  }, [tierFilter, query]);
+
+  const matchedCourses = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return allCourses.filter((c) => {
+      const cityOk =
+        cityFilter === 'all'
+          ? true
+          : cityFilter === 'online'
+          ? c.isOnline
+          : c.city === cityFilter;
+      if (!cityOk) return false;
+      const hay = `${c.title} ${c.summary} ${c.subcategory}`.toLowerCase();
+      if (q) return hay.includes(q);
+      return (
+        hay.includes('kế toán') ||
+        hay.includes('nhân sự') ||
+        hay.includes('xuất nhập khẩu') ||
+        hay.includes('logistics') ||
+        hay.includes('dự án') ||
+        hay.includes('sư phạm') ||
+        hay.includes('đấu thầu') ||
+        hay.includes('erp')
+      );
+    });
+  }, [allCourses, cityFilter, query]);
 
   return (
-    <section className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-      <button
-        type="button"
-        onClick={onBackToPortal}
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B8C] hover:text-[#DC2626] mb-4 cursor-pointer"
-      >
-        <ArrowLeft className="w-3.5 h-3.5" />
-        Quay lại trang chủ
-      </button>
-
-      <header className="pb-5 border-b border-[#E2E8F0] flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold text-[#DC2626]">
-            HH05 · Học viện Nghiệp vụ Chuyên môn · Phân biệt rõ 4 bậc pháp lý
-          </p>
-          <h1 className="font-serif text-2xl sm:text-4xl font-bold text-[#0F172A] mt-1 text-balance">
-            Học viện Nghiệp vụ &amp; Quản trị
-          </h1>
-          <p className="text-sm text-[#475569] mt-2 max-w-3xl leading-relaxed">
-            Kế toán, thuế, nhân sự, xuất nhập khẩu, chuỗi cung ứng, đấu thầu, QLDA, QA/QC, sư phạm, bất động sản, bán hàng, tài chính và ERP/CRM.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => onOpenAiNavigator('Nâng cao nghiệp vụ chuyên môn để thăng tiến trong 6 tháng')}
-          className="px-4 py-2.5 text-xs sm:text-sm font-semibold bg-[#0B3B8C] hover:bg-[#092C6B] text-white rounded-lg cursor-pointer inline-flex items-center gap-2 whitespace-nowrap shrink-0 self-start lg:self-auto"
-        >
-          <Sparkles className="w-4 h-4" />
-          Tư vấn lộ trình nghiệp vụ
-        </button>
-      </header>
-
-      <div className="mt-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-4 py-3 text-xs text-[#334155] flex items-start gap-2">
+    <DynamicAcademyShell
+      sectorCode="HH05 · PROFESSIONAL PRO"
+      title="Học viện Nghiệp vụ & Quản trị"
+      subtitle="Kế toán, thuế, nhân sự, xuất nhập khẩu, chuỗi cung ứng, đấu thầu, QLDA, QA/QC, sư phạm, bất động sản, bán hàng, tài chính và ERP/CRM."
+      trustNotice="Phân biệt bắt buộc: Đào tạo kỹ năng ≠ Chứng nhận hoàn thành (do đơn vị đào tạo cấp) ≠ Chứng chỉ chuyên môn ≠ Chứng chỉ hành nghề (do cơ quan/tổ chức đủ thẩm quyền sát hạch theo luật định)."
+      onBack={onBackToPortal}
+      searchValue={query}
+      onSearchChange={setQuery}
+      searchPlaceholder="Tìm nghiệp vụ: kế toán, nhân sự, logistics, đấu thầu, sư phạm..."
+      cityFilter={cityFilter}
+      onCityFilterChange={setCityFilter}
+      onAiTrigger={() => onOpenAiNavigator('Nâng cao nghiệp vụ chuyên môn để thăng tiến trong 6 tháng')}
+      aiTriggerLabel="Tư vấn lộ trình nghiệp vụ"
+      matchedCourses={matchedCourses}
+      onSelectCourse={onSelectCourse}
+      onToggleCompare={onToggleCompare}
+      compareCourseIds={compareCourseIds}
+      headerBadge="4 bậc pháp lý"
+    >
+      <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-4 py-3 text-xs text-[#334155] flex items-start gap-2">
         <Scale className="w-4 h-4 text-[#0B3B8C] shrink-0 mt-0.5" />
         <span>
-          Phân biệt bắt buộc: <strong>Đào tạo kỹ năng</strong> (ứng dụng thực hành) · <strong>Chứng nhận hoàn thành</strong> (do đơn vị đào tạo cấp) · <strong>Chứng chỉ chuyên môn</strong> (khung nghề/quốc tế) · <strong>Chứng chỉ hành nghề</strong> (phải do cơ quan/tổ chức đủ thẩm quyền sát hạch và cấp theo luật định).
+          Mọi thông tin pháp lý và biên độ học phí mang tính hướng dẫn tra cứu — luôn đối chiếu điều kiện sát hạch mới nhất của bộ/ngành chuyên quản trước khi đăng ký lớp ôn thi chứng chỉ hành nghề.
         </span>
       </div>
 
-      <div className="flex items-center gap-1 p-1 bg-[#F1F5F9] rounded-lg mt-5 overflow-x-auto no-scrollbar w-fit max-w-full">
+      <div className="flex items-center gap-1 p-1 bg-[#F1F5F9] rounded-lg overflow-x-auto no-scrollbar w-fit max-w-full">
         {TIER_TABS.map((tab) => (
           <button
             key={tab.id}
@@ -89,7 +116,7 @@ export default function ProfessionalAcademyHub({
         ))}
       </div>
 
-      <div className="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {tracks.map((track) => (
           <article
             key={track.id}
@@ -134,6 +161,6 @@ export default function ProfessionalAcademyHub({
           </article>
         ))}
       </div>
-    </section>
+    </DynamicAcademyShell>
   );
 }

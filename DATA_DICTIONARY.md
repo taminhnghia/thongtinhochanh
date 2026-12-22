@@ -1,55 +1,53 @@
-# Data Dictionary — Học Hành Asia (`v6.0.0-rc1`)
+# Data Dictionary — Học Hành Asia (`v7.0.0-rc1`)
 
 ## 1. Mức độ tin cậy dữ liệu (`DataTrustTier`)
 | Giá trị | Ý nghĩa hiển thị | Quy tắc sử dụng |
 | --- | --- | --- |
-| `verified` | Đã xác minh | Chỉ dùng khi bản ghi đã được duyệt từ nguồn chính thức/Firestore hợp lệ |
+| `verified` | Đã xác minh | Chỉ dùng khi bản ghi được duyệt từ nguồn chính thức/Firestore hợp lệ |
 | `editorial_reference` / `reference` | Biên tập / Tham khảo | Không cộng vào số liệu tuyển sinh thật; luôn gắn nhãn cảnh báo |
-| `outdated_or_unverified` | Chưa cập nhật / Chưa xác minh | Cần đối soát lại trực tiếp với đơn vị đào tạo trước khi quyết định |
+| `outdated_or_unverified` | Chưa cập nhật / Chưa xác minh | Cần đối soát lại trực tiếp với đơn vị đào tạo |
 
 ## 2. Hệ sinh thái 16 nhóm ngành (`educationCategories` / `EducationCategoryRecord`)
-- `id`: `HH01`–`HH16` (có thể thêm mã mới từ CMS).
-- `slug`, `name`, `nameEn`, `group`: định danh đường dẫn, nhãn song ngữ và nhóm phân loại (`academic`, `mobility`, `vocational`, `professional`, `digital`, `language`, `certification`, `business`, `kids`, `life`, `global`, `corporate`).
-- `subcategories[]`: danh mục cấp 2.
-- `dynamicAttributes[]`: thuộc tính đặc thù ngành.
-- `filterKeys[]`: khóa bộ lọc riêng theo ngành.
-- `routeView`: đích điều hướng nội bộ khi nhấn.
-- `enabled`: bật/tắt hiển thị động trên CMS.
+- `id`: `HH01`–`HH16` (mở rộng động từ Admin CMS).
+- `slug`, `name`, `nameEn`, `group`, `subcategories[]`, `dynamicAttributes[]`, `filterKeys[]`, `routeView`, `enabled`.
 
-## 3. Khóa học (`CourseProgram` / `courses`)
+## 3. Đơn vị hành chính có phiên bản (`src/data/adminDivisions.ts`)
+- `ADMIN_DIVISIONS_VERSION`: `'2026.1-vn-ref'`
+- Danh sách 8 tỉnh/thành mẫu kèm quận/phường tham khảo phục vụ lọc địa lý nhất quán trên các Academy hub và Partner Portal.
+
+## 4. Khóa học (`CourseProgram` / `courses`)
 - `id`, `code`, `title`, `institutionId`, `category`, `city`, `address`, `isOnline`.
 - `tuitionVnd`, `tuitionKnown`, `tuitionNote`, `extraFeesNote`, `feeRefundPolicy`.
-- `startDate`, `scheduleText`, `timeSlot`, `duration`, `certificateName`.
-- `approvalStatus`, `windowStartIso`, `windowEndIso`, `windowVerifiedBy`, `isPaused`.
-- *Lưu ý V6.0*: không có trường `extraFeeVnd` hay `refundPolicy`; khay so sánh đọc trực tiếp `extraFeesNote` và `feeRefundPolicy`.
+- `startDate`, `scheduleText`, `timeSlot`, `duration`, `certificateName`, `approvalStatus`, `windowStartIso`, `windowEndIso`, `windowVerifiedBy`, `isPaused`.
 
-## 4. Driving Academy (`DrivingLicenseClass`, `drivingPracticeBookings`)
-- `DrivingLicenseClass`: `code`, `vehicleGroup`, `isUpgrade`, `tuitionRefMinVnd`, `tuitionRefMaxVnd`, `extraFeesRefVnd[]`, `requiredDocuments[]`, `regulationRef`, `version`, `effectiveDate`, `approvalStatus`, `trustTier`.
-- `DrivingPracticeBooking` (`/drivingPracticeBookings`): lưu lịch tập lái theo `ownerUid`, gồm `licenseCode`, `centerName`, `date`, `timeSlot`, `hours`, `instructorNote`, `status` (`scheduled` | `completed`). Index tổng hợp đã khai báo trong `firestore.indexes.json`.
+## 5. Driving Academy Pro (`EnhancedDrivingPracticeBooking` / `drivingPracticeBookings`)
+- Cô lập theo `ownerUid`.
+- `bookingKind`: `'self_plan'` | `'booking_request'` | `'center_confirmed'`.
+- Trường bổ sung V6.2: `instructorName`, `vehicleLabel`, ngày hợp lệ theo `Asia/Ho_Chi_Minh` (`src/utils/vnDateTime.ts`).
 
-## 5. Vocational Academy (`VocationalTrack`)
-- 12 nhóm nghề: `id`, `name`, `group`, `practiceHoursRef`, `tuitionRangeRef`, `skillsOutput[]`, `equipmentList[]`, `entryRequirements`, `certificateType`, `careerPaths[]`, `trustTier`.
+## 6. Vocational / Professional / Certification
+- **Vocational (`VocationalTrack`)**: 12 nhóm nghề, so sánh 2–3 ngành & tính ngân sách học phí.
+- **Professional (`ProfessionalTrack`)**: 12 lĩnh vực, phân biệt 4 cấp pháp lý (`skill_training`, `completion_certificate`, `professional_certificate`, `practicing_license`).
+- **Certification Trust Center**: ngày nhắc hạn theo giờ VN, chỉ đối soát bản ghi thuộc nền tảng (không giả lập `Verified` từ ô nhập mã).
 
-## 6. Professional Academy (`ProfessionalTrack`)
-- 12 lĩnh vực: phân biệt rõ 4 cấp `legalTier`:
-  1. `skill_training` — Đào tạo kỹ năng
-  2. `completion_certificate` — Chứng nhận hoàn thành
-  3. `professional_certificate` — Chứng chỉ chuyên môn
-  4. `practicing_license` — Chứng chỉ hành nghề (theo quy định pháp luật)
+## 7. Collections mới trong V7.0 (`firestore.rules`, `firestore.indexes.json`, `firebase-blueprint.json`)
+### `educationRequests` (`/dang-nhu-cau`)
+- Nhu cầu học tập do học viên đăng (`ownerUid`), gồm: `categoryId`, `title`, `city`, `budgetRange`, `deliveryFormat`, `status`, `contactConsentShared` (boolean — chỉ chia sẻ thông tin liên hệ khi bật đồng ý), `flagged` (cờ phản ánh).
+- Chống spam phía client bằng cooldown 15 giây; quyền đọc/ghi siết chặt theo `ownerUid` / nhân sự duyệt.
 
-## 7. Certification Center (`CertificationCatalogItem`, `verificationRecords`)
-- `id`, `name`, `issuer`, `issuerGroup` (`quoc-te` | `quoc-gia` | `chuyen-nganh`), `prerequisites`, `validityText`, `renewalRule`, `scopeOfUse`, `upcomingExamWindow`, `officialVerifyNote`.
-- Không mô phỏng mã/chứng chỉ cơ quan nhà nước; công cụ tra cứu chỉ đối soát bản ghi thuộc nền tảng.
+### `educationProposals`
+- Đề xuất phản hồi của đối tác đào tạo cho một `educationRequest` (`requestId`, `partnerUid`, `institutionId`, `summary`, `tuitionEstimateNote`, `status`).
+- Cô lập theo `partnerUid`/`institutionId` và chủ sở hữu nhu cầu.
 
-## 8. Hồ sơ gia đình & Chia sẻ tuyển sinh (`ChildProfile`, `ApplicationShare`)
-- Tách biệt theo UID phụ huynh, hỗ trợ nhiều phụ huynh / nhiều con.
-- `ApplicationShare`: chỉ chia sẻ các trường được phụ huynh tích chọn, hỗ trợ thu hồi quyền (`revoked`).
+### `partnerApplications` (`/doi-tac`)
+- Hồ sơ đăng ký đối tác đào tạo (`ownerUid`, `partnerType` thuộc 6 loại hình, `organizationName`, `provinceCode`, `verificationStatus: 'pending_review' | ...`, `selectedSandboxTier: 'partner_basic' | 'partner_pro' | 'partner_enterprise'`, `billingActive: false`).
 
-## 9. Learning Passport 360 (`learningPassports`) & Adapters
-- Lưu hồ sơ học tập/mục tiêu/chứng chỉ nền tảng gắn `ownerUid`.
-- `IntegrationAdapterStatus`: `viecai`, `nexo-erp`, `vinaoffice` — tất cả đặt `requiresUserConsent: true`, trạng thái tách rời để sẵn sàng đấu nối sau.
+## 8. Marketplace 360 (`MarketplaceStageId` trong `src/types/v7Types.ts`)
+- Theo dõi 8 giai đoạn khép kín; đánh giá xác thực chỉ mở khi `canSubmitVerifiedReview(stage)` trả `true` (đã xác nhận học/hoàn thành giai đoạn hợp lệ).
 
-## 10. Cờ thương mại hóa (`featureFlags` / `MonetizationFeatureFlags`)
-- `environment`: `'vercel_sandbox'` (hiện tại).
-- `livePaymentsEnabled`: **`false`** (được khóa cứng cả trong code lẫn `firestore.rules`).
-- 9 cờ tính năng: `commission`, `leadFee`, `partnerSubscription`, `sponsoredListing`, `premiumLearning`, và các cờ phụ — tất cả mặc định `enabled: false`.
+## 9. Learning Passport 360 Pro & Adapters (`IntegrationAdapterStatus`)
+- 4 adapter tách rời (đều đặt `requiresUserConsent: true`): `viecai`, `nexo-erp`, `vinaoffice`, **`roar-coffee`**.
+- Tách rõ `self_declared` vs `verified_platform` và hỗ trợ thu hồi quyền chia sẻ.
+
+## 10. Cờ thương mại hóa (`MonetizationFeatureFlags`)
+- `livePaymentsEnabled`: luôn khóa **`false`**; toàn bộ cờ tính năng thương mại mặc định tắt (`billingActive: false`).

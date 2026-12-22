@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v6.0.0-rc1';
+export const APP_VERSION = 'v7.0.0-rc1';
 export const APP_RELEASE_DATE = '22/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v7.0.0-rc1',
+    date: '22/12/2026',
+    summary: 'Học Hành Asia V6.1–V7.0 (RC1): Hợp nhất toàn bộ 9 API/SEO endpoint giữa Express và Vercel Serverless Functions (sharedHandlers.ts kèm rate limit, timeout và gợi ý theo quy tắc khi AI chưa khả dụng); hoàn thiện Dynamic Academy Engine (DynamicAcademyShell) cho Học lái xe, Học nghề, Nghiệp vụ và Chứng chỉ; nâng cấp Driving Academy Pro (ngày hợp lệ giờ VN, phân biệt lịch tự lập / yêu cầu đặt lịch / trung tâm xác nhận, giáo viên & phương tiện); Vocational Pro (so sánh nghề & tính ngân sách); Certification Trust Center (không gắn Verified giả); ra mắt Cổng Đối tác (/doi-tac) đa đối tác cô lập theo tenant & Sàn Đăng Nhu cầu Học tập (/dang-nhu-cau) chống spam có đồng ý chia sẻ liên hệ; nâng cấp AI Career Intelligence 10 chế độ, Learning Passport 360 kèm adapter thứ 4 ROAR Coffee, danh mục địa giới hành chính có phiên bản, và tách nhỏ bundle tối ưu tốc độ tải đầu trang. Vẫn khóa livePaymentsEnabled = false.',
+  },
   {
     version: 'v6.0.0-rc1',
     date: '22/12/2026',

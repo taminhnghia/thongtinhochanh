@@ -367,7 +367,7 @@ export default function LearningPassportHub({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {ECOSYSTEM_INTEGRATION_ADAPTERS.map((adapter) => (
               <div
                 key={adapter.id}
@@ -376,7 +376,7 @@ export default function LearningPassportHub({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-[#0F172A]">{adapter.name}</span>
                   <span className="text-[10px] font-mono text-[#0B3B8C]">
-                    {adapter.status === 'sandbox_ready' ? 'Sandbox sẵn sàng' : 'Chưa kết nối'}
+                    {adapter.status === 'sandbox_ready' ? 'Sandbox' : 'Chưa nối'}
                   </span>
                 </div>
                 <p className="text-[11px] text-[#475569] leading-relaxed">{adapter.purpose}</p>
@@ -384,6 +384,9 @@ export default function LearningPassportHub({
               </div>
             ))}
           </div>
+          <p className="text-[11px] text-[#64748B] border-t border-[#F1F5F9] pt-2.5">
+            Phân biệt minh bạch trong Learning Passport 360: chứng nhận hoàn thành tự khai báo luôn được gắn nhãn khác với chứng chỉ đã có cơ sở đào tạo xác nhận. Liên kết chia sẻ hồ sơ có thể thu hồi quyền bất cứ lúc nào từ mục Hồ sơ gia đình / chia sẻ tuyển sinh.
+          </p>
         </div>
       </div>
     </section>

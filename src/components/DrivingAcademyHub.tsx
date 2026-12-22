@@ -22,6 +22,8 @@ import { DrivingPracticeBooking } from '../types/education';
 import { formatVnd } from '../utils/distance';
 import { downloadCustomIcs } from '../utils/exportTools';
 import { readScopedStorage, writeScopedStorage } from '../utils/accountStorage';
+import { addDaysVnIsoDate, formatVnDisplayDate, getTodayVnIsoDate, isValidFutureOrTodayVnDate } from '../utils/vnDateTime';
+import type { BookingKind } from '../types/v7Types';
 
 interface DrivingAcademyHubProps {
   allCourses: CourseWithDistance[];
@@ -57,12 +59,16 @@ export default function DrivingAcademyHub({
   const simTimerRef = useRef<number | null>(null);
 
   // Practice bookings (UID-scoped when signed in, transient otherwise)
-  const [bookings, setBookings] = useState<DrivingPracticeBooking[]>([]);
-  const [practiceDate, setPracticeDate] = useState('2027-01-10');
+  const [bookings, setBookings] = useState<Array<DrivingPracticeBooking & { bookingKind?: BookingKind; instructorName?: string; vehicleLabel?: string }>>([]);
+  const [practiceDate, setPracticeDate] = useState(() => addDaysVnIsoDate(3));
   const [practiceSlot, setPracticeSlot] = useState('07:30 – 09:30');
   const [practiceHours, setPracticeHours] = useState(2);
-  const [practiceCenter, setPracticeCenter] = useState('Chọn trung tâm sát hạch gần bạn');
+  const [practiceCenter, setPracticeCenter] = useState('');
+  const [practiceInstructor, setPracticeInstructor] = useState('');
+  const [practiceVehicle, setPracticeVehicle] = useState('Xe tập lái số tự động / số sàn (xác nhận với trung tâm)');
+  const [practiceKind, setPracticeKind] = useState<'self_plan' | 'booking_request'>('self_plan');
   const [practiceNote, setPracticeNote] = useState('');
+  const [practiceError, setPracticeError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!userUid) {
@@ -158,13 +164,21 @@ export default function DrivingAcademyHub({
 
   const handleAddBooking = (e: FormEvent) => {
     e.preventDefault();
-    const record: DrivingPracticeBooking = {
+    if (!isValidFutureOrTodayVnDate(practiceDate)) {
+      setPracticeError(`Vui lòng chọn ngày từ hôm nay trở đi (${formatVnDisplayDate(getTodayVnIsoDate())}, giờ Việt Nam).`);
+      return;
+    }
+    setPracticeError(null);
+    const record: DrivingPracticeBooking & { bookingKind?: BookingKind; instructorName?: string; vehicleLabel?: string } = {
       id: `dp-${Date.now()}`,
       licenseCode: selectedLicense.code,
       date: practiceDate,
       timeSlot: practiceSlot,
-      hours: Math.max(1, Number(practiceHours) || 1),
-      centerName: practiceCenter.trim() || 'Trung tâm đào tạo',
+      hours: Math.max(1, Math.min(8, Number(practiceHours) || 1)),
+      centerName: practiceCenter.trim() || 'Chưa chọn cơ sở cụ thể',
+      instructorName: practiceInstructor.trim() || undefined,
+      vehicleLabel: practiceVehicle.trim() || undefined,
+      bookingKind: practiceKind,
       instructorNote: practiceNote.trim() || undefined,
       status: 'scheduled',
       createdAtIso: new Date().toISOString(),
@@ -573,6 +587,7 @@ export default function DrivingAcademyHub({
                 Ngày tập
                 <input
                   type="date"
+                  min={getTodayVnIsoDate()}
                   value={practiceDate}
                   onChange={(e) => setPracticeDate(e.target.value)}
                   className="mt-1 w-full h-10 px-3 border border-[#CBD5E1] rounded-lg text-sm"
@@ -592,6 +607,17 @@ export default function DrivingAcademyHub({
                 />
               </label>
             </div>
+            <label className="block text-xs font-medium text-[#334155]">
+              Loại lịch
+              <select
+                value={practiceKind}
+                onChange={(e) => setPracticeKind(e.target.value as 'self_plan' | 'booking_request')}
+                className="mt-1 w-full h-10 px-3 border border-[#CBD5E1] rounded-lg text-sm bg-white"
+              >
+                <option value="self_plan">Lịch tự lập cá nhân</option>
+                <option value="booking_request">Yêu cầu đặt lịch (chờ trung tâm xác nhận)</option>
+              </select>
+            </label>
             <label className="block text-xs font-medium text-[#334155]">
               Ca tập
               <select
@@ -613,11 +639,32 @@ export default function DrivingAcademyHub({
                 value={practiceCenter}
                 onChange={(e) => setPracticeCenter(e.target.value)}
                 className="mt-1 w-full h-10 px-3 border border-[#CBD5E1] rounded-lg text-sm"
-                placeholder="Tên sân tập dự kiến"
+                placeholder="Tên sân tập / trung tâm dự kiến"
               />
             </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block text-xs font-medium text-[#334155]">
+                Giáo viên (nếu biết)
+                <input
+                  type="text"
+                  value={practiceInstructor}
+                  onChange={(e) => setPracticeInstructor(e.target.value)}
+                  className="mt-1 w-full h-10 px-3 border border-[#CBD5E1] rounded-lg text-sm"
+                  placeholder="Tên thầy/cô hướng dẫn"
+                />
+              </label>
+              <label className="block text-xs font-medium text-[#334155]">
+                Phương tiện đào tạo
+                <input
+                  type="text"
+                  value={practiceVehicle}
+                  onChange={(e) => setPracticeVehicle(e.target.value)}
+                  className="mt-1 w-full h-10 px-3 border border-[#CBD5E1] rounded-lg text-sm"
+                />
+              </label>
+            </div>
             <label className="block text-xs font-medium text-[#334155]">
-              Ghi chú giáo viên / kỹ năng cần ôn
+              Ghi chú kỹ năng cần ôn
               <input
                 type="text"
                 value={practiceNote}
@@ -626,6 +673,11 @@ export default function DrivingAcademyHub({
                 placeholder="Ví dụ: Ghép ngang, đề-pa lên dốc..."
               />
             </label>
+            {practiceError && (
+              <p className="text-xs text-[#DC2626] bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                {practiceError}
+              </p>
+            )}
             <button
               type="submit"
               className="w-full py-2.5 text-sm font-semibold bg-[#0B3B8C] hover:bg-[#092C6B] text-white rounded-lg cursor-pointer"
@@ -655,10 +707,34 @@ export default function DrivingAcademyHub({
                 {bookings.map((b) => (
                   <div key={b.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
-                      <div className="text-xs text-[#64748B] tabular-nums">
-                        Hạng {b.licenseCode} · {b.date} · {b.timeSlot} · {b.hours} giờ
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] tabular-nums">
+                        <span>
+                          Hạng {b.licenseCode} · {formatVnDisplayDate(b.date)} · {b.timeSlot} · {b.hours} giờ
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded font-medium ${
+                            b.bookingKind === 'center_confirmed'
+                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                              : b.bookingKind === 'booking_request'
+                              ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                              : 'bg-[#F1F5F9] text-[#334155] border border-[#CBD5E1]'
+                          }`}
+                        >
+                          {b.bookingKind === 'center_confirmed'
+                            ? 'Trung tâm đã xác nhận'
+                            : b.bookingKind === 'booking_request'
+                            ? 'Yêu cầu đặt lịch'
+                            : 'Lịch tự lập'}
+                        </span>
                       </div>
                       <div className="text-sm font-semibold text-[#0F172A] mt-0.5">{b.centerName}</div>
+                      {(b.instructorName || b.vehicleLabel) && (
+                        <div className="text-[11px] text-[#64748B] mt-0.5">
+                          {[b.instructorName && `GV: ${b.instructorName}`, b.vehicleLabel && `Xe: ${b.vehicleLabel}`]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      )}
                       {b.instructorNote && (
                         <div className="text-xs text-[#475569] mt-0.5">{b.instructorNote}</div>
                       )}

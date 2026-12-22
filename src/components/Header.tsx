@@ -38,10 +38,12 @@ export default function Header({
 
   const academyShortcuts: Array<{ view: AppView; label: string; desc: string }> = [
     { view: 'driving', label: 'Học lái xe (/lai-xe)', desc: 'Xe máy, ô tô, nâng hạng & mô phỏng' },
-    { view: 'vocational', label: 'Học nghề (/hoc-nghe)', desc: '12 nghề thực hành có xưởng' },
-    { view: 'professional', label: 'Nghiệp vụ (/nghiep-vu)', desc: 'Kế toán, HR, Logistics, QLDA' },
-    { view: 'certifications', label: 'Chứng chỉ (/chung-chi)', desc: 'Điều kiện thi, hiệu lực & gia hạn' },
-    { view: 'ai-navigator', label: 'AI Lộ trình (/lo-trinh-ai)', desc: 'Xây dựng lộ trình học 7 bước' },
+    { view: 'vocational', label: 'Học nghề (/hoc-nghe)', desc: '12 nghề thực hành, so sánh & ngân sách' },
+    { view: 'professional', label: 'Nghiệp vụ (/nghiep-vu)', desc: 'Kế toán, HR, Logistics, 4 bậc pháp lý' },
+    { view: 'certifications', label: 'Chứng chỉ (/chung-chi)', desc: 'Trung tâm tra cứu & nhắc hạn' },
+    { view: 'ai-navigator', label: 'AI Lộ trình (/lo-trinh-ai)', desc: '10 chế độ định hướng học & nghề' },
+    { view: 'requests', label: 'Đăng nhu cầu (/dang-nhu-cau)', desc: 'Nhận & so sánh đề xuất từ đối tác' },
+    { view: 'partner-portal', label: 'Cổng Đối tác (/doi-tac)', desc: 'Đăng ký & quản trị đa chi nhánh' },
     { view: 'passport', label: 'Passport 360 (/ho-so-hoc-tap)', desc: 'Hồ sơ học tập & kỹ năng trọn đời' },
   ];
 
@@ -170,7 +172,7 @@ export default function Header({
         >
           <div className="max-w-[1280px] mx-auto px-8 py-6 grid grid-cols-12 gap-8">
             <div className="col-span-4 space-y-2 border-r border-[#E2E8F0] pr-6">
-              <p className="text-xs font-semibold text-[#DC2626]">Phân hệ chuyên biệt V6.0</p>
+              <p className="text-xs font-semibold text-[#DC2626]">Phân hệ chuyên biệt &amp; Sàn giáo dục</p>
               <div className="space-y-1">
                 {academyShortcuts.map((s) => (
                   <button
@@ -219,7 +221,7 @@ export default function Header({
           className="lg:hidden border-t border-[#E5E7EB] bg-white px-4 py-3 flex flex-col gap-1 max-h-[80vh] overflow-y-auto"
         >
           <div className="text-[11px] font-semibold text-[#DC2626] px-3 pt-1 pb-1">
-            Phân hệ chuyên biệt V6.0
+            Phân hệ chuyên biệt &amp; Sàn giáo dục
           </div>
           <div className="grid grid-cols-2 gap-1.5 pb-2 border-b border-[#F1F5F9]">
             {academyShortcuts.map((s) => (

@@ -19,6 +19,24 @@ import {
   PROFESSIONAL_TRACKS,
   VOCATIONAL_TRACKS,
 } from '../src/data/v6EcosystemData';
+import { ADMIN_DIVISIONS, ADMIN_DIVISIONS_VERSION } from '../src/data/adminDivisions';
+import {
+  buildRobotsTxt,
+  buildRuleBasedLearningPlan,
+  buildSitemapXml,
+  checkRateLimit,
+  handleCatalogTime,
+  handlePartnerEntitlement,
+  handleTaxonomy,
+  resetRateLimitsForTest,
+} from '../src/server/sharedHandlers';
+import {
+  addDaysVnIsoDate,
+  formatVnDisplayDate,
+  getTodayVnIsoDate,
+  isValidFutureOrTodayVnDate,
+} from '../src/utils/vnDateTime';
+import { canSubmitVerifiedReview } from '../src/components/MarketplaceFlowTracker';
 import {
   calculateSafeRate,
   computeCatalogMetrics,
@@ -891,7 +909,78 @@ test('v6.0 monetization flags strictly locked off in Vercel sandbox and integrat
   }
 
   const adapterIds = ECOSYSTEM_INTEGRATION_ADAPTERS.map((a) => a.id);
-  assert.deepEqual(adapterIds.sort(), ['nexo-erp', 'viecai', 'vinaoffice']);
+  assert.deepEqual(adapterIds.sort(), ['nexo-erp', 'roar-coffee', 'viecai', 'vinaoffice']);
   assert.ok(ECOSYSTEM_INTEGRATION_ADAPTERS.every((a) => a.requiresUserConsent === true));
 });
+
+test('v6.1 sharedHandlers parity: catalog time, taxonomy, entitlement, rate limit & honest rule-based fallback', () => {
+  const timeRes = handleCatalogTime('vercel_serverless');
+  assert.equal(timeRes.status, 200);
+  assert.equal((timeRes.body as { timezone: string }).timezone, 'Asia/Ho_Chi_Minh');
+
+  const taxRes = handleTaxonomy();
+  assert.equal(taxRes.status, 200);
+  assert.equal((taxRes.body as { livePaymentsEnabled: boolean }).livePaymentsEnabled, false);
+  assert.equal((taxRes.body as { categories: unknown[] }).categories.length, 16);
+
+  const entOk = handlePartnerEntitlement({ tier: 'free', resource: 'program', currentUsage: 2 });
+  assert.equal(entOk.status, 200);
+  assert.equal((entOk.body as { billingActive: boolean; allowed: boolean }).billingActive, false);
+  assert.equal((entOk.body as { allowed: boolean }).allowed, true);
+
+  const entBad = handlePartnerEntitlement({ tier: 'invalid', resource: 'program' });
+  assert.equal(entBad.status, 400);
+
+  resetRateLimitsForTest();
+  assert.equal(checkRateLimit('test-ip', 2, 1000, 100).allowed, true);
+  assert.equal(checkRateLimit('test-ip', 2, 1000, 200).allowed, true);
+  assert.equal(checkRateLimit('test-ip', 2, 1000, 300).allowed, false);
+  assert.equal(checkRateLimit('test-ip', 2, 1000, 1500).allowed, true);
+
+  const fallback = buildRuleBasedLearningPlan({
+    goal: 'Học nghề điện lạnh buổi tối',
+    mode: 'Chọn nghề',
+    budgetVnd: 15000000,
+    catalog: [{ id: 'c-1', title: 'Sửa chữa điện lạnh cơ bản', tuitionVnd: 12000000, city: 'TP.HCM', verified: false }],
+  });
+  assert.equal(fallback.mode, 'rule_based_fallback');
+  assert.equal(fallback.aiAvailable, false);
+  assert.equal(fallback.steps.length, 7);
+  assert.deepEqual(fallback.suggestedCourseIds, ['c-1']);
+});
+
+test('v6.2–v6.5 vnDateTime, versioned admin divisions, SEO sitemap/robots, new routes & verified review gate', () => {
+  const fixedNow = new Date('2026-12-22T02:00:00Z');
+  const todayVn = getTodayVnIsoDate(fixedNow);
+  assert.equal(todayVn, '2026-12-22');
+  assert.equal(addDaysVnIsoDate(3, fixedNow), '2026-12-25');
+  assert.equal(isValidFutureOrTodayVnDate('2026-12-21', fixedNow), false);
+  assert.equal(isValidFutureOrTodayVnDate('2026-12-22', fixedNow), true);
+  assert.equal(formatVnDisplayDate('2026-12-25'), '25/12/2026');
+
+  assert.ok(ADMIN_DIVISIONS_VERSION.length > 0);
+  assert.ok(ADMIN_DIVISIONS.length >= 8);
+
+  assert.equal(parseAppRoute('/doi-tac', '').view, 'partner-portal');
+  assert.equal(parseAppRoute('/dang-nhu-cau', '').view, 'requests');
+  assert.equal(buildShareablePath('partner-portal'), '/doi-tac');
+  assert.equal(buildShareablePath('requests'), '/dang-nhu-cau');
+
+  const robots = buildRobotsTxt('https://hochanh.asia');
+  assert.ok(robots.includes('Disallow: /cms'));
+  assert.ok(robots.includes('Disallow: /ho-so-hoc-tap'));
+  assert.ok(robots.includes('Sitemap: https://hochanh.asia/sitemap.xml'));
+
+  const sitemap = buildSitemapXml('https://hochanh.asia', [], []);
+  assert.ok(sitemap.includes('/doi-tac'));
+  assert.ok(sitemap.includes('/dang-nhu-cau'));
+  assert.ok(sitemap.includes('/lai-xe'));
+
+  assert.equal(canSubmitVerifiedReview('discover'), false);
+  assert.equal(canSubmitVerifiedReview('consult'), false);
+  assert.equal(canSubmitVerifiedReview('enroll'), false);
+  assert.equal(canSubmitVerifiedReview('learning'), true);
+  assert.equal(canSubmitVerifiedReview('completed'), true);
+});
+
 

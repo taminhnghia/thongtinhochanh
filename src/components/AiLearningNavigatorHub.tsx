@@ -16,12 +16,26 @@ const VERIFICATION_BADGE: Record<string, { label: string; className: string }> =
   outdated_or_unverified: { label: 'Chưa cập nhật', className: 'text-[#92400E] bg-[#FFFBEB] border-[#FDE68A]' },
 };
 
+const CAREER_MODES: Array<{ id: string; label: string }> = [
+  { id: 'choose-career', label: 'Chọn nghề' },
+  { id: 'choose-course', label: 'Chọn khóa học' },
+  { id: 'find-job', label: 'Học để tìm việc' },
+  { id: 'promotion', label: 'Thăng tiến' },
+  { id: 'career-switch', label: 'Chuyển nghề' },
+  { id: 'business', label: 'Mở kinh doanh' },
+  { id: 'global-work', label: 'Làm việc quốc tế' },
+  { id: 'certification', label: 'Lấy chứng chỉ' },
+  { id: 'by-budget', label: 'Theo ngân sách' },
+  { id: 'by-schedule', label: 'Theo thời gian rảnh' },
+];
+
 export default function AiLearningNavigatorHub({
   allCourses,
   initialGoal = '',
   onBackToPortal,
   onSelectCourse,
 }: AiLearningNavigatorHubProps) {
+  const [selectedMode, setSelectedMode] = useState<string>(CAREER_MODES[0].id);
   const [goal, setGoal] = useState(initialGoal);
   const [currentLevel, setCurrentLevel] = useState('Mới bắt đầu / Đã đi làm');
   const [budgetVnd, setBudgetVnd] = useState('15000000');
@@ -61,6 +75,7 @@ export default function AiLearningNavigatorHub({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           consentGiven: true,
+          mode: CAREER_MODES.find((m) => m.id === selectedMode)?.label || selectedMode,
           goal: goal.trim(),
           currentLevel,
           budgetVnd: Number(budgetVnd) || 0,
@@ -72,8 +87,13 @@ export default function AiLearningNavigatorHub({
       });
       const data = await res.json();
       if (!res.ok) {
-        setErrorMsg(data.error || 'Không thể tạo lộ trình lúc này. Vui lòng thử lại sau.');
-        setPlan(null);
+        if (data.fallbackPlan) {
+          setErrorMsg(`${data.error || 'AI tạm gián đoạn.'} Đang hiển thị kế hoạch khung theo quy tắc (không dùng AI).`);
+          setPlan(data.fallbackPlan as LearningNavigatorPlan);
+        } else {
+          setErrorMsg(data.error || 'Không thể tạo lộ trình lúc này. Vui lòng thử lại sau.');
+          setPlan(null);
+        }
       } else {
         setPlan(data as LearningNavigatorPlan);
       }
@@ -119,6 +139,26 @@ export default function AiLearningNavigatorHub({
           onSubmit={handleSubmit}
           className="lg:col-span-5 bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3.5 h-fit"
         >
+          <div className="space-y-1.5">
+            <div className="text-xs font-semibold text-[#0F172A]">Chế độ tư vấn (10 mục tiêu)</div>
+            <div className="flex flex-wrap gap-1.5">
+              {CAREER_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setSelectedMode(m.id)}
+                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md border cursor-pointer ${
+                    selectedMode === m.id
+                      ? 'bg-[#0B3B8C] border-[#0B3B8C] text-white'
+                      : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155] hover:border-[#0B3B8C]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <label className="block text-xs font-semibold text-[#0F172A]">
             Mục tiêu học tập / nghề nghiệp
             <textarea
@@ -228,8 +268,22 @@ export default function AiLearningNavigatorHub({
           ) : (
             <div className="space-y-4">
               <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-2">
-                <div className="text-xs font-semibold text-[#0B3B8C]">Tóm tắt lộ trình</div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-[#0B3B8C]">Tóm tắt lộ trình</div>
+                  <span
+                    className={`text-[11px] font-medium px-2 py-0.5 rounded border ${
+                      plan.mode === 'rule_based_fallback'
+                        ? 'bg-amber-50 border-amber-200 text-amber-900'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    }`}
+                  >
+                    {plan.mode === 'rule_based_fallback' ? 'Khung theo quy tắc (không dùng AI)' : 'AI Gemini phía máy chủ'}
+                  </span>
+                </div>
                 <p className="text-sm text-[#0F172A] leading-relaxed">{plan.summary}</p>
+                {plan.estimatedCostNote && (
+                  <p className="text-xs font-medium text-[#0B3B8C]">{plan.estimatedCostNote}</p>
+                )}
                 <p className="text-xs text-[#64748B] flex items-start gap-1.5 pt-1 border-t border-[#F1F5F9]">
                   <ShieldCheck className="w-3.5 h-3.5 text-[#0B3B8C] shrink-0 mt-0.5" />
                   <span>{plan.dataBasisNote}</span>

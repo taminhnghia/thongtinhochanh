@@ -1023,6 +1023,14 @@ export const ECOSYSTEM_INTEGRATION_ADAPTERS: IntegrationAdapterStatus[] = [
     requiresUserConsent: true,
     note: 'Hỗ trợ xuất bản tóm tắt chuẩn & file lịch .ics ngay trên thiết bị.',
   },
+  {
+    id: 'roar-coffee',
+    name: 'ROAR Coffee Academy',
+    purpose: 'Kết nối chương trình đào tạo pha chế, rang cà phê và vận hành quán khi người dùng quan tâm nhóm nghề F&B.',
+    status: 'not_connected',
+    requiresUserConsent: true,
+    note: 'Chuẩn bị interface adapter; chưa gọi API ngoài trong giai đoạn Vercel sandbox.',
+  },
 ];
 
 export const V6_DATA_TRUST_TIER_LABELS: Record<string, string> = {

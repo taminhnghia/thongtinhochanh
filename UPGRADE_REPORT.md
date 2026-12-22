@@ -1,46 +1,39 @@
-# Upgrade Report — Học Hành Asia (`v6.0.0-rc1`)
+# Upgrade Report — Học Hành Asia (`v6.0.0-rc1` → `v7.0.0-rc1`)
 
-**Ngày cập nhật:** 22/12/2026  
-**Phiên bản:** `v6.0.0-rc1` (nâng cấp từ `v5.0.0-rc1` / `v4.1.1`)  
-**Website:** `https://hochanh.asia`  
-**Trạng thái số liệu thật:** **Chưa xác minh số lượng production** (giữ nguyên tắc `0` nếu live Firestore rỗng; đang bật xem trước tạm `showReferenceCatalog = true` theo yêu cầu).
+**Ngày báo cáo:** 2026-12-22  
+**Nền tảng nguồn:** `v6.0.0-rc1`  
+**Phiên bản mới:** `v7.0.0-rc1`  
+**Nguyên tắc thực hiện:** Nâng cấp trực tiếp, không xóa dữ liệu, không tạo module trùng lặp, giữ nguyên VI/EN, `#/` routing cũ, `google-site-verification`, chế độ xem tạm dữ liệu tham khảo (`showReferenceCatalog = true`) và khóa thanh toán (`livePaymentsEnabled = false`).
 
-## 1. Tóm tắt triển khai V6.0
-1. **Hệ sinh thái 16 nhóm ngành (`HH01–HH16`)**: `src/data/v6EcosystemData.ts`, quản trị động tại tab `Hệ sinh thái` trong `AdminCms.tsx` (`EcosystemGovernancePanel.tsx`).
-2. **Các phân hệ chuyên biệt (lazy-loaded)**:
-   - `/lai-xe` — `DrivingAcademyHub.tsx` (`32.35 kB` / gzip `7.52 kB`)
-   - `/hoc-nghe` — `VocationalAcademyHub.tsx` (`11.27 kB` / gzip `2.99 kB`)
-   - `/nghiep-vu` — `ProfessionalAcademyHub.tsx` (`6.99 kB` / gzip `2.23 kB`)
-   - `/chung-chi` — `CertificationCenterHub.tsx` (`9.77 kB` / gzip `2.91 kB`)
-   - `/lo-trinh-ai` — `AiLearningNavigatorHub.tsx` (`13.05 kB` / gzip `3.75 kB`)
-   - `/ho-so-hoc-tap` — nâng cấp `LearningPassportHub.tsx` (Learning Passport 360 + adapters `ViecAI`, `NEXO ERP`, `VinaOffice`)
-3. **Trang chủ & So sánh**: `EcosystemIntentStrip.tsx` (10 nhu cầu học thực tế + Mega Menu trên `Header.tsx`), khay `CompareBar.tsx` hỗ trợ **2–4 khóa** kèm phí phát sinh & chính sách hoàn phí.
-4. **Backend & API**: thêm `GET /api/v6/taxonomy`, `POST /api/ai/learning-navigator` (Gemini `gemini-helium`, `store: false`, consent bắt buộc), bổ sung `/lai-xe`, `/hoc-nghe`, `/nghiep-vu`, `/chung-chi`, `/lo-trinh-ai` vào `/sitemap.xml`, và sửa vị trí catch-all `app.all('/api/*')` trong `server.ts` xuống sau toàn bộ API route.
-5. **Vercel & Master Data**: thêm `/api/catalog-time.ts`, `/api/v6-taxonomy.ts`, mở rộng không phá hủy `firestore.rules`, `firebase-blueprint.json`, `firestore.indexes.json` (`livePaymentsEnabled == false`).
+---
 
-## 2. Sửa lỗi kỹ thuật trong lượt hoàn tất V6.0
-- Thêm `downloadCustomIcs` trong `src/utils/exportTools.ts` và cập nhật `DrivingAcademyHub.tsx`, `CertificationCenterHub.tsx` (khắc phục lỗi sai số tham số & thuộc tính `item.code`).
-- Sửa `readScopedStorage`/`writeScopedStorage` truyền đủ `window.localStorage` trong `DrivingAcademyHub.tsx`.
-- Dùng đúng field `extraFeesNote`, `tuitionNote`, `feeRefundPolicy` có sẵn trên `CourseProgram` trong `CompareBar.tsx`.
-- Di chuyển `app.all('/api/*')` xuống sau các route V6.0 trong `server.ts` sau khi smoke test phát hiện HTTP 404.
+## 1. Tóm tắt kiến trúc đã nâng cấp
+1. **Shared Backend & Vercel Parity (V6.1):** gom toàn bộ logic xử lý 7 API + `/sitemap.xml` + `/robots.txt` vào `src/server/sharedHandlers.ts`, tái sử dụng bởi `server.ts` và 9 thin wrappers trong `api/`.
+2. **Dynamic Academy Engine (V6.2):** chuẩn hóa ngày theo múi giờ Việt Nam (`src/utils/vnDateTime.ts`), đơn vị hành chính có phiên bản (`2026.1-vn-ref`), đưa Vocational / Professional / Certification lên `DynamicAcademyShell`; nâng cấp Driving Academy Pro (phân loại `bookingKind`, giảng viên, xe tập).
+3. **Partner Portal & Request Marketplace (V6.3–V6.5):** bổ sung `/doi-tac` (6 loại hình, 3 gói sandbox, cô lập tenant), `MarketplaceFlowTracker` (8 giai đoạn + cổng duyệt đánh giá xác thực) và `/dang-nhu-cau` (5 mẫu, chống spam 15 giây, công tắc đồng ý chia sẻ liên hệ, báo cáo phản ánh).
+4. **AI Career Intelligence & Passport 360 Pro (V6.4):** mở rộng lên 10 chế độ định hướng với fallback quy tắc minh bạch và thêm adapter thứ 4 **ROAR Coffee**.
+5. **Security Rules & Bundle Optimization (V7.0):** thêm 3 collection (`educationRequests`, `educationProposals`, `partnerApplications`) vào `firestore.rules`, `firestore.indexes.json` và `firebase-blueprint.json`; tách chunk dữ liệu trong `vite.config.ts`.
 
-## 3. Kết quả build & bundle `dist/` (Vite `v8.4.4`, `2.72s`)
-| Chunk | Kích thước | Gzip |
-| --- | ---: | ---: |
-| `dist/index.html` | `7.40 kB` | `2.38 kB` |
-| `dist/assets/index-BjA1i05x.css` | `73.67 kB` | `13.92 kB` |
-| `dist/assets/ProfessionalAcademyHub-CZtmkkkE.js` | `6.99 kB` | `2.23 kB` |
-| `dist/assets/CertificationCenterHub-CkRfOo8i.js` | `9.77 kB` | `2.91 kB` |
-| `dist/assets/VocationalAcademyHub-dTJmGPW-.js` | `11.27 kB` | `2.99 kB` |
-| `dist/assets/AiLearningNavigatorHub-C7xVe2xU.js` | `13.05 kB` | `3.75 kB` |
-| `dist/assets/DrivingAcademyHub-9yFJIGHj.js` | `32.35 kB` | `7.52 kB` |
-| `dist/assets/AdminCms-Nnt-3dvP.js` | `140.37 kB` | `26.75 kB` |
-| `dist/assets/data-editorial-AkL7AXf4.js` | `340.18 kB` | `83.72 kB` |
-| `dist/assets/vendor-react-DBfbh8-g.js` | `403.99 kB` | `122.75 kB` |
-| `dist/assets/vendor-firebase-qoXF3Bev.js` | `586.52 kB` | `175.42 kB` |
-| `dist/assets/index-DnqM7Rjx.js` | `891.36 kB` | `198.69 kB` |
+---
 
-## 4. Hạng mục chưa kiểm chứng
-- **Live Firestore Emulator (`npm run test:rules`)**: `BLOCKED (NO_JAVA)` — container không có Java 21.
-- **Git branch `v6.0`**: workspace không có thư mục `.git` (`NO_GIT`).
-- **Số liệu production thực tế**: chưa đối soát dữ liệu live trên Firebase production.
+## 2. Hiệu quả tối ưu Bundle (`vite build`)
+| Chỉ số | `v6.0.0-rc1` | `v7.0.0-rc1` | Thay đổi |
+| --- | --- | --- | --- |
+| Entry chunk `index-*.js` (raw) | `891.36 kB` | **`760.73 kB`** | **-130.63 kB (-14.7%)** |
+| Entry chunk `index-*.js` (gzip) | `198.69 kB` | **`158.88 kB`** | **-39.81 kB (-20.0%)** |
+
+Các chunk tách riêng mới: `data-v6-ecosystem` (`47.31 kB`), `data-career-market` (`55.62 kB`), `data-library-books` (`46.65 kB`), `data-learning-suite` (`33.38 kB`), `DynamicAcademyShell` (`8.70 kB`), `PartnerPortalHub` (`15.70 kB`), `EducationRequestMarketplaceHub` (`16.78 kB`).
+
+---
+
+## 3. Khắc phục kỹ thuật phát hiện trong quá trình xác minh
+- Khắc phục 8 lỗi TypeScript trong `src/App.tsx` khi nối `DynamicAcademyShell` (`onToggleCompare`, `compareCourseIds`) và `PartnerPortalHub` (`effectiveRole.managedInstitutionId`, điều kiện nhân sự CMS).
+- Xác nhận sửa triệt để thứ tự `ALL /api/*` trong `server.ts` (không còn che `/api/v6/taxonomy`, `/api/ai/*` hoặc `/api/partner/check-entitlement`).
+- Xác nhận cơ chế timeout 25s hoạt động thật: `POST /api/ai/mock-interview` trả JSON HTTP `504` gọn gàng khi dịch vụ AI phản hồi chậm.
+
+---
+
+## 4. Hạng mục bị chặn bởi môi trường & chưa kiểm chứng
+- **`NO_JAVA`:** không chạy được live Firestore Emulator (`npm run test:rules`) trong container hiện tại.
+- **`NO_GIT`:** workspace không có `.git`, không thể tạo branch/commit trong sandbox.
+- **Vercel Staging:** các function trong `api/` chưa được deploy & smoke-test trên một URL Vercel staging thực tế.

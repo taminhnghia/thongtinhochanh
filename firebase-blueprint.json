@@ -829,6 +829,18 @@
     "/featureFlags/{flagId}": {
       "schema": { "$ref": "#/entities/FeatureFlagConfig" },
       "description": "Sandbox feature flags with livePaymentsEnabled strictly false."
+    },
+    "/educationRequests/{requestId}": {
+      "schema": { "type": "object" },
+      "description": "Owner-isolated learner training requests with explicit contactConsentShared flag."
+    },
+    "/educationProposals/{proposalId}": {
+      "schema": { "type": "object" },
+      "description": "Tenant-isolated partner proposals submitted per partnerId."
+    },
+    "/partnerApplications/{appId}": {
+      "schema": { "type": "object" },
+      "description": "Owner-isolated partner onboarding applications pending staff legal review."
     }
   }
 }

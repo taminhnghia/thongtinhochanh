@@ -872,5 +872,70 @@ service cloud.firestore {
         incoming().livePaymentsEnabled == false;
       allow delete: if isValidId(flagId) && isSuperAdmin();
     }
+
+    // 16. V7.0 Education Request Marketplace (learner-owned requests; contact hidden unless consented)
+    match /educationRequests/{requestId} {
+      allow get: if isValidId(requestId) && (
+        isSuperAdmin() ||
+        isEditor() ||
+        (isVerifiedUser() && resource != null && existing().ownerUid == request.auth.uid)
+      );
+      allow list: if isSuperAdmin() || isEditor() || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerifiedUser() &&
+        isValidId(requestId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().title is string && incoming().title.size() >= 8 && incoming().title.size() <= 160 &&
+        incoming().contactConsentShared is bool &&
+        incoming().status in ['open', 'proposals_received', 'closed', 'flagged'];
+      allow update: if isVerifiedUser() &&
+        isValidId(requestId) &&
+        (isSuperAdmin() || isEditor() || existing().ownerUid == request.auth.uid) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().status in ['open', 'proposals_received', 'closed', 'flagged'];
+      allow delete: if isVerifiedUser() && isValidId(requestId) &&
+        (existing().ownerUid == request.auth.uid || isSuperAdmin());
+    }
+
+    // 17. V7.0 Education Proposals (tenant-isolated per partner institution)
+    match /educationProposals/{proposalId} {
+      allow get: if isValidId(proposalId) && (
+        isSuperAdmin() ||
+        isEditor() ||
+        (isVerifiedUser() && resource != null && isSchoolManagerFor(existing().partnerId))
+      );
+      allow list: if isSuperAdmin() || isEditor() || (isVerifiedUser() && isSchoolManagerFor(resource.data.partnerId));
+      allow create: if isVerifiedUser() &&
+        isValidId(proposalId) &&
+        isSchoolManagerFor(incoming().partnerId) &&
+        incoming().tuitionVnd is number && incoming().tuitionVnd >= 0 &&
+        incoming().status == 'submitted';
+      allow update: if isVerifiedUser() &&
+        isValidId(proposalId) &&
+        (isSuperAdmin() || isEditor() || isSchoolManagerFor(existing().partnerId)) &&
+        incoming().partnerId == existing().partnerId &&
+        incoming().status in ['submitted', 'shortlisted', 'declined', 'reported'];
+      allow delete: if isValidId(proposalId) && isSuperAdmin();
+    }
+
+    // 18. V7.0 Partner Onboarding Applications (owner-isolated; staff approves verification)
+    match /partnerApplications/{appId} {
+      allow get: if isValidId(appId) && (
+        isSuperAdmin() ||
+        isEditor() ||
+        (isVerifiedUser() && resource != null && existing().ownerUid == request.auth.uid)
+      );
+      allow list: if isSuperAdmin() || isEditor() || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerifiedUser() &&
+        isValidId(appId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().organizationName is string && incoming().organizationName.size() >= 2 && incoming().organizationName.size() <= 160 &&
+        incoming().verificationStatus == 'pending_review';
+      allow update: if isVerifiedUser() &&
+        isValidId(appId) &&
+        (isSuperAdmin() || isEditor()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().verificationStatus in ['pending_review', 'docs_requested', 'verified', 'rejected'];
+      allow delete: if isValidId(appId) && isSuperAdmin();
+    }
   }
 }

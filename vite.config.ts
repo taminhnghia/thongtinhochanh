@@ -50,6 +50,14 @@ export default defineConfig(() => {
               return 'vendor-react';
             }
             if (id.includes('/src/data/realCoursesExpansion')) return 'data-reference-catalog';
+            if (id.includes('/src/data/v6EcosystemData') || id.includes('/src/data/adminDivisions')) {
+              return 'data-v6-ecosystem';
+            }
+            if (id.includes('/src/data/careerMarketData')) return 'data-career-market';
+            if (id.includes('/src/data/libraryBooksData')) return 'data-library-books';
+            if (id.includes('/src/data/learningSuiteData') || id.includes('/src/data/onlineEventsData')) {
+              return 'data-learning-suite';
+            }
             if (id.includes('/src/data/dailyNewsData') || id.includes('/src/data/educationData')) {
               return 'data-editorial';
             }
