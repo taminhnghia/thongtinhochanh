@@ -1,49 +1,19 @@
-# Test Plan & Verification Report — Học Hành Asia (`v8.0.0-rc1`)
+# Test Plan & Verification Report — Học Hành Asia (`v9.0.0-rc1`)
 
-## 1. Kiểm thử tự động đã chạy & ĐẠT (`v8.0.0-rc1`)
-| Lệnh / Công cụ | Kết quả | Ghi chú |
+## 1. Lệnh đã chạy & Kết quả (`2026-12-23`)
+| Lệnh / Kiểm tra | Kết quả | Chi tiết |
 | --- | --- | --- |
-| `npm test` (`tests/catalogAndGuards.test.ts`) | **PASS (26/26, 0 fail, 0 skipped, 2274.37 ms)** | Bổ sung 2 test V8: khóa 8 cờ thương mại + `buildResourceLockId` + Trust Center độc lập gói trả phí, và báo cáo Data Quality 7 trạng thái + CSV dry-run validation/duplicate detection |
-| `npx eslint firestore.rules` | **PASS (exit 0)** | Hợp lệ cú pháp cho toàn bộ **25 collections** |
+| `npm test` | **PASS (28/28, 0 fail, 0 skipped)** | Gồm 2 test mới V8.3 (interval overlap, 30-min bucket locks, multi-resource, VN expiration) và V8.6–V8.7 (`/api/health` không lộ secret, zero-fake pilot KPIs, module inventory) |
+| `npx eslint firestore.rules` | **PASS (exit 0)** | Lint tĩnh 25 collections (không thay thế Emulator test) |
 | `compile_applet` | **PASS** | Build succeeded |
-| `lint_applet` (`tsc --noEmit`) | **PASS (0 lỗi)** | Không có lỗi TypeScript toàn dự án |
-| `npm run build` (`vite build`) | **PASS (2.01s, 1769 modules)** | `index-*.js`: `795.94 kB` (gzip `168.36 kB`); `index.html`: `7.67 kB` (gzip `2.44 kB`) |
+| `lint_applet` (`tsc --noEmit`) | **PASS (0 lỗi)** | Sau khi sửa 2 type mismatch trong `src/utils/pilotMetrics.ts` |
+| `npm run build` | **PASS (1.36s, 1771 modules)** | Entry `800.30 kB` / gzip `169.73 kB` |
+| `curl -isS http://127.0.0.1:3000/api/health` | **PASS (`200 OK`)** | Có `X-Request-Id`, `X-Robots-Tag: noindex, nofollow`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `version: "v9.0.0-rc1"`, `livePaymentsEnabled: false` |
+| `curl -sS http://127.0.0.1:3000/api/v6/taxonomy` | **PASS (`200`)** | `version: "v9.0.0-rc1"` |
+| `grep -c QmehEpRVrVxhfMzg8RODfAbrpuTrPwI1wDe1eXZJu0c index.html` | **PASS (`1`)** | Bảo toàn đúng 1 thẻ xác minh |
+| `npx tsx` audit `INITIAL_COURSES` & `INSTITUTIONS` | **PASS** | `229` courses (`0` verified, `229` missing `officialSourceUrl`), `70` institutions (`0` verified) |
 
----
-
-## 2. Live HTTP Smoke Test trên Express (`http://127.0.0.1:3000`)
-Thực hiện bằng `curl` ngày 2026-12-23 sau khi cập nhật `APP_RELEASE_TAG = 'v8.0.0-rc1'` và `restart_dev_server`:
-
-| Endpoint | HTTP | Kết quả xác minh |
-| --- | --- | --- |
-| `GET /api/v6/taxonomy` | `200` | `version: "v8.0.0-rc1"`, 16 nhóm ngành `HH01–HH16`, `livePaymentsEnabled: false` |
-| `GET /api/catalog/time` | `200` | `timezone: "Asia/Ho_Chi_Minh"`, `source: "server"` |
-| `POST /api/partner/check-entitlement` (`pro`, `program`, `2`) | `200` | `allowed: true`, `limit: 30`, `current: 2`, `billingActive: false` |
-| `GET /robots.txt` | `200` | Có `Disallow: /cms`, `/api/`, `/ho-so-hoc-tap` |
-| `GET /sitemap.xml` | `200` | Chứa `/lai-xe`, `/dang-nhu-cau`, `/doi-tac` |
-| `index.html` (`google-site-verification`) | `count = 1` | Bảo toàn duy nhất 1 thẻ xác minh Search Console |
-
-*(Các kiểm thử `/api/ai/*` validation/consent/timeout 504 đã pass trên `v7.0.0-rc1` và handler không thay đổi logic AI trong V8.)*
-
----
-
-## 3. Bộ test Firestore Rules (`firestore.rules.test.ts`)
-Đã bổ sung kiểm thử cho V8:
-- Khóa 8 cờ thương mại trong `featureFlags`.
-- Chặn client tự duyệt `partnerApplications` / tự liên kết `institutionId`.
-- Cô lập `requestPrivateContacts` theo consent.
-- Cô lập chéo `educationProposals` giữa 2 đối tác.
-- Chặn học viên tự xác nhận `educationBookings` (`confirmed`).
-- Chặn xung đột khóa `resourceLocks` đang `held`.
-- Cô lập `learningWalletItems` theo `ownerUid`.
-
-> **Trạng thái thực thi:** **BLOCKED (`NO_JAVA`)** — container không có Java 21 để khởi động Firestore Emulator (`npm run test:rules`).
-
----
-
-## 4. Hạng mục chưa kiểm chứng / Bị chặn
-1. **`npm run test:rules` (Live Firestore Emulator):** **BLOCKED (`NO_JAVA`)** — bắt buộc chạy trên CI/máy có Java 21 trước khi deploy rules thật.
-2. **Vercel Staging URL:** chưa deploy & smoke-test trực tiếp 9 Serverless Functions trên Vercel staging.
-3. **E2E Firestore 2 phiên (học viên ↔ đối tác ↔ admin):** cần kiểm thử thực tế luồng tạo RFQ → đồng ý chia sẻ liên hệ → báo giá → booking chống trùng → kích hoạt đối tác.
-4. **Git commit / nhánh:** **BLOCKED (`NO_GIT`)** — workspace không có `.git`.
-5. **Fallback AI khi thiếu `GEMINI_API_KEY` qua HTTP:** container hiện có cấu hình key nên nhánh `rule_based_fallback` mới xác minh qua code & unit test.
+## 2. Chưa chạy được / Bị chặn
+- **`npm run test:rules` (Live Firestore Emulator):** **BLOCKED (`NO_JAVA`)** — bắt buộc chạy trên CI có Java 21 (`.github/workflows/ci.yml`).
+- **Vercel staging smoke test, E2E 3 phiên & Lighthouse Mobile:** chưa có môi trường staging/Chrome headless trong container.
+- **Git commit / branch:** **BLOCKED (`NO_GIT`)**.

@@ -42,7 +42,16 @@ import type {
   UnifiedBookingStatus,
 } from '../types/v8Types';
 import { readScopedStorage, writeScopedStorage } from '../utils/accountStorage';
-import { buildResourceLockId } from '../utils/dataQuality';
+import {
+  buildBookingSlotLockIds,
+  buildResourceLockId,
+  isBookingExpiredInVn,
+  parseTimeSlotToMinutes,
+} from '../utils/dataQuality';
+
+function makeRequestId(prefix = 'REQ'): string {
+  return `${prefix}-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).toUpperCase().slice(2, 6)}`;
+}
 
 const LOCAL_KEYS = {
   partnerApps: 'hha_v8_partner_applications_sandbox',
@@ -141,18 +150,14 @@ export async function loadPartnerApplicationsRepo(
     };
   } catch (err) {
     const info = describeFirestoreErr(err);
-    const fallback = readScopedStorage<ConnectedPartnerApplication[]>(
-      getStorage(),
-      LOCAL_KEYS.partnerApps,
-      userUid,
-      []
-    );
     return {
       ok: false,
-      mode: 'sandbox',
+      mode: 'connected',
       status: info.offline ? 'offline' : 'failed',
-      data: Array.isArray(fallback) ? fallback : [],
-      message: `${info.message} Đang hiển thị bản nháp cục bộ nếu có.`,
+      data: [],
+      errorCode: info.offline ? 'OFFLINE' : info.permission ? 'PERMISSION_DENIED' : 'FIRESTORE_READ_FAILED',
+      requestId: makeRequestId('PA'),
+      message: `${info.message} Không tự chuyển sang dữ liệu Sandbox cục bộ khi ở chế độ Connected.`,
       retryable: info.offline,
     };
   }
@@ -696,11 +701,55 @@ export async function createTransactionalBookingRepo(
   draft: Omit<
     EducationBookingRecord,
     'id' | 'bookingCode' | 'ownerUid' | 'status' | 'resourceVerified' | 'createdAtIso' | 'updatedAtIso' | 'storageMode'
-  >
+  >,
+  options?: {
+    idempotencyKey?: string;
+    maxCapacity?: number;
+    additionalResources?: Array<{ resourceType: EducationBookingRecord['resourceType']; resourceId: string }>;
+    resourceUnavailable?: boolean;
+  }
 ): Promise<RepositoryResult<EducationBookingRecord | null>> {
+  const requestId = makeRequestId('BKREQ');
   const nowIso = new Date().toISOString();
-  const id = `bk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const safeIdKey = options?.idempotencyKey?.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+  const id = safeIdKey ? `bk_${safeIdKey}` : `bk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const bookingCode = shortCode('BK');
+
+  if (options?.resourceUnavailable) {
+    return {
+      ok: false,
+      mode: userUid && isSignedInVerified() ? 'connected' : 'sandbox',
+      status: 'failed',
+      data: null,
+      errorCode: 'RESOURCE_UNAVAILABLE',
+      requestId,
+      message: 'Tài nguyên/xe/giảng viên hiện tạm ngừng hoạt động hoặc nghỉ đột xuất. Vui lòng chọn khung khác.',
+    };
+  }
+
+  if (isBookingExpiredInVn(draft.date, draft.timeSlot)) {
+    return {
+      ok: false,
+      mode: userUid && isSignedInVerified() ? 'connected' : 'sandbox',
+      status: 'failed',
+      data: null,
+      errorCode: 'BOOKING_EXPIRED',
+      requestId,
+      message: 'Ngày/khung giờ đã qua theo giờ Việt Nam (Asia/Ho_Chi_Minh).',
+    };
+  }
+
+  if (typeof options?.maxCapacity === 'number' && draft.seatsRequested > options.maxCapacity) {
+    return {
+      ok: false,
+      mode: userUid && isSignedInVerified() ? 'connected' : 'sandbox',
+      status: 'failed',
+      data: null,
+      errorCode: 'CAPACITY_EXCEEDED',
+      requestId,
+      message: `Số chỗ yêu cầu (${draft.seatsRequested}) vượt quá sức chứa tối đa (${options.maxCapacity}).`,
+    };
+  }
 
   if (!userUid || !isSignedInVerified()) {
     const local: EducationBookingRecord = {
@@ -728,19 +777,19 @@ export async function createTransactionalBookingRepo(
       mode: 'sandbox',
       status: 'success',
       data: local,
+      requestId,
       message: `Đã lưu kế hoạch lịch (${bookingCode}) trên thiết bị. CHƯA gửi tới trung tâm và CHƯA khóa tài nguyên thật.`,
     };
   }
 
-  const lockId = buildResourceLockId(
-    draft.institutionId,
-    draft.resourceType,
-    draft.resourceId,
-    draft.date,
-    draft.timeSlot
-  );
+  const parsedRange = parseTimeSlotToMinutes(draft.timeSlot);
+  const allResources = [
+    { resourceType: draft.resourceType, resourceId: draft.resourceId },
+    ...(options?.additionalResources || []),
+  ];
+  const lockIds = buildBookingSlotLockIds(draft.institutionId, allResources, draft.date, draft.timeSlot, 30);
+  const primaryLockId = lockIds[0] || buildResourceLockId(draft.institutionId, draft.resourceType, draft.resourceId, draft.date, draft.timeSlot);
   const bookingRef = doc(db, 'educationBookings', id);
-  const lockRef = doc(db, 'resourceLocks', lockId);
 
   try {
     const connectedRecord: EducationBookingRecord = {
@@ -756,28 +805,46 @@ export async function createTransactionalBookingRepo(
     };
 
     await runTransaction(db, async (tx) => {
-      const lockSnap = await tx.get(lockRef);
-      if (lockSnap.exists()) {
-        const lockData = lockSnap.data() as { status?: string; bookingId?: string };
-        if (lockData.status !== 'released') {
-          throw new Error('CONFLICT_RESOURCE_SLOT');
+      // STRICT: Execute ALL tx.get() reads BEFORE any tx.set() / tx.update() writes
+      const existingBookingSnap = safeIdKey ? await tx.get(bookingRef) : null;
+      if (existingBookingSnap?.exists()) {
+        return; // Idempotent retry: already committed with the same idempotencyKey
+      }
+
+      const lockRefs = lockIds.map((lid) => doc(db, 'resourceLocks', lid));
+      const lockSnaps = await Promise.all(lockRefs.map((ref) => tx.get(ref)));
+      for (const lockSnap of lockSnaps) {
+        if (lockSnap.exists()) {
+          const lockData = lockSnap.data() as { status?: string; ownerUid?: string };
+          if (lockData.status !== 'released') {
+            throw new Error('CONFLICT_RESOURCE_SLOT');
+          }
         }
       }
-      tx.set(lockRef, {
-        lockId,
-        bookingId: id,
-        institutionId: draft.institutionId,
-        resourceType: draft.resourceType,
-        resourceId: draft.resourceId,
-        date: draft.date,
-        timeSlot: draft.timeSlot,
-        ownerUid: userUid,
-        status: 'held',
-        updatedAt: serverTimestamp(),
+
+      // Now execute ALL writes atomically
+      lockRefs.forEach((lockRef, idx) => {
+        const lid = lockIds[idx];
+        tx.set(lockRef, {
+          lockId: lid,
+          bookingId: id,
+          institutionId: draft.institutionId,
+          resourceType: draft.resourceType,
+          resourceId: draft.resourceId,
+          date: draft.date,
+          timeSlot: draft.timeSlot,
+          intervalStartMin: parsedRange?.startMin ?? null,
+          intervalEndMin: parsedRange?.endMin ?? null,
+          ownerUid: userUid,
+          status: 'held',
+          updatedAt: serverTimestamp(),
+        });
       });
       tx.set(bookingRef, {
         ...connectedRecord,
-        lockId,
+        lockId: primaryLockId,
+        lockIds,
+        requestId,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -788,7 +855,8 @@ export async function createTransactionalBookingRepo(
       mode: 'connected',
       status: 'success',
       data: connectedRecord,
-      message: `Đã tạo yêu cầu đặt lịch ${bookingCode} và giữ khung tài nguyên (${draft.resourceLabel}) qua Firestore transaction.`,
+      requestId,
+      message: `Đã tạo yêu cầu đặt lịch ${bookingCode} và khóa ${lockIds.length} khung tài nguyên (${draft.resourceLabel}) qua Firestore transaction.`,
     };
   } catch (err) {
     if (err instanceof Error && err.message === 'CONFLICT_RESOURCE_SLOT') {
@@ -798,7 +866,8 @@ export async function createTransactionalBookingRepo(
         status: 'failed',
         data: null,
         errorCode: 'CONFLICT_RESOURCE_SLOT',
-        message: 'Khung giờ và tài nguyên này đã có người đặt trước. Vui lòng chọn giờ/xe/phòng khác.',
+        requestId,
+        message: 'Khung giờ/khoảng thời gian hoặc tài nguyên này trùng với lịch đã đặt trước. Vui lòng chọn giờ/xe/phòng khác.',
       };
     }
     const info = describeFirestoreErr(err);
@@ -807,6 +876,8 @@ export async function createTransactionalBookingRepo(
       mode: 'connected',
       status: info.offline ? 'offline' : 'failed',
       data: null,
+      errorCode: info.offline ? 'OFFLINE' : info.permission ? 'PERMISSION_DENIED' : 'BOOKING_TX_FAILED',
+      requestId,
       message: `${info.message} Chưa xác nhận giữ lịch.`,
       retryable: info.offline,
     };
@@ -818,37 +889,57 @@ export async function updateBookingStatusRepo(
   nextStatus: UnifiedBookingStatus,
   staffConfirmationNote?: string
 ): Promise<RepositoryResult<boolean>> {
+  const requestId = makeRequestId('BKUPD');
   if (!isSignedInVerified()) {
     return {
       ok: false,
       mode: 'sandbox',
       status: 'failed',
       data: false,
+      errorCode: 'AUTH_REQUIRED',
+      requestId,
       message: 'Cần đăng nhập Firebase để cập nhật trạng thái đặt lịch.',
     };
   }
-  const lockId = buildResourceLockId(
-    booking.institutionId,
-    booking.resourceType,
-    booking.resourceId,
-    booking.date,
-    booking.timeSlot
-  );
+  const shouldRelease = nextStatus === 'cancelled' || nextStatus === 'completed';
   try {
     await runTransaction(db, async (tx) => {
       const bookingRef = doc(db, 'educationBookings', booking.id);
-      const lockRef = doc(db, 'resourceLocks', lockId);
+      // STRICT: ALL reads MUST precede ALL writes inside Firestore transactions
+      const bookingSnap = await tx.get(bookingRef);
+      if (!bookingSnap.exists()) {
+        throw new Error('BOOKING_NOT_FOUND');
+      }
+      const stored = bookingSnap.data() as { lockIds?: string[]; lockId?: string };
+      const fallbackLockIds = buildBookingSlotLockIds(
+        booking.institutionId,
+        [{ resourceType: booking.resourceType, resourceId: booking.resourceId }],
+        booking.date,
+        booking.timeSlot,
+        30
+      );
+      const lockIdsToRelease = Array.isArray(stored.lockIds) && stored.lockIds.length > 0
+        ? stored.lockIds
+        : stored.lockId
+          ? [stored.lockId]
+          : fallbackLockIds;
+
+      const lockRefs = shouldRelease ? lockIdsToRelease.map((lid) => doc(db, 'resourceLocks', lid)) : [];
+      const lockSnaps = shouldRelease ? await Promise.all(lockRefs.map((ref) => tx.get(ref))) : [];
+
+      // Now execute writes atomically
       tx.update(bookingRef, {
         status: nextStatus,
         ...(staffConfirmationNote ? { staffConfirmationNote: staffConfirmationNote.trim().slice(0, 240) } : {}),
         updatedAtIso: new Date().toISOString(),
         updatedAt: serverTimestamp(),
       });
-      if (nextStatus === 'cancelled' || nextStatus === 'completed') {
-        const lockSnap = await tx.get(lockRef);
-        if (lockSnap.exists()) {
-          tx.update(lockRef, { status: 'released', updatedAt: serverTimestamp() });
-        }
+      if (shouldRelease) {
+        lockSnaps.forEach((snap, idx) => {
+          if (snap.exists()) {
+            tx.update(lockRefs[idx], { status: 'released', updatedAt: serverTimestamp() });
+          }
+        });
       }
     });
     return {
@@ -856,15 +947,29 @@ export async function updateBookingStatusRepo(
       mode: 'connected',
       status: 'success',
       data: true,
-      message: `Đã chuyển trạng thái lịch sang "${nextStatus}".`,
+      requestId,
+      message: `Đã chuyển trạng thái lịch sang "${nextStatus}"${shouldRelease ? ' và giải phóng khóa tài nguyên.' : '.'}`,
     };
   } catch (err) {
+    if (err instanceof Error && err.message === 'BOOKING_NOT_FOUND') {
+      return {
+        ok: false,
+        mode: 'connected',
+        status: 'failed',
+        data: false,
+        errorCode: 'BOOKING_NOT_FOUND',
+        requestId,
+        message: 'Không tìm thấy lịch đặt trên Firestore.',
+      };
+    }
     const info = describeFirestoreErr(err);
     return {
       ok: false,
       mode: 'connected',
       status: info.offline ? 'offline' : 'failed',
       data: false,
+      errorCode: info.offline ? 'OFFLINE' : info.permission ? 'PERMISSION_DENIED' : 'BOOKING_UPDATE_FAILED',
+      requestId,
       message: info.message,
       retryable: info.offline,
     };
@@ -906,18 +1011,14 @@ export async function loadLearningWalletRepo(
     };
   } catch (err) {
     const info = describeFirestoreErr(err);
-    const fallback = readScopedStorage<LearningWalletEntry[]>(
-      getStorage(),
-      LOCAL_KEYS.wallet,
-      userUid,
-      []
-    );
     return {
       ok: false,
-      mode: 'sandbox',
+      mode: 'connected',
       status: info.offline ? 'offline' : 'failed',
-      data: Array.isArray(fallback) ? fallback : [],
-      message: info.message,
+      data: [],
+      errorCode: info.offline ? 'OFFLINE' : info.permission ? 'PERMISSION_DENIED' : 'WALLET_READ_FAILED',
+      requestId: makeRequestId('WAL'),
+      message: `${info.message} Không tự chuyển sang Sandbox khi đọc Firestore thất bại.`,
       retryable: info.offline,
     };
   }
@@ -1018,9 +1119,67 @@ export async function readPrivateContactIfConsented(
       mode: 'connected',
       status: info.permission ? 'failed' : info.offline ? 'offline' : 'failed',
       data: null,
+      errorCode: info.permission ? 'PERMISSION_DENIED' : info.offline ? 'OFFLINE' : 'CONTACT_READ_FAILED',
+      requestId: makeRequestId('CNT'),
       message: info.permission
         ? 'Bạn chưa có quyền xem thông tin liên hệ riêng tư của yêu cầu này.'
         : info.message,
+    };
+  }
+}
+
+/** Explicit grant/revoke helper for RFQ private contact sharing consent. */
+export async function updatePrivateContactConsentRepo(
+  requestId: string,
+  contactConsentShared: boolean,
+  consentedPartnerIds: string[]
+): Promise<RepositoryResult<boolean>> {
+  const trackingId = makeRequestId('CNS');
+  if (!isSignedInVerified()) {
+    return {
+      ok: false,
+      mode: 'sandbox',
+      status: 'failed',
+      data: false,
+      errorCode: 'AUTH_REQUIRED',
+      requestId: trackingId,
+      message: 'Cần đăng nhập Firebase để cập nhật quyền chia sẻ thông tin liên hệ.',
+    };
+  }
+  try {
+    const cleanPartners = Array.from(
+      new Set(
+        consentedPartnerIds
+          .map((p) => p.trim())
+          .filter((p) => /^[a-zA-Z0-9_-]{1,64}$/.test(p))
+      )
+    ).slice(0, 20);
+    await updateDoc(doc(db, 'requestPrivateContacts', requestId), {
+      contactConsentShared: Boolean(contactConsentShared),
+      consentedPartnerIds: contactConsentShared ? cleanPartners : [],
+      updatedAtIso: new Date().toISOString(),
+    });
+    return {
+      ok: true,
+      mode: 'connected',
+      status: 'success',
+      data: true,
+      requestId: trackingId,
+      message: contactConsentShared
+        ? `Đã cập nhật đồng ý chia sẻ liên hệ cho ${cleanPartners.length} đối tác đã chọn.`
+        : 'Đã thu hồi toàn bộ quyền chia sẻ thông tin liên hệ của yêu cầu này.',
+    };
+  } catch (err) {
+    const info = describeFirestoreErr(err);
+    return {
+      ok: false,
+      mode: 'connected',
+      status: info.offline ? 'offline' : 'failed',
+      data: false,
+      errorCode: info.offline ? 'OFFLINE' : info.permission ? 'PERMISSION_DENIED' : 'CONSENT_UPDATE_FAILED',
+      requestId: trackingId,
+      message: info.message,
+      retryable: info.offline,
     };
   }
 }

@@ -20,7 +20,32 @@ import type { PartnerPlanTier } from '../types/education';
 import { sanitizeNaturalSearchResult } from '../utils/naturalSearchParser';
 import { checkPlanEntitlement } from '../utils/partnerPlans';
 
-export const APP_RELEASE_TAG = 'v8.0.0-rc1';
+export const APP_RELEASE_TAG = 'v9.0.0-rc1';
+
+export function makeServerRequestId(prefix = 'API'): string {
+  return `${prefix}-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).toUpperCase().slice(2, 6)}`;
+}
+
+export function logStructuredApiEvent(event: {
+  requestId: string;
+  route: string;
+  method: string;
+  status: number;
+  durationMs: number;
+  source: 'server' | 'vercel_serverless';
+}): void {
+  try {
+    console.log(
+      JSON.stringify({
+        ts: new Date().toISOString(),
+        level: event.status >= 500 ? 'error' : event.status >= 400 ? 'warn' : 'info',
+        ...event,
+      })
+    );
+  } catch {
+    // Never break request handling on logging failure
+  }
+}
 
 export interface SimpleResponseLike {
   statusCode?: number;
@@ -191,6 +216,36 @@ export function handleCatalogTime(source: 'server' | 'vercel_serverless'): Handl
       serverNowIso: new Date().toISOString(),
       timezone: 'Asia/Ho_Chi_Minh',
       source,
+    },
+  };
+}
+
+/** Non-sensitive operational health check (never leaks secrets, keys, or user PII). */
+export function handleHealthCheck(
+  source: 'server' | 'vercel_serverless',
+  requestId?: string
+): HandlerResult {
+  const reqId = requestId || makeServerRequestId('HLTH');
+  return {
+    status: 200,
+    headers: {
+      'Cache-Control': 'no-store',
+      'X-Request-Id': reqId,
+    },
+    body: {
+      status: 'ok',
+      version: APP_RELEASE_TAG,
+      pilotStage: 'operational_rc',
+      source,
+      requestId: reqId,
+      serverNowIso: new Date().toISOString(),
+      timezone: 'Asia/Ho_Chi_Minh',
+      aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      livePaymentsEnabled: false,
+      rateLimiterMode: 'in_memory_instance',
+      uptimeSec: typeof process !== 'undefined' && typeof process.uptime === 'function'
+        ? Math.floor(process.uptime())
+        : 0,
     },
   };
 }

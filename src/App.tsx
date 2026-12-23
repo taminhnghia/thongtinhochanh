@@ -2843,8 +2843,8 @@ export default function App() {
         activeSection={activeSection}
         savedTotalCount={savedCourseIds.length + registrations.length}
         onNavigate={handleNavigate}
-        onOpenSaved={() => setSavedDrawerOpen(true)}
-        onOpenCms={openCmsView}
+        onOpenAi={() => openV6View('ai-navigator')}
+        onOpenProfile={() => openV6View('passport')}
       />
     </div>
   );

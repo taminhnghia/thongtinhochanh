@@ -1000,7 +1000,8 @@ service cloud.firestore {
         isValidId(requestId) &&
         existing().ownerUid == request.auth.uid &&
         incoming().ownerUid == existing().ownerUid &&
-        incoming().requestId == existing().requestId;
+        incoming().requestId == existing().requestId &&
+        incoming().contactConsentShared is bool;
       allow delete: if isVerifiedUser() && isValidId(requestId) &&
         (existing().ownerUid == request.auth.uid || isSuperAdmin());
     }
@@ -1045,22 +1046,36 @@ service cloud.firestore {
       allow delete: if isValidId(bookingId) && isSuperAdmin();
     }
 
-    // 21. V8.0 Transactional Resource Locks (prevents double-booking the same slot/resource)
+    // 21. V8.1 Transactional Resource Locks (immutable scope + atomic interval bucket locking)
     match /resourceLocks/{lockId} {
       allow get: if isVerifiedUser() && isValidId(lockId);
       allow list: if isSuperAdmin() || isEditor();
       allow create: if isVerifiedUser() &&
         isValidId(lockId) &&
+        incoming().lockId == lockId &&
         incoming().ownerUid == request.auth.uid &&
+        incoming().institutionId is string && isValidId(incoming().institutionId) &&
+        incoming().resourceType is string &&
+        incoming().resourceId is string &&
+        incoming().date is string &&
         incoming().status == 'held';
       allow update: if isVerifiedUser() &&
         isValidId(lockId) &&
+        incoming().lockId == existing().lockId &&
+        incoming().institutionId == existing().institutionId &&
+        incoming().resourceType == existing().resourceType &&
+        incoming().resourceId == existing().resourceId &&
+        incoming().date == existing().date &&
         (
           isSuperAdmin() ||
           isSchoolManagerFor(existing().institutionId) ||
           isSchoolCounselorFor(existing().institutionId) ||
-          (existing().ownerUid == request.auth.uid && incoming().status == 'released') ||
-          (existing().status == 'released' && incoming().ownerUid == request.auth.uid && incoming().status == 'held')
+          (existing().ownerUid == request.auth.uid &&
+            incoming().ownerUid == existing().ownerUid &&
+            incoming().status == 'released') ||
+          (existing().status == 'released' &&
+            incoming().ownerUid == request.auth.uid &&
+            incoming().status == 'held')
         );
       allow delete: if isValidId(lockId) && isSuperAdmin();
     }
@@ -1084,12 +1099,19 @@ service cloud.firestore {
         (existing().ownerUid == request.auth.uid || isSuperAdmin());
     }
 
-    // 23. V8.0 Scholarship & Open Day Opportunities
+    // 23. V8.1 Scholarship & Open Day Opportunities (anti-self-verification guard)
     match /educationOpportunities/{oppId} {
       allow get, list: if true;
       allow create, update: if isVerifiedUser() &&
         isValidId(oppId) &&
-        (isSuperAdmin() || isEditor() || ('institutionId' in incoming() && isSchoolManagerFor(incoming().institutionId)));
+        incoming().title is string && incoming().title.size() > 0 && incoming().title.size() <= 200 &&
+        (
+          isSuperAdmin() ||
+          isEditor() ||
+          ('institutionId' in incoming() &&
+            isSchoolManagerFor(incoming().institutionId) &&
+            incoming().get('verificationStatus', 'unverified') != 'verified')
+        );
       allow delete: if isValidId(oppId) && (isSuperAdmin() || isEditor());
     }
   }

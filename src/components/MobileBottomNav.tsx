@@ -1,4 +1,4 @@
-import { Bookmark, Briefcase, Search, Shield, Video } from 'lucide-react';
+import { Calendar, Compass, Home, Sparkles, User } from 'lucide-react';
 import { ActiveSection, AppView } from '../types/education';
 
 interface MobileBottomNavProps {
@@ -6,8 +6,8 @@ interface MobileBottomNavProps {
   activeSection: ActiveSection;
   savedTotalCount: number;
   onNavigate: (section: ActiveSection) => void;
-  onOpenSaved: () => void;
-  onOpenCms: () => void;
+  onOpenAi: () => void;
+  onOpenProfile: () => void;
 }
 
 export default function MobileBottomNav({
@@ -15,8 +15,8 @@ export default function MobileBottomNav({
   activeSection,
   savedTotalCount,
   onNavigate,
-  onOpenSaved,
-  onOpenCms,
+  onOpenAi,
+  onOpenProfile,
 }: MobileBottomNavProps) {
   return (
     <nav
@@ -27,62 +27,69 @@ export default function MobileBottomNav({
         <button
           type="button"
           onClick={() => onNavigate('home')}
-          className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+          aria-current={appView === 'portal' && activeSection === 'home' ? 'page' : undefined}
+          className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0B3B8C] ${
             appView === 'portal' && activeSection === 'home'
               ? 'text-[#0B3B8C] font-semibold'
               : 'text-[#64748B]'
           }`}
         >
-          <Search className="w-5 h-5" />
-          <span className="text-[10px] leading-none">Tìm khóa</span>
+          <Home className="w-5 h-5" aria-hidden="true" />
+          <span className="text-[10px] leading-none">Trang chủ</span>
         </button>
 
         <button
           type="button"
-          onClick={() => onNavigate('career')}
-          className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-            appView === 'portal' && activeSection === 'career'
-              ? 'text-[#DC2626] font-semibold'
-              : 'text-[#0B3B8C]'
-          }`}
-        >
-          <Briefcase className="w-5 h-5" />
-          <span className="text-[10px] leading-none">Lộ trình</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('events')}
-          className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-            appView === 'portal' && activeSection === 'events'
-              ? 'text-[#DC2626] font-semibold'
+          onClick={() => onNavigate('categories')}
+          aria-current={appView === 'portal' && activeSection === 'categories' ? 'page' : undefined}
+          className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0B3B8C] ${
+            appView === 'portal' && activeSection === 'categories'
+              ? 'text-[#0B3B8C] font-semibold'
               : 'text-[#64748B]'
           }`}
         >
-          <Video className="w-5 h-5" />
-          <span className="text-[10px] leading-none">Live &amp; SK</span>
+          <Compass className="w-5 h-5" aria-hidden="true" />
+          <span className="text-[10px] leading-none">Khám phá</span>
         </button>
 
         <button
           type="button"
-          onClick={onOpenSaved}
-          className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[#64748B] cursor-pointer"
-        >
-          <Bookmark className="w-5 h-5" />
-          <span className="text-[10px] leading-none tabular-nums">
-            Hồ sơ{savedTotalCount > 0 ? ` (${savedTotalCount})` : ''}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenCms}
-          className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-            appView === 'cms' ? 'text-[#DC2626] font-semibold' : 'text-[#64748B]'
+          onClick={onOpenAi}
+          aria-current={appView === 'ai-navigator' ? 'page' : undefined}
+          className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0B3B8C] ${
+            appView === 'ai-navigator' ? 'text-[#DC2626] font-semibold' : 'text-[#0B3B8C]'
           }`}
         >
-          <Shield className="w-5 h-5" />
-          <span className="text-[10px] leading-none">CMS</span>
+          <Sparkles className="w-5 h-5" aria-hidden="true" />
+          <span className="text-[10px] leading-none">AI</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('schedule')}
+          aria-current={appView === 'portal' && activeSection === 'schedule' ? 'page' : undefined}
+          className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0B3B8C] ${
+            appView === 'portal' && activeSection === 'schedule'
+              ? 'text-[#0B3B8C] font-semibold'
+              : 'text-[#64748B]'
+          }`}
+        >
+          <Calendar className="w-5 h-5" aria-hidden="true" />
+          <span className="text-[10px] leading-none">Lịch học</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenProfile}
+          aria-current={appView === 'passport' ? 'page' : undefined}
+          className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0B3B8C] ${
+            appView === 'passport' ? 'text-[#0B3B8C] font-semibold' : 'text-[#64748B]'
+          }`}
+        >
+          <User className="w-5 h-5" aria-hidden="true" />
+          <span className="text-[10px] leading-none tabular-nums">
+            Cá nhân{savedTotalCount > 0 ? ` (${savedTotalCount})` : ''}
+          </span>
         </button>
       </div>
     </nav>

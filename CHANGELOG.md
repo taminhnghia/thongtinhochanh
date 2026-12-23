@@ -1,43 +1,35 @@
 # Changelog — Học Hành Asia
 
-## `v8.0.0-rc1` (2026-12-23) — Nâng cấp V7.1–V8.0: Connected Education Marketplace, Transactional Booking & Governance
+## `v9.0.0-rc1` (2026-12-23) — V8.1–V9.0: Operational Excellence, Security Hardening, Atomic Booking & Pilot Ops Center
 
-### Shared Repository Layer & Connected/Sandbox Honesty
-- Thêm `src/types/v8Types.ts`, `src/utils/dataQuality.ts` và `src/services/connectedMarketplaceService.ts` hợp nhất truy cập dữ liệu giữa Connected Mode (Firestore) và Sandbox Mode (cục bộ có nhãn rõ).
-- Đảm bảo không tự động đẩy dữ liệu cá nhân từ `localStorage` lên cloud khi chưa có đồng ý và không hiển thị "đã gửi tới đối tác/admin" khi mới lưu cục bộ.
-- Kết nối `DrivingAcademyHub.tsx` (`handleAddBooking`) vào `saveDrivingPracticeConnectedRepo`.
+### V8.1 — Security Hardening
+- Siết `firestore.rules`: `resourceLocks` bắt buộc `lockId`/`institutionId`/`resourceType`/`resourceId`/`date` và bất biến khi update; `requestPrivateContacts` ép boolean `contactConsentShared`; `educationOpportunities` yêu cầu `title` và chặn trường tự gắn `verificationStatus: 'verified'`.
+- Mở rộng `firestore.rules.test.ts` (role escalation, partner impersonation, consent revoke, lock immutability, opportunity self-verify block) và cập nhật `.github/workflows/ci.yml` (`FIREBASE_EMULATOR_FAIL_ON_SKIP=true`, Java 21, Node 22).
 
-### Connected Partner Onboarding & Partner Workspace Pro
-- Viết lại `PartnerPortalHub.tsx` hỗ trợ **12 loại hình đối tác** (+2 khóa tương thích ngược), mã hồ sơ, lịch sử xét duyệt, trạng thái `pending_review` / `docs_requested` / `verified` / `workspace_active` / `rejected`.
-- Mở khóa **Partner Workspace Pro** (14 module, CRM 9 giai đoạn, nhúng `EducationBookingEnginePanel`) **chỉ khi** được admin liên kết `managedInstitutionId`.
-- Thêm `PartnerReviewQueuePanel.tsx` trong Admin CMS (`partner_queue`).
+### V8.2 — Connected Marketplace Validation
+- Loại bỏ silent Connected → Sandbox fallback khi lỗi Firestore trong `loadPartnerApplicationsRepo` và `loadLearningWalletRepo`.
+- Bổ sung `requestId`, structured `errorCode` và hàm `updatePrivateContactConsentRepo()` cho phép học viên cấp/thu hồi quyền đọc liên hệ riêng tư.
 
-### Two-Way Education RFQ Marketplace & Contact Separation
-- Viết lại `EducationRequestMarketplaceHub.tsx` hỗ trợ **9 loại nhu cầu** (`EducationRequestKind`), tách siêu dữ liệu công khai (`educationRequests`) và liên hệ riêng tư (`requestPrivateContacts`, đọc qua `readPrivateContactIfConsented`).
-- Hoàn thiện hộp thư RFQ đối tác, gửi đề xuất/báo giá thật (`educationProposals`), hành động học viên (`accepted` / `revision_requested` / `declined`), cooldown 15s và gắn cờ phản ánh.
+### V8.3 — Booking Engine Hardening
+- **Sửa lỗi runtime quan trọng trong `updateBookingStatusRepo`**: thực hiện toàn bộ `tx.get()` (booking + tất cả lock buckets) **trước** mọi lệnh ghi trong Firestore transaction.
+- Nâng cấp `createTransactionalBookingRepo` sang **khóa bucket 30 phút atomic đa tài nguyên** (`buildBookingSlotLockIds`, `doTimeSlotsOverlap`, `parseTimeSlotToMinutes`, `isBookingExpiredInVn`) ngăn chặn khoảng giờ giao nhau, quá sức chứa, tài nguyên tạm ngừng, quá hạn theo giờ VN và retry trùng (`idempotencyKey`).
 
-### Unified Education Booking Engine, Learning Wallet & Skill Graph
-- Thêm `EducationBookingEnginePanel.tsx`: 10 loại lịch hẹn, 7 loại tài nguyên, giao dịch Firestore `runTransaction` kèm `resourceLocks` chống double-booking.
-- Thêm `LearningWalletPanel.tsx` (công cụ lập kế hoạch ngân sách 8 hạng mục, sandbox only, không nạp/rút tiền) và `SKILL_GRAPH_CATALOG` trong `LearningPassportHub.tsx`.
+### V8.4, V8.5 & V8.7 — Pilot Ops Center, Module Audit & Mobile UX
+- Thêm `src/utils/pilotMetrics.ts` (kiểm kê 16 module, KPI thật trả `0`/`N/A`, đối soát Master Data) và `src/components/PilotOperationsPanel.tsx` (`AdminCms.tsx → pilot_ops`, xuất CSV/JSON, nhật ký sự cố).
+- Cập nhật `src/components/MobileBottomNav.tsx` sang điều hướng học viên: **Trang chủ – Khám phá – AI – Lịch học – Cá nhân** (bổ sung `aria-current` và focus indicator).
 
-### Governance, Trust Center, Commercial Lock & Navigation
-- Thêm 3 panel mới vào `AdminCms.tsx`: `DataQualityCenterPanel.tsx` (7 trạng thái quản trị + CSV/TSV dry-run import), `TrustCenterPanel.tsx` (8 tiêu chí độc lập gói trả phí), `CommercialActivationPanel.tsx` (8 cờ thương mại hóa khóa cứng `false`).
-- Cập nhật Mega Menu (`Header.tsx`) theo **8 nhóm hệ sinh thái tiếng Việt** (`1. Học Hành Discovery — Khám phá` đến `8. Học Hành Career — Nghề nghiệp`).
-- Đồng bộ `APP_VERSION` (`src/data/appVersion.ts`), `APP_RELEASE_TAG` (`src/server/sharedHandlers.ts`) và `api/README.md` sang **`v8.0.0-rc1`**.
+### V8.6 — Vercel Health & Observability
+- Thêm `handleHealthCheck`, `makeServerRequestId`, `logStructuredApiEvent` trong `src/server/sharedHandlers.ts`, tạo `api/health.ts` và nối `/api/health` + `X-Request-Id` + structured JSON logging trong `server.ts`.
+- Đồng bộ `APP_VERSION` (`src/data/appVersion.ts`), `APP_RELEASE_TAG` (`src/server/sharedHandlers.ts`) và `api/README.md` sang **`v9.0.0-rc1`**.
 
-### Security Rules, Indexes, Blueprint & Verification
-- **Sửa lỗi bảo mật tiềm ẩn:** thay hàm chưa định nghĩa `isStaffOrAbove()` trong `firestore.rules` (`verificationRecords`) bằng `isSuperAdmin() || isEditor()`.
-- Khóa cứng 8 cờ billing trong `featureFlags` (`firestore.rules`); bổ sung 5 collection mới (`requestPrivateContacts`, `educationBookings`, `resourceLocks`, `learningWalletItems`, `educationOpportunities`) nâng tổng lên **25 collections**, **19 composite indexes** và cập nhật `firebase-blueprint.json`.
-- Mở rộng unit tests lên **26/26 PASS** (`npm test`) và bổ sung kịch bản V8 trong `firestore.rules.test.ts` (chờ chạy trên CI có Java 21).
-- Tạo 4 tài liệu mới: `SECURITY_MODEL.md`, `MARKETPLACE_WORKFLOW.md`, `PARTNER_OPERATIONS.md`, `COMMERCIAL_ACTIVATION.md`.
+### Tests & Reports
+- Mở rộng unit tests lên **28/28 PASS** (`npm test`); `tsc --noEmit` **0 lỗi**; `npx eslint firestore.rules` **exit 0**; `vite build` PASS (`800.30 kB` / gzip `169.73 kB`).
+- Bổ sung 6 báo cáo mới: `RELEASE_GATES.md`, `PILOT_OPERATIONS.md`, `SECURITY_TEST_REPORT.md`, `E2E_TEST_REPORT.md`, `PERFORMANCE_REPORT.md`, `DATA_VERIFICATION_REPORT.md`.
 
 ---
 
-## `v7.0.0-rc1` (2026-12-22) — Nâng cấp V6.1–V7.0: Backend Parity, Dynamic Academy, Partner Portal, Request Marketplace & Ecosystem
-- Hợp nhất `src/server/sharedHandlers.ts` cho Express & 9 Vercel Serverless Functions; thêm `DynamicAcademyShell`, `DrivingAcademyHub` nâng cấp, `PartnerPortalHub`, `EducationRequestMarketplaceHub`, `MarketplaceFlowTracker` (8 giai đoạn), adapter `ROAR Coffee`.
-- Tối ưu bundle chính xuống `760.73 kB` (`158.88 kB` gzip) và đạt 24/24 unit tests.
+## `v8.0.0-rc1` (2026-12-23) — V7.1–V8.0: Connected Education Marketplace, Transactional Booking & Governance
+- Ra mắt `connectedMarketplaceService.ts`, Partner Portal 12 loại hình + Workspace Pro, RFQ hai chiều tách `requestPrivateContacts`, Booking Engine, Learning Wallet, Skill Graph, 4 tab Admin CMS, sửa `isStaffOrAbove()` trong `firestore.rules` và bộ 11 tài liệu chuẩn.
 
----
-
-## `v6.0.0-rc1`
-- Ra mắt hệ sinh thái 16 nhóm ngành `HH01–HH16`, các academy hubs, AI Learning Navigator và Learning Passport 360.
+## `v7.0.0-rc1` (2026-12-22) — V6.1–V7.0: Backend Parity & Dynamic Academy
+- Hợp nhất `src/server/sharedHandlers.ts` cho Express & 9 Vercel Serverless Functions, `DynamicAcademyShell`, Driving/Vocational/Professional/Certification hubs và adapter `ROAR Coffee`.

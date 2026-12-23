@@ -64,6 +64,84 @@ export function buildResourceLockId(
   );
 }
 
+/** Parse a booking timeSlot string (e.g. "08:00-10:00", "08:30 – 10:30", "8h-10h") into [startMin, endMin). */
+export function parseTimeSlotToMinutes(timeSlot: string): { startMin: number; endMin: number } | null {
+  const normalized = timeSlot
+    .trim()
+    .replace(/[–—]/g, '-')
+    .replace(/(\d{1,2})h(\d{2})?/gi, (_, h: string, m?: string) => `${h}:${m || '00'}`);
+  const match = normalized.match(/^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const startMin = Number(match[1]) * 60 + Number(match[2]);
+  const endMin = Number(match[3]) * 60 + Number(match[4]);
+  if (
+    Number.isNaN(startMin) ||
+    Number.isNaN(endMin) ||
+    startMin < 0 ||
+    endMin > 1440 ||
+    endMin <= startMin
+  ) {
+    return null;
+  }
+  return { startMin, endMin };
+}
+
+/** True if two timeSlot strings on the same date overlap in real time. */
+export function doTimeSlotsOverlap(slotA: string, slotB: string): boolean {
+  const a = parseTimeSlotToMinutes(slotA);
+  const b = parseTimeSlotToMinutes(slotB);
+  if (!a || !b) {
+    return slotA.trim().toLowerCase() === slotB.trim().toLowerCase();
+  }
+  return a.startMin < b.endMin && b.startMin < a.endMin;
+}
+
+/**
+ * Generates deterministic 30-minute bucket lock IDs covering the full interval [startMin, endMin)
+ * across a resource list so overlapping intervals (e.g. 08:00-10:00 vs 09:00-11:00) collide
+ * atomically inside a single Firestore runTransaction.
+ */
+export function buildBookingSlotLockIds(
+  institutionId: string,
+  resources: Array<{ resourceType: BookingResourceType; resourceId: string }>,
+  dateIso: string,
+  timeSlot: string,
+  bucketMinutes = 30
+): string[] {
+  const parsed = parseTimeSlotToMinutes(timeSlot);
+  const lockIds = new Set<string>();
+  const step = Math.max(15, Math.min(60, bucketMinutes));
+  for (const res of resources) {
+    if (!parsed) {
+      lockIds.add(buildResourceLockId(institutionId, res.resourceType, res.resourceId, dateIso, timeSlot));
+      continue;
+    }
+    const firstBucket = Math.floor(parsed.startMin / step) * step;
+    for (let m = firstBucket; m < parsed.endMin; m += step) {
+      lockIds.add(
+        buildResourceLockId(institutionId, res.resourceType, res.resourceId, dateIso, `m${m}`)
+      );
+    }
+  }
+  return Array.from(lockIds).slice(0, 32);
+}
+
+/** Checks if a booking date/timeSlot has already passed in Asia/Ho_Chi_Minh (UTC+7). */
+export function isBookingExpiredInVn(
+  dateIso: string,
+  timeSlot: string,
+  nowMs = Date.now()
+): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso.trim())) return false;
+  const parsed = parseTimeSlotToMinutes(timeSlot);
+  const endMin = parsed ? parsed.endMin : 23 * 60 + 59;
+  const hh = String(Math.floor(endMin / 60)).padStart(2, '0');
+  const mm = String(endMin % 60).padStart(2, '0');
+  const endUtcMs = Date.parse(`${dateIso.trim()}T${hh === '24' ? '23:59' : `${hh}:${mm}`}:00+07:00`);
+  if (Number.isNaN(endUtcMs)) return false;
+  return endUtcMs < nowMs;
+}
+
 /** Determine one of 7 explicit governance statuses for any course record. */
 export function classifyCourseGovernanceStatus(
   course: CourseProgram,

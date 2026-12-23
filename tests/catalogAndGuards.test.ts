@@ -26,6 +26,7 @@ import {
   buildSitemapXml,
   checkRateLimit,
   handleCatalogTime,
+  handleHealthCheck,
   handlePartnerEntitlement,
   handleTaxonomy,
   resetRateLimitsForTest,
@@ -38,15 +39,24 @@ import {
 } from '../src/utils/vnDateTime';
 import { canSubmitVerifiedReview } from '../src/components/MarketplaceFlowTracker';
 import {
+  buildBookingSlotLockIds,
   buildDataQualityReport,
   buildResourceLockId,
   DEFAULT_COMMERCIAL_FLAGS,
+  doTimeSlotsOverlap,
   evaluateInstitutionTrust,
   isAnyLiveBillingEnabled,
+  isBookingExpiredInVn,
   parseDelimitedImportText,
+  parseTimeSlotToMinutes,
   SKILL_GRAPH_CATALOG,
   validateAndDetectCsvDuplicates,
 } from '../src/utils/dataQuality';
+import {
+  auditMasterDataRecords,
+  computePilotKpis,
+  MODULE_INVENTORY,
+} from '../src/utils/pilotMetrics';
 import {
   calculateSafeRate,
   computeCatalogMetrics,
@@ -1054,4 +1064,66 @@ test('v8.0 Data Quality 7-status report & CSV import dry-run validation/duplicat
   assert.ok(preview[3].issues.length >= 3);
 });
 
+test('v8.3 booking interval overlap, 30-min atomic bucket lock collision, multi-resource & VN expiration', () => {
+  assert.deepEqual(parseTimeSlotToMinutes('08:00-10:00'), { startMin: 480, endMin: 600 });
+  assert.deepEqual(parseTimeSlotToMinutes('8h30 – 10h00'), { startMin: 510, endMin: 600 });
+  assert.equal(parseTimeSlotToMinutes('invalid'), null);
+  assert.equal(doTimeSlotsOverlap('08:00-10:00', '09:00-11:00'), true);
+  assert.equal(doTimeSlotsOverlap('08:00-10:00', '10:00-12:00'), false);
 
+  const bucketsA = buildBookingSlotLockIds('ueh', [{ resourceType: 'driving_vehicle', resourceId: 'xe-01' }], '2026-12-30', '08:00-10:00');
+  const bucketsB = buildBookingSlotLockIds('ueh', [{ resourceType: 'driving_vehicle', resourceId: 'xe-01' }], '2026-12-30', '09:00-11:00');
+  const bucketsC = buildBookingSlotLockIds('ueh', [{ resourceType: 'driving_vehicle', resourceId: 'xe-01' }], '2026-12-30', '10:00-12:00');
+  assert.ok(bucketsA.some((id) => bucketsB.includes(id)), 'Overlapping intervals must share at least one lock bucket');
+  assert.ok(!bucketsA.some((id) => bucketsC.includes(id)), 'Back-to-back intervals must not collide');
+
+  const multiRes = buildBookingSlotLockIds(
+    'ueh',
+    [
+      { resourceType: 'driving_vehicle', resourceId: 'xe-01' },
+      { resourceType: 'instructor', resourceId: 'gv-02' },
+    ],
+    '2026-12-30',
+    '08:00-09:00'
+  );
+  assert.equal(multiRes.length, 4); // 2 resources x 2 buckets
+
+  const fixedNow = Date.parse('2026-12-23T05:00:00Z'); // 12:00 in Asia/Ho_Chi_Minh
+  assert.equal(isBookingExpiredInVn('2026-12-23', '08:00-10:00', fixedNow), true);
+  assert.equal(isBookingExpiredInVn('2026-12-23', '14:00-16:00', fixedNow), false);
+});
+
+test('v8.6–v8.7 /api/health non-sensitive payload, zero-fake pilot KPIs & module inventory audit', () => {
+  const health = handleHealthCheck('vercel_serverless', 'HLTH-TEST-1');
+  assert.equal(health.status, 200);
+  const body = health.body as Record<string, unknown>;
+  assert.equal(body.status, 'ok');
+  assert.equal(body.version, 'v9.0.0-rc1');
+  assert.equal(body.livePaymentsEnabled, false);
+  assert.equal(body.requestId, 'HLTH-TEST-1');
+  assert.equal('GEMINI_API_KEY' in body, false);
+  assert.equal('apiKey' in body, false);
+
+  const emptyKpis = computePilotKpis({
+    courses: [],
+    partnerApps: [],
+    rfqs: [],
+    bookings: [],
+    errorLogsCount: 0,
+  });
+  assert.equal(emptyKpis.verifiedPartners, 0);
+  assert.equal(emptyKpis.verifiedCourses, 0);
+  assert.equal(emptyKpis.rfqResponseRatePct, null);
+  assert.equal(emptyKpis.bookingConfirmRatePct, null);
+  assert.equal(emptyKpis.bookingCompletionRatePct, null);
+
+  const audit = auditMasterDataRecords(
+    [makeCourse({ id: 'a1', dataSource: 'editorial_seed', tuitionVnd: 0, tuitionKnown: false, certificateName: '' })],
+    [makeInstitution({ id: 'i1', verified: false })]
+  );
+  assert.equal(audit.verifiedCourses, 0);
+  assert.equal(audit.referenceCourses, 1);
+  assert.equal(audit.missingSourceUrlCourses, 1);
+  assert.equal(audit.missingTuitionCourses, 1);
+  assert.ok(MODULE_INVENTORY.length >= 12);
+});

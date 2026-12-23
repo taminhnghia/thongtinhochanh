@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v8.0.0-rc1';
-export const APP_RELEASE_DATE = '22/12/2026';
+export const APP_VERSION = 'v9.0.0-rc1';
+export const APP_RELEASE_DATE = '23/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v9.0.0-rc1',
+    date: '23/12/2026',
+    summary: 'Học Hành Asia V8.1–V9.0 (Operational RC1): Siết chặt bảo mật Firestore (resourceLocks immutable, requestPrivateContacts consent bool + hàm thu hồi quyền, educationOpportunities chặn tự gắn verified), mở rộng ma trận kiểm thử rules + CI Java 21; khắc phục silent sandbox fallback & lỗi thứ tự đọc-trước-ghi trong Firestore transaction của connectedMarketplaceService.ts kèm requestId/errorCode; nâng cấp Booking Engine với khóa khoảng thời gian 30 phút atomic đa tài nguyên và kiểm tra hết hạn giờ VN; bổ sung /api/health không lộ secret, X-Request-Id và structured JSON logging; tinh gọn MobileBottomNav theo hành trình học viên (Trang chủ – Khám phá – AI – Lịch học – Cá nhân); thêm Pilot Operations Center trong Admin CMS (số liệu thật, kiểm kê module, xuất CSV/JSON). Chưa tuyên bố Pilot Ready do còn chờ emulator Java 21, E2E 3 phiên và Vercel staging.',
+  },
   {
     version: 'v8.0.0-rc1',
     date: '22/12/2026',

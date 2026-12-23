@@ -18,6 +18,8 @@ export interface RepositoryResult<T> {
   message: string;
   retryable?: boolean;
   errorCode?: string;
+  requestId?: string;
+  auditEventId?: string;
 }
 
 // =============================================================================

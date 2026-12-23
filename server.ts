@@ -14,8 +14,11 @@ import {
   handleAiNaturalSearch,
   handleAiSkillGap,
   handleCatalogTime,
+  handleHealthCheck,
   handlePartnerEntitlement,
   handleTaxonomy,
+  logStructuredApiEvent,
+  makeServerRequestId,
 } from './src/server/sharedHandlers';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -245,9 +248,33 @@ async function startServer() {
     next();
   });
 
+  // Request correlation ID & structured JSON logging for /api/* routes
+  app.use('/api', (req, res, next) => {
+    const incomingId = typeof req.headers['x-request-id'] === 'string' ? req.headers['x-request-id'].trim().slice(0, 64) : '';
+    const requestId = incomingId || makeServerRequestId('API');
+    res.setHeader('X-Request-Id', requestId);
+    const startMs = Date.now();
+    res.on('finish', () => {
+      logStructuredApiEvent({
+        requestId,
+        route: req.originalUrl.split('?')[0],
+        method: req.method,
+        status: res.statusCode,
+        durationMs: Date.now() - startMs,
+        source: 'server',
+      });
+    });
+    next();
+  });
+
   // =========================================================================
   // Canonical API routes (100% parity with Vercel /api/* handlers)
   // =========================================================================
+  app.get('/api/health', (_req, res) => {
+    const requestId = String(res.getHeader('X-Request-Id') || makeServerRequestId('HLTH'));
+    applyHandlerResult(res, handleHealthCheck('server', requestId));
+  });
+
   app.get('/api/catalog/time', (_req, res) => {
     applyHandlerResult(res, handleCatalogTime('server'));
   });

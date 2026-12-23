@@ -40,7 +40,12 @@ jobs:
         run: npm test
 
       - name: Run Firestore Rules tests on isolated emulator
-        run: npm run test:rules
+        env:
+          FIREBASE_EMULATOR_FAIL_ON_SKIP: 'true'
+        run: |
+          java -version
+          node -v
+          npm run test:rules
 
       - name: Build production bundle
         run: npm run build

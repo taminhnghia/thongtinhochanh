@@ -25,6 +25,7 @@ import PartnerReviewQueuePanel from './PartnerReviewQueuePanel';
 import DataQualityCenterPanel from './DataQualityCenterPanel';
 import TrustCenterPanel from './TrustCenterPanel';
 import CommercialActivationPanel from './CommercialActivationPanel';
+import PilotOperationsPanel from './PilotOperationsPanel';
 import { InstitutionLogo } from './InstitutionLogo';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -80,6 +81,7 @@ type CmsTab =
   | 'data_quality'
   | 'trust_center'
   | 'commercial'
+  | 'pilot_ops'
   | 'growth'
   | 'courses'
   | 'registrations'
@@ -699,6 +701,12 @@ export default function AdminCms({
       visible: effectiveRole.role === 'super_admin',
     },
     {
+      id: 'pilot_ops',
+      label: 'Pilot Operations Center',
+      icon: Database,
+      visible: effectiveRole.role === 'super_admin' || effectiveRole.role === 'editor',
+    },
+    {
       id: 'growth',
       label: 'Kanban CRM · CSV · QR',
       icon: Sparkles,
@@ -997,6 +1005,15 @@ export default function AdminCms({
           {activeTab === 'commercial' && effectiveRole.role === 'super_admin' && (
             <CommercialActivationPanel />
           )}
+
+          {activeTab === 'pilot_ops' &&
+            (effectiveRole.role === 'super_admin' || effectiveRole.role === 'editor') && (
+              <PilotOperationsPanel
+                courses={cmsCourses.length > 0 ? cmsCourses : portalCourses}
+                institutions={institutions}
+                userUid={user?.uid || null}
+              />
+            )}
 
           {/* ================================================================
               TAB 2: COURSES & MODERATION

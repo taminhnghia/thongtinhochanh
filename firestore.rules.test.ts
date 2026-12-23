@@ -317,13 +317,56 @@ test('Firestore Emulator live enforcement: all 16 adversarial cases + first-time
     await assertSucceeds(learner1.doc('educationProposals/prop-1').get());
     await assertSucceeds(learner1.doc('educationProposals/prop-1').update({ status: 'accepted', learnerFeedbackNote: 'Đồng ý lịch tối', updatedAtIso: '2026-12-22T00:00:00Z' }));
 
-    // V8.0 checks: Booking engine owner isolation, no learner self-confirm, resource lock guard
+    // V8.1 checks: Booking engine owner isolation, no learner self-confirm, immutable resource lock guard
     await assertSucceeds(learner1.doc('educationBookings/bk-1').set({ ownerUid: 'learner-1', institutionId: 'ueh', status: 'requested', seatsRequested: 1 }));
     await assertFails(learner1.doc('educationBookings/bk-1').update({ status: 'confirmed' }));
     await assertFails(mgrOther.doc('educationBookings/bk-1').get());
     await assertSucceeds(mgrUeh.doc('educationBookings/bk-1').update({ status: 'confirmed' }));
-    await assertSucceeds(learner1.doc('resourceLocks/lock-1').set({ ownerUid: 'learner-1', institutionId: 'ueh', status: 'held' }));
-    await assertFails(learner2.doc('resourceLocks/lock-1').set({ ownerUid: 'learner-2', institutionId: 'ueh', status: 'held' }));
+    await assertSucceeds(learner1.doc('resourceLocks/lock-1').set({
+      lockId: 'lock-1',
+      ownerUid: 'learner-1',
+      institutionId: 'ueh',
+      resourceType: 'driving_vehicle',
+      resourceId: 'xe-01',
+      date: '2026-12-28',
+      status: 'held',
+    }));
+    await assertFails(learner2.doc('resourceLocks/lock-1').set({
+      lockId: 'lock-1',
+      ownerUid: 'learner-2',
+      institutionId: 'ueh',
+      resourceType: 'driving_vehicle',
+      resourceId: 'xe-01',
+      date: '2026-12-28',
+      status: 'held',
+    }));
+    await assertFails(learner1.doc('resourceLocks/lock-1').update({
+      institutionId: 'other',
+      status: 'released',
+    }));
+    await assertSucceeds(learner1.doc('resourceLocks/lock-1').update({ status: 'released' }));
+
+    // V8.1 checks: Consent revoke blocks partner from reading private contact again
+    await assertSucceeds(learner1.doc('requestPrivateContacts/rfq-1').update({ contactConsentShared: false, consentedPartnerIds: [] }));
+    await assertFails(mgrUeh.doc('requestPrivateContacts/rfq-1').get());
+    await assertFails(learner1.doc('requestPrivateContacts/rfq-1').update({ contactConsentShared: 'yes' }));
+
+    // V8.1 checks: Role escalation & partner impersonation blocked
+    await assertFails(learner1.doc('userRoles/learner-1').set({ role: 'super_admin' }));
+    await assertFails(mgrUeh.doc('educationProposals/prop-impersonate').set({
+      requestId: 'rfq-1', requestOwnerUid: 'learner-1', partnerId: 'other', tuitionVnd: 1000000, status: 'submitted',
+    }));
+
+    // V8.1 checks: School manager cannot self-verify scholarship/open-day opportunity
+    await assertFails(mgrUeh.doc('educationOpportunities/opp-self-verify').set({
+      title: 'Học bổng thử nghiệm', institutionId: 'ueh', verificationStatus: 'verified',
+    }));
+    await assertSucceeds(mgrUeh.doc('educationOpportunities/opp-pending').set({
+      title: 'Open Day UEH', institutionId: 'ueh', verificationStatus: 'unverified',
+    }));
+    await assertSucceeds(editor.doc('educationOpportunities/opp-pending').update({
+      verificationStatus: 'verified',
+    }));
 
     // V8.0 checks: Learning Wallet owner isolation
     await assertSucceeds(learner1.doc('learningWalletItems/wal-1').set({ ownerUid: 'learner-1', amountVnd: 5000000 }));
