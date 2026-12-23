@@ -1,4 +1,4 @@
-# Backend Runtime & Vercel Serverless Parity (`v7.0.0-rc1`)
+# Backend Runtime & Vercel Serverless Parity (`v8.0.0-rc1`)
 
 Toàn bộ logic backend dùng chung được hợp nhất tại **`src/server/sharedHandlers.ts`** và được tái sử dụng trực tiếp bởi cả:
 1. **Express + Vite runtime (`server.ts`)** — chạy cục bộ / Cloud Run / Node.js server (`npm run dev`, `npm start`).
@@ -11,7 +11,7 @@ Toàn bộ logic backend dùng chung được hợp nhất tại **`src/server/s
 | Route công khai | Method | Vercel Function | Handler dùng chung (`src/server/sharedHandlers.ts`) | Chức năng & Bảo vệ |
 | --- | --- | --- | --- | --- |
 | `/api/catalog/time` | `GET` | `api/catalog/time.ts` (+ alias `api/catalog-time.ts`) | `handleCatalogTime` | Đồng hồ server `Asia/Ho_Chi_Minh`, `Cache-Control: no-store` |
-| `/api/v6/taxonomy` | `GET` | `api/v6/taxonomy.ts` (+ alias `api/v6-taxonomy.ts`) | `handleTaxonomy` | Hệ sinh thái 16 nhóm ngành `HH01–HH16`, `version: "v7.0.0-rc1"`, `livePaymentsEnabled: false`, trạng thái `aiConfigured` |
+| `/api/v6/taxonomy` | `GET` | `api/v6/taxonomy.ts` (+ alias `api/v6-taxonomy.ts`) | `handleTaxonomy` | Hệ sinh thái 16 nhóm ngành `HH01–HH16`, `version: "v8.0.0-rc1"`, `livePaymentsEnabled: false`, trạng thái `aiConfigured` |
 | `/api/ai/learning-navigator` | `POST` | `api/ai/learning-navigator.ts` | `handleLearningNavigator` | Consent-gated (`consentGiven: true`), rate limit, timeout 25s, gọi Gemini server-side hoặc fallback `rule_based_fallback` minh bạch |
 | `/api/ai/natural-search` | `POST` | `api/ai/natural-search.ts` | `handleNaturalSearch` | Consent-gated, phân tích ngôn ngữ tự nhiên sang bộ lọc catalog |
 | `/api/ai/skill-gap` | `POST` | `api/ai/skill-gap.ts` | `handleSkillGap` | Consent-gated, yêu cầu ≥ 20 ký tự mô tả CV/JD |

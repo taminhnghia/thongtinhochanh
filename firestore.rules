@@ -854,7 +854,7 @@ service cloud.firestore {
 
     // 14. V6.0 Verification Records (staff-written trust audit)
     match /verificationRecords/{recordId} {
-      allow get, list: if isStaffOrAbove();
+      allow get, list: if isSuperAdmin() || isEditor();
       allow create, update: if isVerifiedUser() &&
         isValidId(recordId) &&
         (isSuperAdmin() || isEditor()) &&
@@ -862,31 +862,51 @@ service cloud.firestore {
       allow delete: if isValidId(recordId) && isSuperAdmin();
     }
 
-    // 15. V6.0 Feature Flags (livePaymentsEnabled strictly locked false in sandbox)
+    // 15. V6.0-V8.0 Commercial Feature Flags (ALL billing flags strictly locked false)
     match /featureFlags/{flagId} {
       allow get: if isValidId(flagId);
       allow list: if isSuperAdmin() || isEditor();
       allow create, update: if isVerifiedUser() &&
         isValidId(flagId) &&
         isSuperAdmin() &&
-        incoming().livePaymentsEnabled == false;
+        incoming().livePaymentsEnabled == false &&
+        incoming().get('subscriptionBillingEnabled', false) == false &&
+        incoming().get('commissionEnabled', false) == false &&
+        incoming().get('leadBillingEnabled', false) == false &&
+        incoming().get('premiumListingEnabled', false) == false &&
+        incoming().get('partnerAdsEnabled', false) == false &&
+        incoming().get('aiPremiumEnabled', false) == false &&
+        incoming().get('corporateBillingEnabled', false) == false;
       allow delete: if isValidId(flagId) && isSuperAdmin();
     }
 
-    // 16. V7.0 Education Request Marketplace (learner-owned requests; contact hidden unless consented)
+    // Helper: verified partner staff (manager or counselor bound to an institution)
+    function isAnyActivePartnerStaff() {
+      return hasRoleDoc() &&
+        userRoleData().status == 'active' &&
+        userRoleData().role in ['school_manager', 'counselor'] &&
+        userRoleData().managedInstitutionId is string &&
+        userRoleData().managedInstitutionId.size() >= 1;
+    }
+
+    // 16. V7.0-V8.0 Education Request Marketplace (public metadata ONLY; contact segregated)
     match /educationRequests/{requestId} {
       allow get: if isValidId(requestId) && (
         isSuperAdmin() ||
         isEditor() ||
-        (isVerifiedUser() && resource != null && existing().ownerUid == request.auth.uid)
+        (isVerifiedUser() && resource != null && existing().ownerUid == request.auth.uid) ||
+        (isAnyActivePartnerStaff() && resource != null && existing().status in ['open', 'proposals_received'])
       );
-      allow list: if isSuperAdmin() || isEditor() || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid);
+      allow list: if isSuperAdmin() ||
+        isEditor() ||
+        (isVerifiedUser() && resource.data.ownerUid == request.auth.uid) ||
+        (isAnyActivePartnerStaff() && resource.data.status in ['open', 'proposals_received']);
       allow create: if isVerifiedUser() &&
         isValidId(requestId) &&
         incoming().ownerUid == request.auth.uid &&
         incoming().title is string && incoming().title.size() >= 8 && incoming().title.size() <= 160 &&
         incoming().contactConsentShared is bool &&
-        incoming().status in ['open', 'proposals_received', 'closed', 'flagged'];
+        incoming().status == 'open';
       allow update: if isVerifiedUser() &&
         isValidId(requestId) &&
         (isSuperAdmin() || isEditor() || existing().ownerUid == request.auth.uid) &&
@@ -896,14 +916,24 @@ service cloud.firestore {
         (existing().ownerUid == request.auth.uid || isSuperAdmin());
     }
 
-    // 17. V7.0 Education Proposals (tenant-isolated per partner institution)
+    // 17. V7.0-V8.0 Education Proposals (tenant-isolated per partner; learner can respond on own RFQ)
     match /educationProposals/{proposalId} {
       allow get: if isValidId(proposalId) && (
         isSuperAdmin() ||
         isEditor() ||
-        (isVerifiedUser() && resource != null && isSchoolManagerFor(existing().partnerId))
+        (isVerifiedUser() && resource != null && (
+          isSchoolManagerFor(existing().partnerId) ||
+          isSchoolCounselorFor(existing().partnerId) ||
+          existing().get('requestOwnerUid', '') == request.auth.uid
+        ))
       );
-      allow list: if isSuperAdmin() || isEditor() || (isVerifiedUser() && isSchoolManagerFor(resource.data.partnerId));
+      allow list: if isSuperAdmin() ||
+        isEditor() ||
+        (isVerifiedUser() && (
+          isSchoolManagerFor(resource.data.partnerId) ||
+          isSchoolCounselorFor(resource.data.partnerId) ||
+          resource.data.get('requestOwnerUid', '') == request.auth.uid
+        ));
       allow create: if isVerifiedUser() &&
         isValidId(proposalId) &&
         isSchoolManagerFor(incoming().partnerId) &&
@@ -911,13 +941,21 @@ service cloud.firestore {
         incoming().status == 'submitted';
       allow update: if isVerifiedUser() &&
         isValidId(proposalId) &&
-        (isSuperAdmin() || isEditor() || isSchoolManagerFor(existing().partnerId)) &&
         incoming().partnerId == existing().partnerId &&
-        incoming().status in ['submitted', 'shortlisted', 'declined', 'reported'];
+        incoming().requestId == existing().requestId &&
+        (
+          isSuperAdmin() ||
+          isEditor() ||
+          (isSchoolManagerFor(existing().partnerId) &&
+            incoming().status in ['submitted', 'reported']) ||
+          (existing().get('requestOwnerUid', '') == request.auth.uid &&
+            incoming().status in ['shortlisted', 'revision_requested', 'accepted', 'declined', 'reported'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'learnerFeedbackNote', 'updatedAtIso', 'updatedAt']))
+        );
       allow delete: if isValidId(proposalId) && isSuperAdmin();
     }
 
-    // 18. V7.0 Partner Onboarding Applications (owner-isolated; staff approves verification)
+    // 18. V7.0-V8.0 Partner Onboarding Applications (owner-isolated; staff approves verification)
     match /partnerApplications/{appId} {
       allow get: if isValidId(appId) && (
         isSuperAdmin() ||
@@ -929,13 +967,130 @@ service cloud.firestore {
         isValidId(appId) &&
         incoming().ownerUid == request.auth.uid &&
         incoming().organizationName is string && incoming().organizationName.size() >= 2 && incoming().organizationName.size() <= 160 &&
-        incoming().verificationStatus == 'pending_review';
+        incoming().verificationStatus in ['submitted', 'pending_review'] &&
+        !('linkedInstitutionId' in incoming());
       allow update: if isVerifiedUser() &&
         isValidId(appId) &&
         (isSuperAdmin() || isEditor()) &&
         incoming().ownerUid == existing().ownerUid &&
-        incoming().verificationStatus in ['pending_review', 'docs_requested', 'verified', 'rejected'];
+        incoming().verificationStatus in [
+          'submitted', 'pending_review', 'docs_requested', 'approved', 'verified', 'rejected', 'workspace_active'
+        ];
       allow delete: if isValidId(appId) && isSuperAdmin();
+    }
+
+    // 19. V8.0 Segregated Private Contact Info for RFQ Requests (strict consent gate)
+    match /requestPrivateContacts/{requestId} {
+      allow get: if isValidId(requestId) && (
+        isSuperAdmin() ||
+        isEditor() ||
+        (isVerifiedUser() && resource != null && existing().ownerUid == request.auth.uid) ||
+        (isAnyActivePartnerStaff() &&
+          resource != null &&
+          existing().contactConsentShared == true &&
+          userRoleData().managedInstitutionId in existing().get('consentedPartnerIds', []))
+      );
+      allow list: if isSuperAdmin() || isEditor();
+      allow create: if isVerifiedUser() &&
+        isValidId(requestId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().requestId == requestId &&
+        incoming().contactConsentShared is bool;
+      allow update: if isVerifiedUser() &&
+        isValidId(requestId) &&
+        existing().ownerUid == request.auth.uid &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().requestId == existing().requestId;
+      allow delete: if isVerifiedUser() && isValidId(requestId) &&
+        (existing().ownerUid == request.auth.uid || isSuperAdmin());
+    }
+
+    // 20. V8.0 Unified Education Booking Engine (owner + target institution staff ONLY)
+    match /educationBookings/{bookingId} {
+      allow get: if isValidId(bookingId) && (
+        isSuperAdmin() ||
+        isEditor() ||
+        (isVerifiedUser() && resource != null && (
+          existing().ownerUid == request.auth.uid ||
+          isSchoolManagerFor(existing().institutionId) ||
+          isSchoolCounselorFor(existing().institutionId)
+        ))
+      );
+      allow list: if isSuperAdmin() ||
+        isEditor() ||
+        (isVerifiedUser() && (
+          resource.data.ownerUid == request.auth.uid ||
+          isSchoolManagerFor(resource.data.institutionId) ||
+          isSchoolCounselorFor(resource.data.institutionId)
+        ));
+      allow create: if isVerifiedUser() &&
+        isValidId(bookingId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().institutionId is string && isValidId(incoming().institutionId) &&
+        incoming().status == 'requested' &&
+        incoming().seatsRequested is number && incoming().seatsRequested >= 1 && incoming().seatsRequested <= 200;
+      allow update: if isVerifiedUser() &&
+        isValidId(bookingId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().institutionId == existing().institutionId &&
+        (
+          isSuperAdmin() ||
+          isEditor() ||
+          isSchoolManagerFor(existing().institutionId) ||
+          isSchoolCounselorFor(existing().institutionId) ||
+          (existing().ownerUid == request.auth.uid &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAtIso', 'updatedAt']))
+        );
+      allow delete: if isValidId(bookingId) && isSuperAdmin();
+    }
+
+    // 21. V8.0 Transactional Resource Locks (prevents double-booking the same slot/resource)
+    match /resourceLocks/{lockId} {
+      allow get: if isVerifiedUser() && isValidId(lockId);
+      allow list: if isSuperAdmin() || isEditor();
+      allow create: if isVerifiedUser() &&
+        isValidId(lockId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().status == 'held';
+      allow update: if isVerifiedUser() &&
+        isValidId(lockId) &&
+        (
+          isSuperAdmin() ||
+          isSchoolManagerFor(existing().institutionId) ||
+          isSchoolCounselorFor(existing().institutionId) ||
+          (existing().ownerUid == request.auth.uid && incoming().status == 'released') ||
+          (existing().status == 'released' && incoming().ownerUid == request.auth.uid && incoming().status == 'held')
+        );
+      allow delete: if isValidId(lockId) && isSuperAdmin();
+    }
+
+    // 22. V8.0 Learning Wallet (strictly owner-isolated budget planner; NO real money)
+    match /learningWalletItems/{itemId} {
+      allow get: if isValidId(itemId) && (
+        isSuperAdmin() ||
+        (isVerifiedUser() && resource != null && existing().ownerUid == request.auth.uid)
+      );
+      allow list: if isSuperAdmin() || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerifiedUser() &&
+        isValidId(itemId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().amountVnd is number && incoming().amountVnd >= 0 && incoming().amountVnd <= 5000000000;
+      allow update: if isVerifiedUser() &&
+        isValidId(itemId) &&
+        existing().ownerUid == request.auth.uid &&
+        incoming().ownerUid == existing().ownerUid;
+      allow delete: if isVerifiedUser() && isValidId(itemId) &&
+        (existing().ownerUid == request.auth.uid || isSuperAdmin());
+    }
+
+    // 23. V8.0 Scholarship & Open Day Opportunities
+    match /educationOpportunities/{oppId} {
+      allow get, list: if true;
+      allow create, update: if isVerifiedUser() &&
+        isValidId(oppId) &&
+        (isSuperAdmin() || isEditor() || ('institutionId' in incoming() && isSchoolManagerFor(incoming().institutionId)));
+      allow delete: if isValidId(oppId) && (isSuperAdmin() || isEditor());
     }
   }
 }

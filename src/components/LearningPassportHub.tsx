@@ -14,8 +14,11 @@ import { useMemo, useState } from 'react';
 import { PARTNER_JOB_OPPORTUNITIES } from '../data/learningSuiteData';
 import { ECOSYSTEM_INTEGRATION_ADAPTERS } from '../data/v6EcosystemData';
 import { CertificateRecord, LmsEnrollmentState } from '../types/education';
+import { SKILL_GRAPH_CATALOG } from '../utils/dataQuality';
+import LearningWalletPanel from './LearningWalletPanel';
 
 interface LearningPassportHubProps {
+  userUid?: string | null;
   learnerName: string;
   learnerEmail?: string;
   issuedCertificates: CertificateRecord[];
@@ -29,6 +32,7 @@ interface LearningPassportHubProps {
 }
 
 export default function LearningPassportHub({
+  userUid = null,
   learnerName,
   learnerEmail,
   issuedCertificates,
@@ -388,7 +392,35 @@ export default function LearningPassportHub({
             Phân biệt minh bạch trong Learning Passport 360: chứng nhận hoàn thành tự khai báo luôn được gắn nhãn khác với chứng chỉ đã có cơ sở đào tạo xác nhận. Liên kết chia sẻ hồ sơ có thể thu hồi quyền bất cứ lúc nào từ mục Hồ sơ gia đình / chia sẻ tuyển sinh.
           </p>
         </div>
+
+        {/* V7.5 Skill Graph Explorer (Occupation -> Competency -> Skill -> Course -> Certificate -> Career) */}
+        <div className="pt-5 mt-5 border-t border-[#E2E8F0] space-y-3">
+          <div>
+            <h4 className="font-serif text-base font-bold text-[#0F172A]">
+              Bản đồ Năng lực (Skill Graph — Tham khảo)
+            </h4>
+            <p className="text-xs text-[#64748B]">
+              Liên kết: Nghề nghiệp → Năng lực → Kỹ năng → Khóa học → Chứng chỉ → Cơ hội nghề nghiệp. Mọi dự báo đều gắn nhãn giả định, không cam kết lương hay việc làm.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            {SKILL_GRAPH_CATALOG.map((sg) => (
+              <div key={sg.id} className="p-3.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <strong className="text-[#0F172A]">{sg.occupation}</strong>
+                  <span className="text-[10px] font-mono text-[#0B3B8C]">{sg.trustTier}</span>
+                </div>
+                <div className="text-[#475569]"><strong>Kỹ năng:</strong> {sg.skills.join(', ')}</div>
+                <div className="text-[#475569]"><strong>Chứng chỉ gợi ý:</strong> {sg.certificateHints.join('; ')}</div>
+                <div className="text-[#64748B] text-[11px]">{sg.assumptionsNote}</div>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
+
+      {/* V7.4 Learning Wallet (Sandbox Planning Tool Only) */}
+      <LearningWalletPanel userUid={userUid} />
     </section>
   );
 }

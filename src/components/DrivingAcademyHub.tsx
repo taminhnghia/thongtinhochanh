@@ -24,6 +24,7 @@ import { downloadCustomIcs } from '../utils/exportTools';
 import { readScopedStorage, writeScopedStorage } from '../utils/accountStorage';
 import { addDaysVnIsoDate, formatVnDisplayDate, getTodayVnIsoDate, isValidFutureOrTodayVnDate } from '../utils/vnDateTime';
 import type { BookingKind } from '../types/v7Types';
+import { saveDrivingPracticeConnectedRepo } from '../services/connectedMarketplaceService';
 
 interface DrivingAcademyHubProps {
   allCourses: CourseWithDistance[];
@@ -69,6 +70,7 @@ export default function DrivingAcademyHub({
   const [practiceKind, setPracticeKind] = useState<'self_plan' | 'booking_request'>('self_plan');
   const [practiceNote, setPracticeNote] = useState('');
   const [practiceError, setPracticeError] = useState<string | null>(null);
+  const [practiceSyncNotice, setPracticeSyncNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!userUid) {
@@ -162,7 +164,7 @@ export default function DrivingAcademyHub({
     }
   };
 
-  const handleAddBooking = (e: FormEvent) => {
+  const handleAddBooking = async (e: FormEvent) => {
     e.preventDefault();
     if (!isValidFutureOrTodayVnDate(practiceDate)) {
       setPracticeError(`Vui lòng chọn ngày từ hôm nay trở đi (${formatVnDisplayDate(getTodayVnIsoDate())}, giờ Việt Nam).`);
@@ -185,6 +187,24 @@ export default function DrivingAcademyHub({
     };
     persistBookings([record, ...bookings]);
     setPracticeNote('');
+
+    const syncRes = await saveDrivingPracticeConnectedRepo(userUid, {
+      id: record.id,
+      licenseCode: record.licenseCode,
+      date: record.date,
+      timeSlot: record.timeSlot,
+      hours: record.hours,
+      centerName: record.centerName,
+      instructorName: record.instructorName,
+      vehicleLabel: record.vehicleLabel,
+      bookingKind: practiceKind,
+      instructorNote: record.instructorNote,
+    });
+    setPracticeSyncNotice(
+      syncRes.ok
+        ? syncRes.message
+        : `Đã lưu cục bộ trên thiết bị (Sandbox). ${syncRes.message} CHƯA gửi tới trung tâm đào tạo.`
+    );
   };
 
   const totalCompletedHours = bookings
@@ -223,6 +243,11 @@ export default function DrivingAcademyHub({
             Nội dung hạng bằng, học phí dự kiến, ngân hàng câu hỏi và tình huống mô phỏng ở đây là <strong>tài liệu tham khảo biên tập (phiên bản v2026.1-ref)</strong> — chưa phải đề thi chính thức và chưa có xác nhận pháp lý từ cơ quan sát hạch. Vui lòng đối chiếu trực tiếp quy định mới nhất tại cơ sở đào tạo được cấp phép.
           </span>
         </p>
+        {practiceSyncNotice && (
+          <p className="mt-2 text-xs text-[#0B3B8C] bg-[#EEF4FF] border border-[#BFDBFE] rounded-lg px-3.5 py-2">
+            {practiceSyncNotice}
+          </p>
+        )}
       </header>
 
       <div

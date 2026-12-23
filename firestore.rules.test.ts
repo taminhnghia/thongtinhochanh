@@ -288,6 +288,46 @@ test('Firestore Emulator live enforcement: all 16 adversarial cases + first-time
     // Partner subscription billingActive MUST stay false
     await assertFails(admin.doc('partnerSubscriptions/ueh').set({ institutionId: 'ueh', tier: 'pro', status: 'sandbox', billingActive: true }));
     await assertSucceeds(admin.doc('partnerSubscriptions/ueh').set({ institutionId: 'ueh', tier: 'pro', status: 'sandbox', billingActive: false }));
+
+    // V8.0 checks: Commercial activation flags strictly locked false
+    await assertFails(admin.doc('featureFlags/commercial').set({ livePaymentsEnabled: false, subscriptionBillingEnabled: true }));
+    await assertSucceeds(admin.doc('featureFlags/commercial').set({ livePaymentsEnabled: false, subscriptionBillingEnabled: false, commissionEnabled: false, leadBillingEnabled: false }));
+
+    // V8.0 checks: Partner onboarding cannot self-approve or link institutionId from client
+    await assertFails(learner1.doc('partnerApplications/app-self').set({ ownerUid: 'learner-1', organizationName: 'Fake Center', verificationStatus: 'verified' }));
+    await assertFails(learner1.doc('partnerApplications/app-link').set({ ownerUid: 'learner-1', organizationName: 'Fake Center', verificationStatus: 'pending_review', linkedInstitutionId: 'ueh' }));
+    await assertSucceeds(learner1.doc('partnerApplications/app-ok').set({ ownerUid: 'learner-1', organizationName: 'Trung tâm Hợp lệ', verificationStatus: 'pending_review' }));
+    await assertFails(learner1.doc('partnerApplications/app-ok').update({ verificationStatus: 'workspace_active' }));
+    await assertFails(learner2.doc('partnerApplications/app-ok').get());
+    await assertSucceeds(admin.doc('partnerApplications/app-ok').update({ verificationStatus: 'verified', linkedInstitutionId: 'ueh' }));
+
+    // V8.0 checks: RFQ public metadata vs segregated private contact consent gate
+    await assertSucceeds(learner1.doc('educationRequests/rfq-1').set({ ownerUid: 'learner-1', title: 'Tìm khóa học lái xe B2 tại HCM', contactConsentShared: true, status: 'open' }));
+    await assertSucceeds(learner1.doc('requestPrivateContacts/rfq-1').set({ requestId: 'rfq-1', ownerUid: 'learner-1', contactConsentShared: true, consentedPartnerIds: [] }));
+    await assertSucceeds(mgrUeh.doc('educationRequests/rfq-1').get());
+    await assertFails(mgrUeh.doc('requestPrivateContacts/rfq-1').get());
+    await assertSucceeds(learner1.doc('requestPrivateContacts/rfq-1').update({ consentedPartnerIds: ['ueh'] }));
+    await assertSucceeds(mgrUeh.doc('requestPrivateContacts/rfq-1').get());
+    await assertFails(mgrOther.doc('requestPrivateContacts/rfq-1').get());
+
+    // V8.0 checks: Cross-partner proposal isolation & learner response only
+    await assertSucceeds(mgrUeh.doc('educationProposals/prop-1').set({ requestId: 'rfq-1', requestOwnerUid: 'learner-1', partnerId: 'ueh', tuitionVnd: 12000000, status: 'submitted' }));
+    await assertFails(mgrOther.doc('educationProposals/prop-1').get());
+    await assertFails(mgrOther.doc('educationProposals/prop-1').update({ status: 'accepted' }));
+    await assertSucceeds(learner1.doc('educationProposals/prop-1').get());
+    await assertSucceeds(learner1.doc('educationProposals/prop-1').update({ status: 'accepted', learnerFeedbackNote: 'Đồng ý lịch tối', updatedAtIso: '2026-12-22T00:00:00Z' }));
+
+    // V8.0 checks: Booking engine owner isolation, no learner self-confirm, resource lock guard
+    await assertSucceeds(learner1.doc('educationBookings/bk-1').set({ ownerUid: 'learner-1', institutionId: 'ueh', status: 'requested', seatsRequested: 1 }));
+    await assertFails(learner1.doc('educationBookings/bk-1').update({ status: 'confirmed' }));
+    await assertFails(mgrOther.doc('educationBookings/bk-1').get());
+    await assertSucceeds(mgrUeh.doc('educationBookings/bk-1').update({ status: 'confirmed' }));
+    await assertSucceeds(learner1.doc('resourceLocks/lock-1').set({ ownerUid: 'learner-1', institutionId: 'ueh', status: 'held' }));
+    await assertFails(learner2.doc('resourceLocks/lock-1').set({ ownerUid: 'learner-2', institutionId: 'ueh', status: 'held' }));
+
+    // V8.0 checks: Learning Wallet owner isolation
+    await assertSucceeds(learner1.doc('learningWalletItems/wal-1').set({ ownerUid: 'learner-1', amountVnd: 5000000 }));
+    await assertFails(learner2.doc('learningWalletItems/wal-1').get());
   } finally {
     await testEnv.cleanup();
   }

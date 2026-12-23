@@ -2023,6 +2023,7 @@ export default function App() {
           <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">Đang tải Sàn nhu cầu học tập…</div>}>
             <EducationRequestMarketplaceHub
               userUid={user?.uid || null}
+              managedInstitutionId={effectiveRole.managedInstitutionId || null}
               onBackToPortal={() => returnToPortal()}
             />
           </Suspense>
@@ -2036,6 +2037,7 @@ export default function App() {
               ← Quay lại trang chủ
             </button>
             <LearningPassportHub
+              userUid={user?.uid || null}
               learnerName={user?.displayName || user?.email?.split('@')[0] || 'Học viên Học Hành Asia'}
               learnerEmail={user?.email || undefined}
               issuedCertificates={issuedCertificates}

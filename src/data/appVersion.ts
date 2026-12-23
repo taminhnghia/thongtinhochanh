@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v7.0.0-rc1';
+export const APP_VERSION = 'v8.0.0-rc1';
 export const APP_RELEASE_DATE = '22/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v8.0.0-rc1',
+    date: '22/12/2026',
+    summary: 'Học Hành Asia V7.1–V8.0 (RC1): Chuyển toàn bộ nghiệp vụ chia sẻ giữa người học – đối tác – quản trị viên sang shared repository layer (connectedMarketplaceService.ts) hỗ trợ 2 chế độ minh bạch Connected (Firebase Firestore) và Sandbox (cục bộ có nhãn rõ); hoàn thiện đăng ký & xét duyệt đối tác 12 loại hình (PartnerReviewQueuePanel) kèm Partner Workspace Pro bị khóa RBAC/Multi-Tenant thực tế; nâng cấp Sàn nhu cầu RFQ hai chiều tách biệt dữ liệu công khai và liên hệ riêng tư (requestPrivateContacts); thêm Education Booking Engine kiểm tra trùng tài nguyên bằng Firestore transaction (resourceLocks); bổ sung Learning Wallet (chỉ lập kế hoạch, không thanh toán thật), Skill Graph, Data Quality Center (7 trạng thái & CSV dry-run), Trust Center (8 tiêu chí minh bạch), và Commercial Activation Center khóa toàn bộ 8 cờ thu phí = false.',
+  },
   {
     version: 'v7.0.0-rc1',
     date: '22/12/2026',

@@ -1,53 +1,45 @@
-# Học Hành Asia (`v7.0.0-rc1`)
+# Học Hành Asia (`v8.0.0-rc1`)
 
 > **Tagline:** Học đúng hướng. Mở lối tương lai.  
 > **Website:** `https://hochanh.asia`  
 > **Repository tham chiếu:** `https://github.com/taminhnghia/thongtinhochanh.git`
 
-Học Hành Asia là nền tảng **Unified Education Super Platform** phục vụ học tập suốt đời, học lái xe, đào tạo nghề, bồi dưỡng nghiệp vụ chuyên môn, tra cứu chứng chỉ, kết nối đối tác đào tạo và định hướng nghề nghiệp suốt đời.
+Học Hành Asia là nền tảng **Connected Education Marketplace & Unified Education Super Platform** phục vụ học tập suốt đời, học lái xe, đào tạo nghề, bồi dưỡng nghiệp vụ chuyên môn, chứng chỉ, kết nối đối tác đào tạo và phát triển nghề nghiệp suốt đời.
 
-Phiên bản **`v7.0.0-rc1`** nâng cấp trực tiếp từ nền `v6.0.0-rc1` trên codebase React + TypeScript + Vite + Express + Firebase + Vercel Serverless Functions hiện có — **không xây dựng lại từ đầu, không xóa dữ liệu, giữ nguyên routing `#/` cũ, song ngữ VI/EN và `google-site-verification`**.
+Phiên bản **`v8.0.0-rc1`** nâng cấp trực tiếp từ nền `v7.0.0-rc1` trên codebase React + TypeScript + Vite + Express + Firebase + Vercel Serverless Functions hiện có — **không xây dựng lại, không tạo module trùng lặp, không xóa dữ liệu, giữ nguyên routing `#/` cũ, song ngữ VI/EN, `google-site-verification` (1 thẻ) và khóa cứng toàn bộ 8 cờ thanh toán (`livePaymentsEnabled = false`)**.
 
-## Hệ sinh thái 16 nhóm ngành (`HH01–HH16`)
-Quản trị động từ **Admin CMS → Hệ sinh thái (`ecosystem`)**:
-- `HH01` School · `HH02` University · `HH03` Driving · `HH04` Vocational
-- `HH05` Professional · `HH06` Service · `HH07` Digital · `HH08` Language
-- `HH09` Certification · `HH10` Business · `HH11` Kids · `HH12` Life Skills
-- `HH13` Study Abroad · `HH14` Global Career · `HH15` Corporate · `HH16` Workshop
-
-## Phân hệ chính trong V7.0
-| Đường dẫn | Phân hệ | Điểm mới chính |
-| --- | --- | --- |
-| `/` | Trang chủ & Cổng tuyển sinh | Ô tìm kiếm `"Bạn muốn học gì hôm nay?"`, Mega Menu gồm cả `/dang-nhu-cau` & `/doi-tac`, bộ lọc địa lý/đơn vị hành chính có phiên bản (`2026.1-vn-ref`) |
-| `/lai-xe` | Driving Academy Pro | Ngày hợp lệ theo múi giờ Việt Nam, phân tách `self_plan` / `booking_request` / `center_confirmed`, thông tin giảng viên/xe tập, xuất `.ics` |
-| `/hoc-nghe` | Vocational Academy Pro | Chạy trên `DynamicAcademyShell`, so sánh 2–3 ngành nghề & công cụ tính ngân sách học nghề |
-| `/nghiep-vu` | Professional Academy | Chạy trên `DynamicAcademyShell`, tìm kiếm & lọc tỉnh thành, đối chiếu 4 cấp pháp lý chứng chỉ |
-| `/chung-chi` | Certification Trust Center | Chạy trên `DynamicAcademyShell`, ngày nhắc hạn hợp lệ theo giờ VN, **không giả lập `Verified`** chỉ từ ô nhập mã |
-| `/lo-trinh-ai` | AI Career Intelligence | 10 chế độ định hướng, gọi `/api/ai/learning-navigator` phía máy chủ (consent-gated) kèm fallback `Khung theo quy tắc (không dùng AI)` minh bạch |
-| `/doi-tac` | Education Partner Portal | 6 loại hình đối tác, quy trình xét duyệt `pending_review`, 3 gói sandbox (`billingActive: false`), cô lập theo tenant/UID |
-| `/dang-nhu-cau` | Education Request Marketplace | 5 mẫu nhu cầu, chống spam 15 giây, công tắc `contactConsentShared` rõ ràng, báo cáo phản ánh |
-| `/ho-so-hoc-tap` | Learning Passport 360 Pro | 4 adapter hệ sinh thái (**ViecAI, NEXO ERP, VinaOffice, ROAR Coffee**), tách tự khai báo vs xác minh, đặt `noindex, nofollow` |
+## Điểm mới chính trong V7.1–V8.0 (`v8.0.0-rc1`)
+- **Connected / Sandbox Repository Layer** (`src/services/connectedMarketplaceService.ts`): chuyển dữ liệu nghiệp vụ cần chia sẻ giữa các tài khoản sang Firestore với nhãn rõ ràng (`connected` / `sandbox`), không tự động đẩy dữ liệu `localStorage` lên cloud, không báo "đã gửi tới đối tác/admin" khi lưu cục bộ.
+- **Connected Partner Onboarding & Partner Workspace Pro** (`/doi-tac`): 12 loại hình đối tác (+2 khóa tương thích ngược), lịch sử xét duyệt đầy đủ, không tự nâng quyền phía client; mở khóa Workspace Pro (14 module, CRM 9 giai đoạn, Booking Engine) chỉ khi được admin gán `managedInstitutionId`.
+- **Two-Way Education RFQ Marketplace** (`/dang-nhu-cau`): 9 loại nhu cầu học tập, **tách riêng `requestPrivateContacts` khỏi metadata công khai `educationRequests`**, hộp thư RFQ & báo giá thật từ đối tác, hành động học viên chấp nhận / yêu cầu sửa / từ chối, cooldown 15s và gắn cờ phản ánh.
+- **Unified Education Booking Engine**: 10 loại lịch hẹn, 7 loại tài nguyên, sử dụng **Firestore `runTransaction` + `resourceLocks`** chống double-booking.
+- **Learning Wallet (Sandbox Only) & Skill Graph**: lập kế hoạch ngân sách học tập 8 hạng mục trong `/ho-so-hoc-tap` (không phải ví điện tử, không nạp/rút tiền).
+- **Admin CMS Governance**: bổ sung 4 tab mới (`partner_queue`, `data_quality` 7 trạng thái + CSV dry-run import, `trust_center` 8 tiêu chí độc lập gói trả phí, `commercial` khóa 8 cờ billing `false`).
+- **Hệ sinh thái 8 nhóm trong Mega Menu**: từ `1. Học Hành Discovery — Khám phá` đến `8. Học Hành Career — Nghề nghiệp`, giữ nguyên 16 nhóm ngành `HH01–HH16`.
+- **Firestore Security Hardening**: sửa lỗi hàm chưa định nghĩa `isStaffOrAbove()` trong `verificationRecords`, khóa cứng 8 cờ thương mại hóa, nâng cấp tổng cộng **25 collections** & **19 composite indexes**.
 
 ## Chế độ xem tạm (Preview) & Trung thực dữ liệu
-- Biến `showReferenceCatalog` giữ mặc định **`true`** theo yêu cầu mở tạm toàn bộ dữ liệu tham khảo để xem trước (`229` khóa học, `70` đơn vị đào tạo).
-- Số liệu **Live Firestore** vẫn tách biệt tuyệt đối: trả `0` khi rỗng, không cộng dữ liệu tham khảo vào tổng tuyển sinh thật.
-- **Thương mại hóa:** `livePaymentsEnabled` luôn bị khóa **`false`** (`billingActive: false`).
+- Biến `showReferenceCatalog` giữ mặc định **`true`** để xem trước toàn bộ dữ liệu tham khảo (`229` khóa học, `70` đơn vị đào tạo) kèm nhãn cảnh báo.
+- Số liệu **Live Firestore** tách biệt tuyệt đối (trả `0` khi rỗng, không bịa đánh giá/tỷ lệ việc làm/đề thi chính thức).
+- **Thương mại hóa:** tất cả **8 cờ billing đều khóa `false`** (`billingActive: false`).
 
 ## Kiểm tra & Chạy cục bộ
 ```bash
 npm install
 npm run dev               # Express + Vite middlewares tại http://localhost:3000
-npm test                  # 24/24 unit tests Node/tsx (tests/catalogAndGuards.test.ts)
+npm test                  # 26/26 unit tests Node/tsx (tests/catalogAndGuards.test.ts)
 npm run lint              # tsc --noEmit (0 lỗi)
-npm run build             # vite build -> dist/ (chunk chính 760.73 kB / gzip 158.88 kB)
+npm run build             # vite build -> dist/ (chunk chính 795.94 kB / gzip 168.36 kB)
 npx eslint firestore.rules
 ```
 
-## Tài liệu liên quan
-- `CHANGELOG.md` · `UPGRADE_REPORT.md` · `DATA_DICTIONARY.md` · `TEST_PLAN.md`
-- `VERCEL_DEPLOYMENT.md` · `PRODUCTION_READINESS.md` · `ECOSYSTEM_INTEGRATION.md` · `api/README.md`
+## Bộ tài liệu kỹ thuật (11 tài liệu chuẩn)
+- `README.md` · `CHANGELOG.md` · `UPGRADE_REPORT.md` · `PRODUCTION_READINESS.md`
+- `VERCEL_DEPLOYMENT.md` · `DATA_DICTIONARY.md` · `TEST_PLAN.md`
+- **`SECURITY_MODEL.md`** · **`MARKETPLACE_WORKFLOW.md`** · **`PARTNER_OPERATIONS.md`** · **`COMMERCIAL_ACTIVATION.md`**
+- Tham khảo thêm: `ECOSYSTEM_INTEGRATION.md`, `SEO_GUIDE.md`, `api/README.md`.
 
 ## Lưu ý môi trường sandbox
-- **Live Firestore Emulator (`npm run test:rules`):** bị chặn do container thiếu Java 21 (`NO_JAVA`).
-- **Git (`NO_GIT`):** workspace không có thư mục `.git` nên không tạo commit/nhánh trực tiếp trong sandbox.
-- **Vercel staging:** mã nguồn serverless đã đồng bộ nhưng chưa kiểm thử trên URL Vercel staging thực.
+- **Live Firestore Emulator (`npm run test:rules`):** bị chặn do thiếu Java 21 (`NO_JAVA`).
+- **Git (`NO_GIT`):** workspace không có thư mục `.git`.
+- **Vercel staging:** chưa deploy/kiểm thử trực tiếp trên URL Vercel staging thật.

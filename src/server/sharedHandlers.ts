@@ -20,7 +20,7 @@ import type { PartnerPlanTier } from '../types/education';
 import { sanitizeNaturalSearchResult } from '../utils/naturalSearchParser';
 import { checkPlanEntitlement } from '../utils/partnerPlans';
 
-export const APP_RELEASE_TAG = 'v7.0.0-rc1';
+export const APP_RELEASE_TAG = 'v8.0.0-rc1';
 
 export interface SimpleResponseLike {
   statusCode?: number;

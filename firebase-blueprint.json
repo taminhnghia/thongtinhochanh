@@ -832,15 +832,35 @@
     },
     "/educationRequests/{requestId}": {
       "schema": { "type": "object" },
-      "description": "Owner-isolated learner training requests with explicit contactConsentShared flag."
+      "description": "Public RFQ training metadata without private contact; visible to owner, staff, and active partner staff when open."
     },
     "/educationProposals/{proposalId}": {
       "schema": { "type": "object" },
-      "description": "Tenant-isolated partner proposals submitted per partnerId."
+      "description": "Tenant-isolated partner proposals; learner owner can view and respond on their own RFQ."
     },
     "/partnerApplications/{appId}": {
       "schema": { "type": "object" },
-      "description": "Owner-isolated partner onboarding applications pending staff legal review."
+      "description": "Owner-isolated partner onboarding applications with review history; approved exclusively by admin/editor."
+    },
+    "/requestPrivateContacts/{requestId}": {
+      "schema": { "type": "object" },
+      "description": "Segregated private contact data for RFQ requests; accessible only to owner, staff, or explicitly consented partners."
+    },
+    "/educationBookings/{bookingId}": {
+      "schema": { "type": "object" },
+      "description": "Unified education booking records isolated to owner learner and assigned institution staff."
+    },
+    "/resourceLocks/{lockId}": {
+      "schema": { "type": "object" },
+      "description": "Transactional resource-slot locks preventing double booking the same instructor/room/vehicle/slot."
+    },
+    "/learningWalletItems/{itemId}": {
+      "schema": { "type": "object" },
+      "description": "Owner-isolated learning budget planner items (sandbox only; no real money or e-wallet)."
+    },
+    "/educationOpportunities/{oppId}": {
+      "schema": { "type": "object" },
+      "description": "Public scholarships, tuition support, Open Days, career fairs, and trial classes managed by staff/verified partners."
     }
   }
 }

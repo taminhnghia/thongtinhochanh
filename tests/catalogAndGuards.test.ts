@@ -38,6 +38,16 @@ import {
 } from '../src/utils/vnDateTime';
 import { canSubmitVerifiedReview } from '../src/components/MarketplaceFlowTracker';
 import {
+  buildDataQualityReport,
+  buildResourceLockId,
+  DEFAULT_COMMERCIAL_FLAGS,
+  evaluateInstitutionTrust,
+  isAnyLiveBillingEnabled,
+  parseDelimitedImportText,
+  SKILL_GRAPH_CATALOG,
+  validateAndDetectCsvDuplicates,
+} from '../src/utils/dataQuality';
+import {
   calculateSafeRate,
   computeCatalogMetrics,
   formatTuitionDisplay,
@@ -981,6 +991,67 @@ test('v6.2–v6.5 vnDateTime, versioned admin divisions, SEO sitemap/robots, new
   assert.equal(canSubmitVerifiedReview('enroll'), false);
   assert.equal(canSubmitVerifiedReview('learning'), true);
   assert.equal(canSubmitVerifiedReview('completed'), true);
+});
+
+test('v8.0 commercial flags locked false, deterministic resourceLock IDs & Trust Center independence', () => {
+  assert.equal(DEFAULT_COMMERCIAL_FLAGS.livePaymentsEnabled, false);
+  assert.equal(DEFAULT_COMMERCIAL_FLAGS.subscriptionBillingEnabled, false);
+  assert.equal(DEFAULT_COMMERCIAL_FLAGS.commissionEnabled, false);
+  assert.equal(DEFAULT_COMMERCIAL_FLAGS.leadBillingEnabled, false);
+  assert.equal(DEFAULT_COMMERCIAL_FLAGS.premiumListingEnabled, false);
+  assert.equal(DEFAULT_COMMERCIAL_FLAGS.partnerAdsEnabled, false);
+  assert.equal(DEFAULT_COMMERCIAL_FLAGS.aiPremiumEnabled, false);
+  assert.equal(DEFAULT_COMMERCIAL_FLAGS.corporateBillingEnabled, false);
+  assert.equal(isAnyLiveBillingEnabled(DEFAULT_COMMERCIAL_FLAGS), false);
+
+  const lockA = buildResourceLockId('UEH', 'driving_vehicle', 'Xe B2-05', '2026-12-30', '07:30 – 09:30');
+  const lockB = buildResourceLockId('ueh', 'driving_vehicle', 'xe b2 05', '2026-12-30', '07:30 – 09:30');
+  const lockC = buildResourceLockId('ueh', 'driving_vehicle', 'xe b2 06', '2026-12-30', '07:30 – 09:30');
+  assert.equal(lockA, lockB);
+  assert.notEqual(lockA, lockC);
+
+  const inst = makeInstitution({ id: 'trust-inst', verified: true });
+  const course = makeCourse({ institutionId: 'trust-inst', tuitionVnd: 5000000, certificateName: 'Cert A' });
+  const evalResult = evaluateInstitutionTrust(inst, [course], 2);
+  assert.ok(evalResult.scorePct > 0 && evalResult.scorePct <= 100);
+  const unverifiedEval = evaluateInstitutionTrust({ ...inst, verified: false }, [course], 2);
+  assert.equal(evalResult.scorePct - unverifiedEval.scorePct, 20);
+  assert.ok(SKILL_GRAPH_CATALOG.length >= 4);
+});
+
+test('v8.0 Data Quality 7-status report & CSV import dry-run validation/duplicate detection', () => {
+  const inst = makeInstitution({ id: 'inst-dq', verified: false });
+  const c1 = makeCourse({ id: 'dq-ref', institutionId: 'inst-dq', dataSource: 'editorial_seed', tuitionVnd: 0, tuitionKnown: false });
+  const c2 = makeCourse({ id: 'dq-draft', institutionId: 'inst-dq', approvalStatus: 'draft' });
+  const c3 = makeCourse({ id: 'dq-verified', institutionId: 'inst-dq', approvalStatus: 'approved', verificationStatus: 'verified' });
+  const c4 = makeCourse({ id: 'dq-expired', institutionId: 'inst-dq', closeAt: '2020-01-01T00:00:00Z' });
+  const report = buildDataQualityReport([c1, c2, c3, c4], [inst], '2026-12-22');
+  assert.equal(report.totalCourses, 4);
+  assert.equal(report.byStatus.reference, 1);
+  assert.equal(report.byStatus.draft, 1);
+  assert.equal(report.byStatus.verified, 1);
+  assert.equal(report.byStatus.expired, 1);
+  assert.equal(report.missingTuitionCount, 1);
+  assert.equal(report.unverifiedInstitutionsCount, 1);
+
+  const csv = [
+    'title,institutionId,tuitionVnd,startDate',
+    `${c3.title},inst-dq,5000000,2027-01-15`,
+    'Khóa mới hợp lệ,inst-dq,7500000,2027-02-01',
+    'Khóa mới hợp lệ,inst-dq,7500000,2027-02-01',
+    'Ngắn,,abc,bad-date',
+  ].join('\n');
+  const parsed = parseDelimitedImportText(csv);
+  assert.equal(parsed.rows.length, 4);
+  const preview = validateAndDetectCsvDuplicates(
+    parsed.rows,
+    { titleCol: 'title', institutionCol: 'institutionId', tuitionCol: 'tuitionVnd', startDateCol: 'startDate' },
+    [c3]
+  );
+  assert.equal(preview[0].duplicateOfId, 'dq-verified');
+  assert.equal(preview[1].issues.length, 0);
+  assert.equal(preview[2].duplicateOfId, 'batch-duplicate');
+  assert.ok(preview[3].issues.length >= 3);
 });
 
 

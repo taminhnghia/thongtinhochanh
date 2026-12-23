@@ -21,6 +21,10 @@ import {
 import SchoolGrowthTools from './SchoolGrowthTools';
 import ReconciliationPanel from './ReconciliationPanel';
 import EcosystemGovernancePanel from './EcosystemGovernancePanel';
+import PartnerReviewQueuePanel from './PartnerReviewQueuePanel';
+import DataQualityCenterPanel from './DataQualityCenterPanel';
+import TrustCenterPanel from './TrustCenterPanel';
+import CommercialActivationPanel from './CommercialActivationPanel';
 import { InstitutionLogo } from './InstitutionLogo';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -72,6 +76,10 @@ type CmsTab =
   | 'overview'
   | 'reconciliation'
   | 'ecosystem'
+  | 'partner_queue'
+  | 'data_quality'
+  | 'trust_center'
+  | 'commercial'
   | 'growth'
   | 'courses'
   | 'registrations'
@@ -667,6 +675,30 @@ export default function AdminCms({
       visible: isStaff,
     },
     {
+      id: 'partner_queue',
+      label: 'Duyệt hồ sơ Đối tác',
+      icon: Building2,
+      visible: effectiveRole.role === 'super_admin' || effectiveRole.role === 'editor',
+    },
+    {
+      id: 'data_quality',
+      label: 'Chất lượng dữ liệu & CSV',
+      icon: Database,
+      visible: isStaff,
+    },
+    {
+      id: 'trust_center',
+      label: 'Trust Center (Minh bạch)',
+      icon: Shield,
+      visible: isStaff,
+    },
+    {
+      id: 'commercial',
+      label: 'Commercial Activation (Khóa)',
+      icon: Shield,
+      visible: effectiveRole.role === 'super_admin',
+    },
+    {
       id: 'growth',
       label: 'Kanban CRM · CSV · QR',
       icon: Sparkles,
@@ -938,6 +970,32 @@ export default function AdminCms({
               onAddCategory={(cat) => onAddCategory?.(cat)}
               onToggleCategory={(id) => onToggleCategory?.(id)}
             />
+          )}
+
+          {activeTab === 'partner_queue' &&
+            (effectiveRole.role === 'super_admin' || effectiveRole.role === 'editor') && (
+              <PartnerReviewQueuePanel
+                reviewerUid={user?.uid || null}
+                reviewerEmail={user?.email || 'admin'}
+              />
+            )}
+
+          {activeTab === 'data_quality' && isStaff && (
+            <DataQualityCenterPanel
+              courses={cmsCourses.length > 0 ? cmsCourses : portalCourses}
+              institutions={institutions}
+            />
+          )}
+
+          {activeTab === 'trust_center' && isStaff && (
+            <TrustCenterPanel
+              institutions={institutions}
+              courses={cmsCourses.length > 0 ? cmsCourses : portalCourses}
+            />
+          )}
+
+          {activeTab === 'commercial' && effectiveRole.role === 'super_admin' && (
+            <CommercialActivationPanel />
           )}
 
           {/* ================================================================

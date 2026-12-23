@@ -37,14 +37,14 @@ export default function Header({
   ];
 
   const academyShortcuts: Array<{ view: AppView; label: string; desc: string }> = [
-    { view: 'driving', label: 'Học lái xe (/lai-xe)', desc: 'Xe máy, ô tô, nâng hạng & mô phỏng' },
-    { view: 'vocational', label: 'Học nghề (/hoc-nghe)', desc: '12 nghề thực hành, so sánh & ngân sách' },
-    { view: 'professional', label: 'Nghiệp vụ (/nghiep-vu)', desc: 'Kế toán, HR, Logistics, 4 bậc pháp lý' },
-    { view: 'certifications', label: 'Chứng chỉ (/chung-chi)', desc: 'Trung tâm tra cứu & nhắc hạn' },
-    { view: 'ai-navigator', label: 'AI Lộ trình (/lo-trinh-ai)', desc: '10 chế độ định hướng học & nghề' },
-    { view: 'requests', label: 'Đăng nhu cầu (/dang-nhu-cau)', desc: 'Nhận & so sánh đề xuất từ đối tác' },
-    { view: 'partner-portal', label: 'Cổng Đối tác (/doi-tac)', desc: 'Đăng ký & quản trị đa chi nhánh' },
-    { view: 'passport', label: 'Passport 360 (/ho-so-hoc-tap)', desc: 'Hồ sơ học tập & kỹ năng trọn đời' },
+    { view: 'portal', label: '1. Học Hành Discovery — Khám phá', desc: 'Tìm khóa học, trung tâm, học phí & khai giảng' },
+    { view: 'driving', label: '2. Học Hành Academy — Lái xe & Nghề', desc: 'Lái xe (/lai-xe), nghề & nghiệp vụ thực hành' },
+    { view: 'requests', label: '3. Học Hành Market — Chợ nhu cầu', desc: 'Đăng nhu cầu RFQ & so sánh báo giá thật' },
+    { view: 'ai-navigator', label: '4. Học Hành AI — AI tư vấn', desc: '10 chế độ định hướng học & nghề có nguồn' },
+    { view: 'passport', label: '5. Học Hành Passport — Hồ sơ học', desc: 'Hồ sơ năng lực, Ví dự toán & Skill Graph' },
+    { view: 'certifications', label: '6. Học Hành Certify — Chứng chỉ', desc: 'Tra cứu điều kiện, hạn dùng & Trust Center' },
+    { view: 'partner-portal', label: '7. Học Hành Partner — Đối tác', desc: 'Đăng ký 12 loại hình & Partner Workspace Pro' },
+    { view: 'vocational', label: '8. Học Hành Career — Nghề nghiệp', desc: 'Khám phá nghề thực hành (/hoc-nghe) & chuyển nghề' },
   ];
 
   const handleNavClick = (target: ActiveSection | 'storefront' | 'cms') => {
