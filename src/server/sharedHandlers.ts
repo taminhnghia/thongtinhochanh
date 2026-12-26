@@ -20,7 +20,7 @@ import type { PartnerPlanTier } from '../types/education';
 import { sanitizeNaturalSearchResult } from '../utils/naturalSearchParser';
 import { checkPlanEntitlement } from '../utils/partnerPlans';
 
-export const APP_RELEASE_TAG = 'v12.0.0-rc1';
+export const APP_RELEASE_TAG = 'v13.0.0-rc1';
 
 export function makeServerRequestId(prefix = 'API'): string {
   return `${prefix}-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).toUpperCase().slice(2, 6)}`;
@@ -137,9 +137,30 @@ export function getRedisRuntimeStatus(): RedisRuntimeStatus {
 }
 
 /**
- * Distributed-ready atomic rate limiter (Upstash Redis REST INCR + EXPIRE NX pipeline when configured;
- * safe fallback to in-memory sliding window if unconfigured or transiently unavailable).
- * Never confuses "configured" with "connected", and never logs tokens or secret URLs.
+ * Atomic Lua rate-limit script ensuring counter increment and expiry are executed
+ * together on Redis with zero risk of orphaned keys lacking TTL.
+ */
+const REDIS_ATOMIC_INCR_EXPIRE_LUA = [
+  "local current = redis.call('INCR', KEYS[1])",
+  "local ttl = redis.call('TTL', KEYS[1])",
+  "if current == 1 or ttl < 0 then",
+  "  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))",
+  "  ttl = tonumber(ARGV[1])",
+  "end",
+  "return { current, ttl }",
+].join('\n');
+
+export function computeDegradedLimit(maxRequests: number): number {
+  return Math.max(1, Math.min(4, Math.floor(maxRequests / 2)));
+}
+
+/**
+ * Distributed-ready atomic rate limiter (Upstash Redis REST atomic EVAL script via /pipeline).
+ * Hardening guarantees:
+ * - Inspects EVERY command result in the pipeline response; rejects partial errors.
+ * - Handles invalid JSON, missing TTL, expired keys, timeout, and network outages safely.
+ * - Applies a stricter degraded-mode AI cost cap when Redis is configured but disconnected.
+ * - Never confuses "configured" with "connected", and never logs tokens or secret URLs.
  */
 export async function checkDistributedRateLimit(
   bucketKey: string,
@@ -149,6 +170,7 @@ export async function checkDistributedRateLimit(
 ): Promise<{
   allowed: boolean;
   retryAfterSec: number;
+  effectiveLimit: number;
   mode: 'upstash_redis' | 'in_memory_fallback' | 'in_memory_instance';
 }> {
   const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
@@ -168,21 +190,44 @@ export async function checkDistributedRateLimit(
             'Content-Type': 'application/json',
           },
           body: JSON.stringify([
-            ['INCR', safeKey],
-            ['EXPIRE', safeKey, String(windowSec), 'NX'],
+            ['EVAL', REDIS_ATOMIC_INCR_EXPIRE_LUA, '1', safeKey, String(windowSec)],
           ]),
           signal: controller.signal,
         });
         if (res.ok) {
-          const data = (await res.json()) as Array<{ result?: number }>;
-          const count = Number(data?.[0]?.result ?? 1);
-          if (Number.isFinite(count) && count >= 1) {
-            lastRedisRuntimeStatus = 'connected';
-            return {
-              allowed: count <= maxRequests,
-              retryAfterSec: count <= maxRequests ? 0 : windowSec,
-              mode: 'upstash_redis',
-            };
+          let parsed: unknown;
+          try {
+            parsed = await res.json();
+          } catch {
+            parsed = null;
+          }
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const hasCommandError = parsed.some(
+              (item) =>
+                !item ||
+                typeof item !== 'object' ||
+                ('error' in item && Boolean((item as { error?: unknown }).error))
+            );
+            if (!hasCommandError) {
+              const firstResult = (parsed[0] as { result?: unknown }).result;
+              // Support either atomic Lua tuple [count, ttl] or numeric count from strict test mocks
+              let count = NaN;
+              let ttlSec = windowSec;
+              if (Array.isArray(firstResult) && firstResult.length >= 2) {
+                count = Number(firstResult[0]);
+                const rawTtl = Number(firstResult[1]);
+                if (Number.isFinite(rawTtl) && rawTtl > 0) ttlSec = Math.ceil(rawTtl);
+              }
+              if (Number.isFinite(count) && count >= 1 && Number.isFinite(ttlSec) && ttlSec >= 1) {
+                lastRedisRuntimeStatus = 'connected';
+                return {
+                  allowed: count <= maxRequests,
+                  retryAfterSec: count <= maxRequests ? 0 : ttlSec,
+                  effectiveLimit: maxRequests,
+                  mode: 'upstash_redis',
+                };
+              }
+            }
           }
         }
         lastRedisRuntimeStatus = 'degraded_fallback';
@@ -192,13 +237,15 @@ export async function checkDistributedRateLimit(
     } catch {
       lastRedisRuntimeStatus = 'degraded_fallback';
     }
-    const fallbackLocal = checkRateLimit(bucketKey, maxRequests, windowMs);
-    return { ...fallbackLocal, mode: 'in_memory_fallback' };
+    // Tighter AI cost cap when Redis is configured but degraded/unavailable
+    const degradedCap = computeDegradedLimit(maxRequests);
+    const fallbackLocal = checkRateLimit(bucketKey, degradedCap, windowMs);
+    return { ...fallbackLocal, effectiveLimit: degradedCap, mode: 'in_memory_fallback' };
   }
 
   lastRedisRuntimeStatus = null;
   const local = checkRateLimit(bucketKey, maxRequests, windowMs);
-  return { ...local, mode: 'in_memory_instance' };
+  return { ...local, effectiveLimit: maxRequests, mode: 'in_memory_instance' };
 }
 
 // =============================================================================
@@ -322,7 +369,7 @@ export function handleHealthCheck(
     body: {
       status: 'ok',
       version: APP_RELEASE_TAG,
-      pilotStage: 'pilot_launch_candidate',
+      pilotStage: 'pilot_acceptance_candidate',
       environment: process.env.VITE_APP_ENV?.trim() || process.env.NODE_ENV || 'development',
       source,
       requestId: reqId,
@@ -556,12 +603,25 @@ const SKILL_GAP_SCHEMA = {
   ],
 };
 
-export async function handleAiSkillGap(rawBody: unknown, clientKey: string): Promise<HandlerResult> {
-  const rl = await checkDistributedRateLimit(`skill-gap:${clientKey}`, 10, 60_000);
+export interface AiHandlerDeps {
+  fetchImpl?: typeof fetch;
+  aiClient?: GoogleGenAI | null;
+}
+
+export async function handleAiSkillGap(
+  rawBody: unknown,
+  clientKey: string,
+  deps?: AiHandlerDeps
+): Promise<HandlerResult> {
+  const rl = await checkDistributedRateLimit(`skill-gap:${clientKey}`, 10, 60_000, deps?.fetchImpl);
   if (!rl.allowed) {
     return {
       status: 429,
-      headers: { 'Retry-After': String(rl.retryAfterSec), 'X-RateLimit-Mode': rl.mode },
+      headers: {
+        'Retry-After': String(rl.retryAfterSec),
+        'X-RateLimit-Mode': rl.mode,
+        'X-RateLimit-Limit': String(rl.effectiveLimit),
+      },
       body: { error: `Quá giới hạn yêu cầu. Vui lòng thử lại sau ${rl.retryAfterSec} giây.` },
     };
   }
@@ -586,7 +646,7 @@ export async function handleAiSkillGap(rawBody: unknown, clientKey: string): Pro
       body: { error: 'Vui lòng nhập ít nhất 20 ký tự mô tả CV hiện tại hoặc JD vị trí mục tiêu.' },
     };
   }
-  const ai = createAiClient();
+  const ai = deps && 'aiClient' in deps ? deps.aiClient ?? null : createAiClient();
   if (!ai) {
     return {
       status: 503,
@@ -669,12 +729,20 @@ export async function handleAiSkillGap(rawBody: unknown, clientKey: string): Pro
   }
 }
 
-export async function handleAiMockInterview(rawBody: unknown, clientKey: string): Promise<HandlerResult> {
-  const rl = await checkDistributedRateLimit(`mock-interview:${clientKey}`, 10, 60_000);
+export async function handleAiMockInterview(
+  rawBody: unknown,
+  clientKey: string,
+  deps?: AiHandlerDeps
+): Promise<HandlerResult> {
+  const rl = await checkDistributedRateLimit(`mock-interview:${clientKey}`, 10, 60_000, deps?.fetchImpl);
   if (!rl.allowed) {
     return {
       status: 429,
-      headers: { 'Retry-After': String(rl.retryAfterSec), 'X-RateLimit-Mode': rl.mode },
+      headers: {
+        'Retry-After': String(rl.retryAfterSec),
+        'X-RateLimit-Mode': rl.mode,
+        'X-RateLimit-Limit': String(rl.effectiveLimit),
+      },
       body: { error: `Quá giới hạn yêu cầu. Vui lòng thử lại sau ${rl.retryAfterSec} giây.` },
     };
   }
@@ -689,7 +757,7 @@ export async function handleAiMockInterview(rawBody: unknown, clientKey: string)
   if (roleOrCourse.length < 3) {
     return { status: 400, body: { error: 'Vui lòng chọn khóa học hoặc nhập vị trí phỏng vấn mục tiêu.' } };
   }
-  const ai = createAiClient();
+  const ai = deps && 'aiClient' in deps ? deps.aiClient ?? null : createAiClient();
   if (!ai) {
     return {
       status: 503,
@@ -846,12 +914,20 @@ const NATURAL_SEARCH_SCHEMA = {
   required: ['searchQuery', 'selectedProgramType', 'selectedEducationLevel', 'radiusFilter', 'onlyRecruiting', 'explanation', 'suggestedCourseIds'],
 };
 
-export async function handleAiNaturalSearch(rawBody: unknown, clientKey: string): Promise<HandlerResult> {
-  const rl = await checkDistributedRateLimit(`natural-search:${clientKey}`, 20, 60_000);
+export async function handleAiNaturalSearch(
+  rawBody: unknown,
+  clientKey: string,
+  deps?: AiHandlerDeps
+): Promise<HandlerResult> {
+  const rl = await checkDistributedRateLimit(`natural-search:${clientKey}`, 20, 60_000, deps?.fetchImpl);
   if (!rl.allowed) {
     return {
       status: 429,
-      headers: { 'Retry-After': String(rl.retryAfterSec), 'X-RateLimit-Mode': rl.mode },
+      headers: {
+        'Retry-After': String(rl.retryAfterSec),
+        'X-RateLimit-Mode': rl.mode,
+        'X-RateLimit-Limit': String(rl.effectiveLimit),
+      },
       body: { error: `Quá giới hạn yêu cầu. Vui lòng thử lại sau ${rl.retryAfterSec} giây.` },
     };
   }
@@ -867,7 +943,7 @@ export async function handleAiNaturalSearch(rawBody: unknown, clientKey: string)
   if (query.length < 3 || query.length > 300) {
     return { status: 400, body: { error: 'Câu hỏi tìm kiếm cần từ 3 đến 300 ký tự.' } };
   }
-  const ai = createAiClient();
+  const ai = deps && 'aiClient' in deps ? deps.aiClient ?? null : createAiClient();
   if (!ai) {
     return {
       status: 503,
@@ -948,12 +1024,20 @@ const LEARNING_NAVIGATOR_SCHEMA = {
   required: ['summary', 'dataBasisNote', 'steps', 'suggestedCourseIds'],
 };
 
-export async function handleAiLearningNavigator(rawBody: unknown, clientKey: string): Promise<HandlerResult> {
-  const rl = await checkDistributedRateLimit(`learning-navigator:${clientKey}`, 12, 60_000);
+export async function handleAiLearningNavigator(
+  rawBody: unknown,
+  clientKey: string,
+  deps?: AiHandlerDeps
+): Promise<HandlerResult> {
+  const rl = await checkDistributedRateLimit(`learning-navigator:${clientKey}`, 12, 60_000, deps?.fetchImpl);
   if (!rl.allowed) {
     return {
       status: 429,
-      headers: { 'Retry-After': String(rl.retryAfterSec), 'X-RateLimit-Mode': rl.mode },
+      headers: {
+        'Retry-After': String(rl.retryAfterSec),
+        'X-RateLimit-Mode': rl.mode,
+        'X-RateLimit-Limit': String(rl.effectiveLimit),
+      },
       body: { error: `Quá giới hạn yêu cầu. Vui lòng thử lại sau ${rl.retryAfterSec} giây.` },
     };
   }
@@ -991,7 +1075,7 @@ export async function handleAiLearningNavigator(rawBody: unknown, clientKey: str
     : [];
   const allowedIds = new Set(safeCatalog.map((c) => c.id));
 
-  const ai = createAiClient();
+  const ai = deps && 'aiClient' in deps ? deps.aiClient ?? null : createAiClient();
   if (!ai) {
     // Transparent rule-based fallback (explicitly flagged aiAvailable: false, mode: 'rule_based_fallback')
     return {

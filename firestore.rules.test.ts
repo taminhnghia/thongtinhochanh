@@ -1,5 +1,5 @@
 /**
- * Firestore Security Rules Test Suite (v12.0.0-rc1)
+ * Firestore Security Rules Test Suite (v13.0.0-rc1)
  *
  * Run with Firestore Emulator + @firebase/rules-unit-testing (Java 25+ required by firebase-tools):
  *   bun run test:rules
@@ -71,10 +71,14 @@ test('Static rule guards match all 16 adversarial specifications & modular isVal
   assert.match(rulesText, /existing\(\)\.status in \['cancelled', 'rejected', 'withdrawn'\]/);
   assert.match(rulesText, /'institutionId' in incoming\(\) && isSchoolManagerFor\(incoming\(\)\.institutionId\)/);
   assert.match(rulesText, /match \/drivingPracticeBookings\/\{bookingId\}/);
+  assert.match(rulesText, /function isValidDrivingHistoryAppend\(\)/);
   assert.match(rulesText, /incoming\(\)\.get\('bookingKind', 'self_plan'\) == existing\(\)\.get\('bookingKind', 'self_plan'\)/);
   assert.match(rulesText, /existing\(\)\.get\('bookingKind', 'self_plan'\) == 'self_plan'/);
-  assert.match(rulesText, /incoming\(\)\.status in \[existing\(\)\.status, 'cancel_requested'\]/);
-  assert.match(rulesText, /'institutionId' in existing\(\) && isSchoolManagerFor\(existing\(\)\.institutionId\)/);
+  assert.match(rulesText, /existing\(\)\.status == 'scheduled' &&/);
+  assert.match(rulesText, /incoming\(\)\.status == 'cancel_requested'/);
+  assert.match(rulesText, /!\('handledByUid' in incoming\(\)\)/);
+  assert.match(rulesText, /'institutionId' in incoming\(\) && isValidId\(incoming\(\)\.institutionId\)/);
+  assert.match(rulesText, /'institutionId' in existing\(\) &&[\s\S]*?isSchoolManagerFor\(existing\(\)\.institutionId\)/);
   assert.equal(DIRTY_DOZEN_SECURITY_CASES.length, 16);
 });
 

@@ -1,5 +1,29 @@
 # Changelog — Học Hành Asia
 
+## `v13.0.0-rc1` (2026-12-25) — V12.1–V13.0: Driving Booking Engine, Strict 6-Key Env Lock, Atomic Lua Redis, Real Leaflet Map 360 & Playwright E2E (Pilot Acceptance Candidate)
+
+### P0 — Driving Academy Booking Engine & Firestore Rules
+- **`DrivingAcademyHub.tsx`, `connectedMarketplaceService.ts`, `PartnerPortalHub.tsx`, `src/types/education.ts`:** bắt buộc chọn cơ sở đào tạo hợp lệ (`institutionId`) khi gửi `booking_request`; định tuyến qua giao dịch nguyên tử **`resourceLocks` + `educationBookings` + `drivingPracticeBookings`** (dùng `BookingResourceType` chuẩn: `seat_pool`, `instructor`, `driving_vehicle`); thêm hàng đợi quản lý lịch lái xe tenant-scoped trong `PartnerPortalHub.tsx` (xác nhận, từ chối, đổi lịch có hoán đổi lock, phân công giáo viên & xe, duyệt hủy, hoàn thành).
+- **`firestore.rules`:** thêm `isValidDrivingHistoryAppend()` (append-only ≤ 25), bắt buộc `institutionId` cho `booking_request`, cấm client tự đặt `handledByUid`/`handledAtIso`, khóa `affectedKeys()` tách biệt `school_manager` vs học viên, chặn phục hồi đơn đã `completed`/`cancelled`, chỉ cho học viên chuyển lịch chính thức từ `scheduled` sang `cancel_requested`.
+
+### P0 — Security & Environment Separation
+- **`src/utils/envConfig.ts` & `src/firebase.ts`:** tách 4 môi trường `demo` / `sandbox` / `staging` / `production`; bắt buộc đủ trọn bộ 6 biến `VITE_FIREBASE_*` khi override (không trộn 2 project Firebase); tự khóa ghi thật (`IS_REAL_WRITE_LOCKED = true`) ở `production` nếu thiếu cấu hình; gỡ bỏ PII (`email`, `providerInfo`) khỏi log lỗi `handleFirestoreError`.
+
+### P0 — Atomic Lua Redis & AI Handlers Hardening
+- **`src/server/sharedHandlers.ts`:** thay `INCR + EXPIRE NX` bằng **Lua script `EVAL` nguyên tử**, kiểm tra từng phần tử pipeline response, hạ trần chi phí AI khi Redis `degraded_fallback` (`Math.max(1, Math.min(4, Math.floor(maxRequests / 2)))`, header `X-RateLimit-Limit`), hỗ trợ `deps?: AiHandlerDeps` kiểm thử xác định cả 4 AI API handlers.
+
+### P1 — Real Leaflet Education Map 360 & Learning Workspace 360
+- **`src/components/EducationMap360.tsx` & `CourseBoard.tsx`:** bản đồ Leaflet + OpenStreetMap tương tác thật tải lười (`EducationMap360` tách riêng chunk JS/CSS ngoài entry), gom cụm theo zoom, chỉ hiển thị tọa độ hợp lệ, đồng bộ tìm kiếm/tỉnh/bán kính, panel tóm tắt cơ sở + link chỉ đường ngoài.
+- **`src/components/LearningPassportHub.tsx` & `App.tsx`:** nâng cấp 4 tab gọn nhẹ gom khóa học, lịch học/lái xe, tài liệu/chứng chỉ/kỹ năng, AI cố vấn & việc làm.
+
+### P0 — Playwright E2E & CI
+- **`playwright.config.ts`, `tests/e2e/app.spec.ts`, `.github/workflows/ci.yml`:** bổ sung 7 kịch bản E2E Chromium và job `e2e` chạy sau `verify`, lưu report/trace khi thất bại.
+
+### Verification (`v13.0.0-rc1`)
+- `compile_applet` PASS, `tsc --noEmit` 0 lỗi, `bun run test` **35/35 PASS** (`1.42s`), `bunx eslint firestore.rules` exit 0, `firestore.rules.test.ts` 1 static PASS / 1 live SKIP (`NO_JAVA`), `bun run build` **`1.72s`** (entry **`545.50 kB` / `122.38 kB` gzip**, lazy Leaflet chunk **`163.87 kB` / `48.09 kB` gzip**), `bunx playwright test --list` nhận **7 tests** (chưa chạy Chromium thực do `NO_SYSTEM_CHROMIUM`). Vẫn khóa **8 cờ thương mại hóa = `false`** và **chưa tuyên bố `Production Ready`**.
+
+---
+
 ## `v12.0.0-rc1` (2026-12-25) — V11.1–V12.0: JDK 25 CI, Redis Wired to All 4 AI APIs, Booking & Tenant Isolation Hardening (Pilot Launch Candidate)
 
 ### P0 — CI/CD Final Fix

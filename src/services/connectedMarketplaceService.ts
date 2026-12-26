@@ -29,7 +29,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { auth, db, isFirestoreOfflineError } from '../firebase';
+import { assertRealWritesAllowed, auth, db, isFirestoreOfflineError } from '../firebase';
 import type {
   ConnectedPartnerApplication,
   EducationBookingRecord,
@@ -68,6 +68,35 @@ function getStorage(): Storage | null {
 
 function isSignedInVerified(): boolean {
   return Boolean(auth.currentUser?.uid);
+}
+
+function isValidFirestoreId(id?: string | null): boolean {
+  return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id.trim());
+}
+
+function normalizeResourceSlug(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40) || 'default';
+}
+
+function getWriteLockError<T>(fallbackData: T, requestId?: string): RepositoryResult<T> | null {
+  const check = assertRealWritesAllowed();
+  if (check.ok) return null;
+  return {
+    ok: false,
+    mode: 'connected',
+    status: 'failed',
+    data: fallbackData,
+    errorCode: check.code,
+    requestId: requestId || makeRequestId('LOCK'),
+    message: check.message,
+  };
 }
 
 function shortCode(prefix: string): string {
@@ -220,6 +249,9 @@ export async function submitPartnerApplicationRepo(
     };
   }
 
+  const writeLock = getWriteLockError<ConnectedPartnerApplication | null>(null);
+  if (writeLock) return writeLock;
+
   try {
     const connectedRecord: ConnectedPartnerApplication = { ...record, storageMode: 'connected' };
     await setDoc(doc(db, 'partnerApplications', id), {
@@ -264,6 +296,8 @@ export async function reviewPartnerApplicationRepo(params: {
       message: 'Chỉ quản trị viên đã đăng nhập Firebase mới có thể duyệt hồ sơ đối tác.',
     };
   }
+  const writeLock = getWriteLockError<boolean>(false);
+  if (writeLock) return writeLock;
   try {
     const ref = doc(db, 'partnerApplications', params.appId);
     await runTransaction(db, async (tx) => {
@@ -413,6 +447,9 @@ export async function createEducationRequestRepo(
     };
   }
 
+  const writeLock = getWriteLockError<EducationPublicRequest | null>(null);
+  if (writeLock) return writeLock;
+
   try {
     const batch = writeBatch(db);
     const connectedRecord: EducationPublicRequest = { ...record, storageMode: 'connected' };
@@ -533,6 +570,8 @@ export async function submitPartnerProposalRepo(
     updatedAtIso: nowIso,
     storageMode: 'connected',
   };
+  const writeLock = getWriteLockError<EducationProposalV8 | null>(null);
+  if (writeLock) return writeLock;
   try {
     await setDoc(doc(db, 'educationProposals', id), {
       ...payload,
@@ -573,6 +612,8 @@ export async function respondToProposalRepo(
       message: 'Cần đăng nhập Firebase để phản hồi báo giá.',
     };
   }
+  const writeLock = getWriteLockError<boolean>(false);
+  if (writeLock) return writeLock;
   try {
     await updateDoc(doc(db, 'educationProposals', proposalId), {
       status,
@@ -610,6 +651,8 @@ export async function flagEducationRequestRepo(requestId: string): Promise<Repos
       message: 'Cần đăng nhập Firebase để gửi phản ánh kiểm duyệt.',
     };
   }
+  const writeLock = getWriteLockError<boolean>(false);
+  if (writeLock) return writeLock;
   try {
     await updateDoc(doc(db, 'educationRequests', requestId), {
       status: 'flagged',
@@ -783,6 +826,9 @@ export async function createTransactionalBookingRepo(
     };
   }
 
+  const writeLock = getWriteLockError<EducationBookingRecord | null>(null, requestId);
+  if (writeLock) return writeLock;
+
   const parsedRange = parseTimeSlotToMinutes(draft.timeSlot);
   const allResources = [
     { resourceType: draft.resourceType, resourceId: draft.resourceId },
@@ -902,6 +948,8 @@ export async function updateBookingStatusRepo(
       message: 'Cần đăng nhập Firebase để cập nhật trạng thái đặt lịch.',
     };
   }
+  const writeLock = getWriteLockError<boolean>(false, requestId);
+  if (writeLock) return writeLock;
   const shouldRelease = nextStatus === 'cancelled' || nextStatus === 'completed';
   try {
     await runTransaction(db, async (tx) => {
@@ -1056,6 +1104,8 @@ export async function saveLearningWalletEntryRepo(
       message: 'Đã lưu khoản dự toán trên thiết bị (Sandbox — không phát sinh giao dịch thật).',
     };
   }
+  const writeLock = getWriteLockError<LearningWalletEntry | null>(null);
+  if (writeLock) return writeLock;
   try {
     await setDoc(doc(db, 'learningWalletItems', id), {
       ...record,
@@ -1147,6 +1197,8 @@ export async function updatePrivateContactConsentRepo(
       message: 'Cần đăng nhập Firebase để cập nhật quyền chia sẻ thông tin liên hệ.',
     };
   }
+  const writeLock = getWriteLockError<boolean>(false, trackingId);
+  if (writeLock) return writeLock;
   try {
     const cleanPartners = Array.from(
       new Set(
@@ -1298,7 +1350,339 @@ export async function loadDrivingPracticeConnectedRepo(
   }
 }
 
-/** Optional opt-in cloud sync for driving practice bookings stored in Firestore */
+export interface DrivingPracticeRecordV13 {
+  id: string;
+  ownerUid?: string;
+  licenseCode: string;
+  date: string;
+  timeSlot: string;
+  hours: number;
+  centerName: string;
+  institutionId?: string;
+  linkedBookingId?: string;
+  instructorName?: string;
+  vehicleLabel?: string;
+  bookingKind: 'self_plan' | 'booking_request' | 'center_confirmed';
+  instructorNote?: string;
+  status: 'scheduled' | 'cancel_requested' | 'completed' | 'cancelled';
+  cancelRequestedByUid?: string;
+  cancelRequestedAtIso?: string;
+  handledByUid?: string;
+  handledAtIso?: string;
+  statusHistory?: Array<{
+    atIso: string;
+    actorUid: string;
+    status: 'scheduled' | 'cancel_requested' | 'completed' | 'cancelled';
+    note?: string;
+  }>;
+  createdAtIso: string;
+}
+
+function mapDrivingPracticeDoc(id: string, raw: Record<string, unknown>): DrivingPracticeRecordV13 {
+  return {
+    id,
+    ownerUid: typeof raw.ownerUid === 'string' ? raw.ownerUid : undefined,
+    licenseCode: String(raw.licenseCode || 'B'),
+    date: String(raw.date || ''),
+    timeSlot: String(raw.timeSlot || ''),
+    hours: typeof raw.hours === 'number' ? raw.hours : 2,
+    centerName: String(raw.centerName || 'Chưa chọn cơ sở cụ thể'),
+    institutionId: typeof raw.institutionId === 'string' && raw.institutionId.trim() ? raw.institutionId : undefined,
+    linkedBookingId: typeof raw.linkedBookingId === 'string' && raw.linkedBookingId.trim() ? raw.linkedBookingId : undefined,
+    instructorName: typeof raw.instructorName === 'string' ? raw.instructorName : undefined,
+    vehicleLabel: typeof raw.vehicleLabel === 'string' ? raw.vehicleLabel : undefined,
+    bookingKind: (
+      raw.bookingKind === 'center_confirmed' || raw.bookingKind === 'booking_request'
+        ? raw.bookingKind
+        : 'self_plan'
+    ) as 'self_plan' | 'booking_request' | 'center_confirmed',
+    instructorNote: typeof raw.instructorNote === 'string' ? raw.instructorNote : undefined,
+    status: (
+      raw.status === 'completed' || raw.status === 'cancelled' || raw.status === 'cancel_requested'
+        ? raw.status
+        : 'scheduled'
+    ) as 'scheduled' | 'cancel_requested' | 'completed' | 'cancelled',
+    cancelRequestedByUid: typeof raw.cancelRequestedByUid === 'string' ? raw.cancelRequestedByUid : undefined,
+    cancelRequestedAtIso: typeof raw.cancelRequestedAtIso === 'string' ? raw.cancelRequestedAtIso : undefined,
+    handledByUid: typeof raw.handledByUid === 'string' ? raw.handledByUid : undefined,
+    handledAtIso: typeof raw.handledAtIso === 'string' ? raw.handledAtIso : undefined,
+    statusHistory: Array.isArray(raw.statusHistory)
+      ? (raw.statusHistory as DrivingPracticeRecordV13['statusHistory'])
+      : undefined,
+    createdAtIso: typeof raw.createdAtIso === 'string' ? raw.createdAtIso : new Date().toISOString(),
+  };
+}
+
+/** Tenant-scoped loader for driving center managers (school_manager). */
+export async function loadDrivingPracticeForInstitutionRepo(
+  managedInstitutionId: string | null
+): Promise<RepositoryResult<DrivingPracticeRecordV13[]>> {
+  if (!managedInstitutionId || !isValidFirestoreId(managedInstitutionId) || !isSignedInVerified()) {
+    return {
+      ok: false,
+      mode: 'sandbox',
+      status: 'failed',
+      data: [],
+      errorCode: 'TENANT_SCOPE_REQUIRED',
+      message: 'Cần tài khoản quản lý trung tâm đã đăng nhập và gắn institutionId hợp lệ.',
+    };
+  }
+  const trackingId = makeRequestId('DRVM');
+  try {
+    const q = query(
+      collection(db, 'drivingPracticeBookings'),
+      where('institutionId', '==', managedInstitutionId),
+      limit(60)
+    );
+    const snap = await getDocs(q);
+    const rows = snap.docs
+      .map((d) => mapDrivingPracticeDoc(d.id, d.data() as Record<string, unknown>))
+      .filter((r) => r.bookingKind !== 'self_plan')
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    return {
+      ok: true,
+      mode: 'connected',
+      status: 'success',
+      data: rows,
+      requestId: trackingId,
+      message: `Đã tải ${rows.length} yêu cầu/lịch thực hành lái xe của đơn vị ${managedInstitutionId}.`,
+    };
+  } catch (err) {
+    const info = describeFirestoreErr(err);
+    return {
+      ok: false,
+      mode: 'connected',
+      status: info.offline ? 'offline' : 'failed',
+      data: [],
+      errorCode: info.offline ? 'OFFLINE' : info.permission ? 'PERMISSION_DENIED' : 'FIRESTORE_READ_ERROR',
+      requestId: trackingId,
+      message: info.message,
+      retryable: info.offline,
+    };
+  }
+}
+
+/**
+ * Center manager actions on official driving practice bookings:
+ * confirm, reject, reschedule (atomic lock swap), assign instructor/vehicle, approve_cancel, complete.
+ * Syncs linked `educationBookings` + `resourceLocks` atomically and appends immutable `statusHistory`.
+ */
+export async function manageDrivingPracticeByCenterRepo(params: {
+  booking: DrivingPracticeRecordV13;
+  actorUid: string;
+  action: 'confirm' | 'reject' | 'reschedule' | 'assign' | 'approve_cancel' | 'complete';
+  date?: string;
+  timeSlot?: string;
+  instructorName?: string;
+  vehicleLabel?: string;
+  note?: string;
+}): Promise<RepositoryResult<boolean>> {
+  const trackingId = makeRequestId('DRVA');
+  const writeLock = getWriteLockError<boolean>(false, trackingId);
+  if (writeLock) return writeLock;
+  if (!isSignedInVerified() || !params.booking.institutionId) {
+    return {
+      ok: false,
+      mode: 'sandbox',
+      status: 'failed',
+      data: false,
+      errorCode: 'AUTH_OR_TENANT_REQUIRED',
+      requestId: trackingId,
+      message: 'Cần tài khoản quản lý trung tâm đã đăng nhập để xử lý lịch lái xe.',
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const b = params.booking;
+  const instId = params.booking.institutionId;
+  const nextDate = (params.date || b.date).trim();
+  const nextSlot = (params.timeSlot || b.timeSlot).trim();
+  const nextInstructor = params.instructorName !== undefined ? params.instructorName.trim().slice(0, 120) : b.instructorName;
+  const nextVehicle = params.vehicleLabel !== undefined ? params.vehicleLabel.trim().slice(0, 120) : b.vehicleLabel;
+
+  let nextBookingKind: DrivingPracticeRecordV13['bookingKind'] = b.bookingKind;
+  let nextStatus: DrivingPracticeRecordV13['status'] = b.status;
+  let linkedNextStatus: UnifiedBookingStatus | null = null;
+  let releaseOldLocks = false;
+  let acquireNewLocks = false;
+
+  if (params.action === 'confirm') {
+    nextBookingKind = 'center_confirmed';
+    nextStatus = 'scheduled';
+    linkedNextStatus = 'confirmed';
+  } else if (params.action === 'reject' || params.action === 'approve_cancel') {
+    nextStatus = 'cancelled';
+    linkedNextStatus = 'cancelled';
+    releaseOldLocks = true;
+  } else if (params.action === 'complete') {
+    nextStatus = 'completed';
+    linkedNextStatus = 'completed';
+    releaseOldLocks = true;
+  } else if (params.action === 'reschedule') {
+    nextBookingKind = 'center_confirmed';
+    nextStatus = 'scheduled';
+    linkedNextStatus = 'confirmed';
+    releaseOldLocks = true;
+    acquireNewLocks = true;
+  } else if (params.action === 'assign') {
+    nextBookingKind = 'center_confirmed';
+  }
+
+  const actionLabels: Record<typeof params.action, string> = {
+    confirm: 'Trung tâm xác nhận lịch tập',
+    reject: 'Trung tâm từ chối yêu cầu lịch tập',
+    reschedule: `Trung tâm đổi lịch sang ${nextDate} (${nextSlot})`,
+    assign: `Phân công GV/xe: ${nextInstructor || 'Chưa ghi'} · ${nextVehicle || 'Chưa ghi'}`,
+    approve_cancel: 'Trung tâm phê duyệt hủy lịch',
+    complete: 'Trung tâm xác nhận hoàn thành buổi tập',
+  };
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const drvRef = doc(db, 'drivingPracticeBookings', b.id);
+      const drvSnap = await tx.get(drvRef);
+      if (!drvSnap.exists()) throw new Error('BOOKING_NOT_FOUND');
+      const live = drvSnap.data() as Record<string, unknown>;
+      const liveHist = Array.isArray(live.statusHistory) ? live.statusHistory : [];
+      const linkedId = typeof live.linkedBookingId === 'string' && live.linkedBookingId ? live.linkedBookingId : b.linkedBookingId;
+      const linkedRef = linkedId ? doc(db, 'educationBookings', linkedId) : null;
+      const linkedSnap = linkedRef ? await tx.get(linkedRef) : null;
+      const linkedData = linkedSnap?.exists() ? (linkedSnap.data() as { lockIds?: string[] }) : null;
+
+      const oldLockIds = Array.isArray(linkedData?.lockIds) ? linkedData!.lockIds! : [];
+      const newResources: Array<{ resourceType: EducationBookingRecord['resourceType']; resourceId: string }> = [
+        { resourceType: 'seat_pool', resourceId: `driving-${normalizeResourceSlug(b.licenseCode)}` },
+        ...(nextInstructor ? [{ resourceType: 'instructor' as const, resourceId: normalizeResourceSlug(nextInstructor) }] : []),
+        ...(nextVehicle ? [{ resourceType: 'driving_vehicle' as const, resourceId: normalizeResourceSlug(nextVehicle) }] : []),
+      ];
+      const newLockIds = acquireNewLocks
+        ? buildBookingSlotLockIds(instId, newResources, nextDate, nextSlot, 30)
+        : [];
+      const parsedNewRange = parseTimeSlotToMinutes(nextSlot);
+
+      // STRICT: all reads before writes
+      const oldLockRefs = releaseOldLocks ? oldLockIds.map((lid) => doc(db, 'resourceLocks', lid)) : [];
+      const oldLockSnaps = releaseOldLocks ? await Promise.all(oldLockRefs.map((ref) => tx.get(ref))) : [];
+      const newLockRefs = acquireNewLocks ? newLockIds.map((lid) => doc(db, 'resourceLocks', lid)) : [];
+      const newLockSnaps = acquireNewLocks ? await Promise.all(newLockRefs.map((ref) => tx.get(ref))) : [];
+
+      if (acquireNewLocks) {
+        newLockSnaps.forEach((snap, idx) => {
+          const lid = newLockIds[idx];
+          if (snap.exists() && !oldLockIds.includes(lid)) {
+            const ld = snap.data() as { status?: string };
+            if (ld.status !== 'released') throw new Error('CONFLICT_RESOURCE_SLOT');
+          }
+        });
+      }
+
+      const nextHistory = [
+        ...liveHist,
+        {
+          atIso: nowIso,
+          actorUid: params.actorUid,
+          status: nextStatus,
+          note: (params.note?.trim() || actionLabels[params.action]).slice(0, 240),
+        },
+      ].slice(-25);
+
+      const drvPatch: Record<string, unknown> = {
+        bookingKind: nextBookingKind,
+        status: nextStatus,
+        date: nextDate,
+        timeSlot: nextSlot,
+        handledByUid: params.actorUid,
+        handledAtIso: nowIso,
+        statusHistory: nextHistory,
+        updatedAt: serverTimestamp(),
+      };
+      if (nextInstructor !== undefined) drvPatch.instructorName = nextInstructor;
+      if (nextVehicle !== undefined) drvPatch.vehicleLabel = nextVehicle;
+      if (params.note !== undefined) drvPatch.instructorNote = params.note.trim().slice(0, 300);
+
+      // Release old locks
+      if (releaseOldLocks) {
+        oldLockSnaps.forEach((snap, idx) => {
+          const lid = oldLockIds[idx];
+          if (snap.exists() && !newLockIds.includes(lid)) {
+            tx.update(oldLockRefs[idx], { status: 'released', updatedAt: serverTimestamp() });
+          }
+        });
+      }
+      // Acquire new locks on reschedule
+      if (acquireNewLocks) {
+        newLockRefs.forEach((ref, idx) => {
+          tx.set(ref, {
+            lockId: newLockIds[idx],
+            bookingId: linkedId || b.id,
+            institutionId: instId,
+            resourceType: 'seat_pool',
+            resourceId: `driving-${normalizeResourceSlug(b.licenseCode)}`,
+            date: nextDate,
+            timeSlot: nextSlot,
+            intervalStartMin: parsedNewRange?.startMin ?? null,
+            intervalEndMin: parsedNewRange?.endMin ?? null,
+            ownerUid: b.ownerUid || params.actorUid,
+            status: 'held',
+            updatedAt: serverTimestamp(),
+          });
+        });
+      }
+      // Sync linked educationBookings doc if present
+      if (linkedRef && linkedSnap?.exists() && linkedNextStatus) {
+        tx.update(linkedRef, {
+          status: linkedNextStatus,
+          date: nextDate,
+          timeSlot: nextSlot,
+          ...(acquireNewLocks ? { lockIds: newLockIds } : {}),
+          staffConfirmationNote: (params.note?.trim() || actionLabels[params.action]).slice(0, 240),
+          updatedAtIso: nowIso,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      tx.update(drvRef, drvPatch);
+    });
+    return {
+      ok: true,
+      mode: 'connected',
+      status: 'success',
+      data: true,
+      requestId: trackingId,
+      message: `${actionLabels[params.action]} thành công (đã lưu lịch sử & đồng bộ khóa tài nguyên).`,
+    };
+  } catch (err) {
+    if (err instanceof Error && err.message === 'CONFLICT_RESOURCE_SLOT') {
+      return {
+        ok: false,
+        mode: 'connected',
+        status: 'failed',
+        data: false,
+        errorCode: 'CONFLICT_RESOURCE_SLOT',
+        requestId: trackingId,
+        message: 'Khung giờ/giáo viên/xe mới đang bị trùng với lịch khác. Vui lòng chọn khung khác.',
+      };
+    }
+    const info = describeFirestoreErr(err);
+    return {
+      ok: false,
+      mode: 'connected',
+      status: info.offline ? 'offline' : 'failed',
+      data: false,
+      errorCode: info.offline ? 'OFFLINE' : info.permission ? 'PERMISSION_DENIED' : 'FIRESTORE_WRITE_ERROR',
+      requestId: trackingId,
+      message: info.message,
+      retryable: info.offline,
+    };
+  }
+}
+
+/**
+ * Save driving practice booking to Firestore.
+ * - `self_plan`: writes personal schedule to `drivingPracticeBookings`.
+ * - `booking_request`: REQUIRES valid `institutionId`, then atomically creates
+ *   `drivingPracticeBookings` + `educationBookings` + `resourceLocks` via transaction
+ *   so double-booking the same slot/instructor/vehicle is prevented.
+ */
 export async function saveDrivingPracticeConnectedRepo(
   userUid: string | null,
   booking: {
@@ -1316,19 +1700,33 @@ export async function saveDrivingPracticeConnectedRepo(
     createdAtIso?: string;
   }
 ): Promise<RepositoryResult<boolean>> {
+  const trackingId = makeRequestId('DRV');
+  if (booking.bookingKind === 'booking_request' && !isValidFirestoreId(booking.institutionId)) {
+    return {
+      ok: false,
+      mode: userUid && isSignedInVerified() ? 'connected' : 'sandbox',
+      status: 'failed',
+      data: false,
+      errorCode: 'MISSING_INSTITUTION_ID',
+      requestId: trackingId,
+      message: 'Vui lòng chọn một trung tâm đào tạo hợp lệ trước khi gửi yêu cầu đặt lịch chính thức.',
+    };
+  }
+  const writeLock = getWriteLockError<boolean>(false, trackingId);
+  if (writeLock) return writeLock;
   if (!userUid || !isSignedInVerified()) {
     return {
       ok: false,
       mode: 'sandbox',
       status: 'failed',
       data: false,
-      message: 'Đang ở chế độ Sandbox cục bộ — lịch chỉ lưu trên thiết bị của bạn.',
+      requestId: trackingId,
+      message: 'Đang ở chế độ Sandbox cục bộ — lịch chỉ lưu trên thiết bị của bạn (chưa gửi tới trung tâm).',
     };
   }
-  const trackingId = makeRequestId('DRV');
   const createdAtIso = booking.createdAtIso || new Date().toISOString();
   try {
-    const payload: Record<string, unknown> = {
+    const cleanPayload: Record<string, unknown> = {
       ...booking,
       createdAtIso,
       ownerUid: userUid,
@@ -1338,33 +1736,133 @@ export async function saveDrivingPracticeConnectedRepo(
           atIso: createdAtIso,
           actorUid: userUid,
           status: 'scheduled',
-          note: booking.bookingKind === 'booking_request' ? 'Tạo yêu cầu đặt lịch tập' : 'Tạo lịch tự lập',
+          note:
+            booking.bookingKind === 'booking_request'
+              ? `Gửi yêu cầu đặt lịch tới cơ sở ${booking.institutionId}`
+              : 'Tạo lịch tự lập',
         },
       ],
       updatedAt: serverTimestamp(),
       createdAt: serverTimestamp(),
     };
-    if (!booking.institutionId) delete payload.institutionId;
-    await setDoc(doc(db, 'drivingPracticeBookings', booking.id), payload);
+    if (!booking.institutionId) delete cleanPayload.institutionId;
+
+    if (booking.bookingKind === 'self_plan') {
+      await setDoc(doc(db, 'drivingPracticeBookings', booking.id), cleanPayload);
+      return {
+        ok: true,
+        mode: 'connected',
+        status: 'success',
+        data: true,
+        requestId: trackingId,
+        message: 'Đã lưu lịch tự lập lên tài khoản Firebase của bạn.',
+      };
+    }
+
+    // Official booking_request: atomic transaction across drivingPracticeBookings + educationBookings + resourceLocks
+    const instId = booking.institutionId!.trim();
+    const linkedBookingId = `bk_${booking.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)}`;
+    const primaryResourceId = `driving-${normalizeResourceSlug(booking.licenseCode)}`;
+    const allResources: Array<{ resourceType: EducationBookingRecord['resourceType']; resourceId: string }> = [
+      { resourceType: 'seat_pool', resourceId: primaryResourceId },
+      ...(booking.instructorName?.trim()
+        ? [{ resourceType: 'instructor' as const, resourceId: normalizeResourceSlug(booking.instructorName) }]
+        : []),
+      ...(booking.vehicleLabel?.trim()
+        ? [{ resourceType: 'driving_vehicle' as const, resourceId: normalizeResourceSlug(booking.vehicleLabel) }]
+        : []),
+    ];
+    const lockIds = buildBookingSlotLockIds(instId, allResources, booking.date, booking.timeSlot, 30);
+    const parsedRange = parseTimeSlotToMinutes(booking.timeSlot);
+    const bookingCode = shortCode('DRV');
+
+    await runTransaction(db, async (tx) => {
+      const lockRefs = lockIds.map((lid) => doc(db, 'resourceLocks', lid));
+      const lockSnaps = await Promise.all(lockRefs.map((ref) => tx.get(ref)));
+      for (const lockSnap of lockSnaps) {
+        if (lockSnap.exists()) {
+          const ld = lockSnap.data() as { status?: string };
+          if (ld.status !== 'released') {
+            throw new Error('CONFLICT_RESOURCE_SLOT');
+          }
+        }
+      }
+
+      lockRefs.forEach((lockRef, idx) => {
+        tx.set(lockRef, {
+          lockId: lockIds[idx],
+          bookingId: linkedBookingId,
+          institutionId: instId,
+          resourceType: 'seat_pool',
+          resourceId: primaryResourceId,
+          date: booking.date,
+          timeSlot: booking.timeSlot,
+          intervalStartMin: parsedRange?.startMin ?? null,
+          intervalEndMin: parsedRange?.endMin ?? null,
+          ownerUid: userUid,
+          status: 'held',
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      tx.set(doc(db, 'educationBookings', linkedBookingId), {
+        id: linkedBookingId,
+        bookingCode,
+        ownerUid: userUid,
+        institutionId: instId,
+        institutionName: booking.centerName,
+        resourceType: 'seat_pool',
+        resourceId: primaryResourceId,
+        resourceLabel: `Thực hành lái xe hạng ${booking.licenseCode}${booking.instructorName ? ` · GV ${booking.instructorName}` : ''}`,
+        date: booking.date,
+        timeSlot: booking.timeSlot,
+        seatsRequested: 1,
+        note: (booking.instructorNote || '').slice(0, 300),
+        status: 'requested',
+        resourceVerified: true,
+        lockId: lockIds[0],
+        lockIds,
+        createdAtIso,
+        updatedAtIso: createdAtIso,
+        storageMode: 'connected',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.set(doc(db, 'drivingPracticeBookings', booking.id), {
+        ...cleanPayload,
+        institutionId: instId,
+        linkedBookingId,
+      });
+    });
+
     return {
       ok: true,
       mode: 'connected',
       status: 'success',
       data: true,
       requestId: trackingId,
-      message:
-        booking.bookingKind === 'booking_request'
-          ? 'Đã gửi yêu cầu lịch tập lên Firestore (chờ trung tâm xác nhận).'
-          : 'Đã lưu lịch tự lập lên tài khoản Firebase của bạn.',
+      message: `Đã gửi yêu cầu lịch tập (${bookingCode}) tới cơ sở ${booking.centerName} và khóa ${lockIds.length} khung tài nguyên chống trùng lịch.`,
     };
   } catch (err) {
+    if (err instanceof Error && err.message === 'CONFLICT_RESOURCE_SLOT') {
+      return {
+        ok: false,
+        mode: 'connected',
+        status: 'failed',
+        data: false,
+        errorCode: 'CONFLICT_RESOURCE_SLOT',
+        requestId: trackingId,
+        message: 'Khung giờ, giáo viên hoặc xe tập này đã có người đặt tại trung tâm. Vui lòng chọn ca/tài nguyên khác.',
+      };
+    }
     const info = describeFirestoreErr(err);
     return {
       ok: false,
       mode: 'connected',
       status: info.offline ? 'offline' : 'failed',
       data: false,
-      errorCode: info.offline ? 'OFFLINE' : 'FIRESTORE_WRITE_ERROR',
+      errorCode: info.offline ? 'OFFLINE' : info.permission ? 'PERMISSION_DENIED' : 'FIRESTORE_WRITE_ERROR',
       requestId: trackingId,
       message: info.message,
       retryable: info.offline,
@@ -1430,6 +1928,8 @@ export async function updateDrivingPracticeConnectedRepo(
       message: 'Đang ở chế độ Sandbox cục bộ — thay đổi chỉ lưu trên thiết bị này.',
     };
   }
+  const writeLock = getWriteLockError<boolean>(false);
+  if (writeLock) return writeLock;
   const trackingId = makeRequestId('DRV');
   const nowIso = new Date().toISOString();
   try {
@@ -1521,6 +2021,8 @@ export async function deleteDrivingPracticeConnectedRepo(
       message: 'Đã xóa khỏi thiết bị (Sandbox).',
     };
   }
+  const writeLock = getWriteLockError<boolean>(false);
+  if (writeLock) return writeLock;
   const trackingId = makeRequestId('DRV');
   try {
     await deleteDoc(doc(db, 'drivingPracticeBookings', bookingId));

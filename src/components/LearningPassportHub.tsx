@@ -1,10 +1,16 @@
 import {
   Award,
+  Bookmark,
   Briefcase,
+  Calendar,
+  Car,
   Check,
   CheckCircle2,
+  Compass,
   Copy,
+  FileText,
   MapPin,
+  MessageSquare,
   Printer,
   QrCode,
   Send,
@@ -29,7 +35,13 @@ interface LearningPassportHubProps {
   onApplyJob: (jobId: string) => void;
   onOpenVerifyCert: () => void;
   onJumpToLms: () => void;
+  onOpenDrivingAcademy?: () => void;
+  onOpenAiNavigator?: () => void;
+  onOpenRequests?: () => void;
+  onOpenCertifications?: () => void;
 }
+
+type WorkspaceTab = 'overview' | 'courses_schedule' | 'docs_skills' | 'career_ai';
 
 export default function LearningPassportHub({
   userUid = null,
@@ -43,8 +55,13 @@ export default function LearningPassportHub({
   onApplyJob,
   onOpenVerifyCert,
   onJumpToLms,
+  onOpenDrivingAcademy,
+  onOpenAiNavigator,
+  onOpenRequests,
+  onOpenCertifications,
 }: LearningPassportHubProps) {
   const [copiedPassport, setCopiedPassport] = useState(false);
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('overview');
 
   const lmsStats = useMemo(() => {
     const totalSessions = lmsEnrollments.reduce(
@@ -133,16 +150,157 @@ export default function LearningPassportHub({
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-3 border-b border-[#E2E8F0]">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-widest text-[#DC2626]">
-              Hồ Sơ Năng Lực Học Tập &amp; Kết Nối Tuyển Dụng
+              Không gian Học tập 360 · Learning Workspace &amp; Passport
             </p>
             <h3 className="font-serif text-lg sm:text-xl font-bold text-[#0F172A] mt-0.5 text-balance">
-              Tự động gom chứng chỉ QR thành Learning Passport &amp; ứng tuyển 1 chạm
+              Quản lý toàn diện hành trình học tập, chứng chỉ QR &amp; cơ hội nghề nghiệp
             </h3>
           </div>
           <span className="text-xs text-[#64748B] tabular-nums">
             Đã ứng tuyển: {appliedJobIds.length}/{PARTNER_JOB_OPPORTUNITIES.length} vị trí
           </span>
         </div>
+
+        {/* Compact Workspace 360 Navigation */}
+        <div
+          role="tablist"
+          aria-label="Phân mục Không gian học tập 360"
+          className="flex items-center gap-4 border-b border-[#E2E8F0] overflow-x-auto no-scrollbar text-xs"
+        >
+          {(
+            [
+              ['overview', 'Tổng quan & Passport'],
+              ['courses_schedule', 'Khóa học, Lịch học & Lái xe'],
+              ['docs_skills', 'Tài liệu, Chứng chỉ & Kỹ năng'],
+              ['career_ai', 'AI Cố vấn & Việc làm'],
+            ] as Array<[WorkspaceTab, string]>
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={workspaceTab === id}
+              onClick={() => setWorkspaceTab(id)}
+              className={`relative py-2.5 font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                workspaceTab === id
+                  ? 'text-[#0B3B8C] after:content-[""] after:absolute after:left-0 after:right-0 after:bottom-0 after:h-[2px] after:bg-[#DC2626]'
+                  : 'text-[#64748B] hover:text-[#0F172A]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* Quick 12-area status strip */}
+        {workspaceTab === 'courses_schedule' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+            <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] space-y-1">
+              <div className="font-bold text-[#0F172A] flex items-center gap-1.5">
+                <Bookmark className="w-3.5 h-3.5 text-[#0B3B8C]" />
+                Khóa học đã lưu ({savedCoursesCount})
+              </div>
+              <p className="text-[#475569]">Được cô lập riêng theo tài khoản đang đăng nhập.</p>
+            </div>
+            <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] space-y-1">
+              <div className="font-bold text-[#0F172A] flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-[#0B3B8C]" />
+                Hồ sơ đã đăng ký ({registrationsCount})
+              </div>
+              <p className="text-[#475569]">Theo dõi trạng thái tiếp nhận, hẹn tư vấn &amp; nhập học.</p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenRequests}
+              className="text-left p-3.5 rounded-lg bg-[#F8FAFC] hover:bg-[#EEF4FF] border border-[#E2E8F0] space-y-1 cursor-pointer"
+            >
+              <div className="font-bold text-[#0F172A] flex items-center gap-1.5">
+                <MessageSquare className="w-3.5 h-3.5 text-[#0B3B8C]" />
+                Yêu cầu tư vấn &amp; RFQ
+              </div>
+              <p className="text-[#475569]">Xem đề xuất báo giá từ các đối tác đào tạo →</p>
+            </button>
+            <button
+              type="button"
+              onClick={onJumpToLms}
+              className="text-left p-3.5 rounded-lg bg-[#F8FAFC] hover:bg-[#EEF4FF] border border-[#E2E8F0] space-y-1 cursor-pointer"
+            >
+              <div className="font-bold text-[#0F172A] flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-[#0B3B8C]" />
+                Lịch học &amp; Điểm danh LMS ({lmsStats.completionPct}%)
+              </div>
+              <p className="text-[#475569]">
+                Đã tham dự {lmsStats.attendedSessions}/{lmsStats.totalSessions} buổi học.
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenDrivingAcademy}
+              className="text-left p-3.5 rounded-lg bg-[#F8FAFC] hover:bg-[#EEF4FF] border border-[#E2E8F0] space-y-1 cursor-pointer"
+            >
+              <div className="font-bold text-[#0F172A] flex items-center gap-1.5">
+                <Car className="w-3.5 h-3.5 text-[#DC2626]" />
+                Lịch tập lái xe (HH03)
+              </div>
+              <p className="text-[#475569]">Quản lý lịch tự lập &amp; đặt lịch chính thức tại trung tâm →</p>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenCertifications || onOpenVerifyCert}
+              className="text-left p-3.5 rounded-lg bg-[#F8FAFC] hover:bg-[#EEF4FF] border border-[#E2E8F0] space-y-1 cursor-pointer"
+            >
+              <div className="font-bold text-[#0F172A] flex items-center gap-1.5">
+                <Award className="w-3.5 h-3.5 text-emerald-700" />
+                Lịch thi &amp; Tra cứu chứng chỉ
+              </div>
+              <p className="text-[#475569]">Phân biệt rõ chứng chỉ đã xác minh và tự khai báo →</p>
+            </button>
+          </div>
+        )}
+
+        {workspaceTab === 'career_ai' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <button
+              type="button"
+              onClick={onOpenAiNavigator}
+              className="text-left p-4 rounded-xl bg-[#EEF4FF] border border-[#BFDBFE] hover:border-[#0B3B8C] space-y-1 cursor-pointer"
+            >
+              <div className="font-bold text-[#0B3B8C] flex items-center gap-1.5">
+                <Compass className="w-4 h-4" />
+                Cố vấn Lộ trình AI (Learning Navigator)
+              </div>
+              <p className="text-[#334155]">
+                Gợi ý lộ trình 7 bước, phân tích khoảng trống kỹ năng &amp; có chế độ quy tắc minh bạch khi chưa bật AI.
+              </p>
+            </button>
+            <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-1">
+              <div className="font-bold text-[#0F172A] flex items-center gap-1.5">
+                <Briefcase className="w-4 h-4 text-[#0B3B8C]" />
+                Cơ hội việc làm phù hợp
+              </div>
+              <p className="text-[#475569]">
+                Xem bên dưới danh sách vị trí thực tập &amp; tuyển dụng tham khảo từ doanh nghiệp đối tác (ưu tiên hồ sơ có chứng chỉ QR).
+              </p>
+            </div>
+          </div>
+        )}
+
+        {workspaceTab === 'docs_skills' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-1.5">
+              <div className="font-bold text-[#0F172A]">Tài liệu &amp; Chứng chỉ đã cấp ({issuedCertificates.length})</div>
+              <p className="text-[#475569]">
+                {issuedCertificates.length > 0
+                  ? issuedCertificates.map((c) => `${c.courseTitle} [${c.code}]`).join(' · ')
+                  : 'Chưa có chứng chỉ QR nào. Hoàn thành điểm danh LMS để nhận chứng chỉ điện tử.'}
+              </p>
+            </div>
+            <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-1.5">
+              <div className="font-bold text-[#0F172A]">Kỹ năng đang tích lũy</div>
+              <p className="text-[#475569]">{verifiedSkillTags.join(' · ')}</p>
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Left: Learner Passport Card */}

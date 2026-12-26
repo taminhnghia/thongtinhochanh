@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v12.0.0-rc1';
+export const APP_VERSION = 'v13.0.0-rc1';
 export const APP_RELEASE_DATE = '25/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v13.0.0-rc1',
+    date: '25/12/2026',
+    summary: 'Học Hành Asia V12.1–V13.0 (Pilot Acceptance Candidate — chưa tuyên bố Production Ready): Hoàn thiện nghiệp vụ Đặt lịch học lái xe chính thức (bắt buộc chọn trung tâm có institutionId hợp lệ, đi qua giao dịch nguyên tử educationBookings + resourceLocks chống đặt trùng, bảng điều phối tenant-scoped cho trường đối tác xác nhận/từ chối/đổi lịch/phân công giáo viên & phương tiện, append-only statusHistory trên firestore.rules); tách 4 môi trường demo/sandbox/staging/production với khóa ghi thật tự động trên production khi thiếu đủ bộ 6 biến VITE_FIREBASE_* và tuyệt đối không trộn 2 project Firebase; gỡ sạch PII email/provider khỏi log lỗi handleFirestoreError; gia cố Upstash Redis bằng Lua script nguyên tử (INCR + EXPIRE cùng lệnh), kiểm tra từng phần tử pipeline, giới hạn trần chi phí AI ở chế độ degraded và bổ sung unit test cho toàn bộ 4 AI API handlers; thay bản đồ tĩnh bằng Bản đồ Giáo dục 360 tương tác thật (Leaflet + OSM tải lười, gom cụm theo zoom, không tạo tọa độ giả, đồng bộ lọc & chỉ đường ngoài); nâng cấp Learning Workspace 360 (4 tab gọn nhẹ); bổ sung bộ kiểm thử trình duyệt Playwright E2E và job e2e trong GitHub Actions CI. Toàn bộ 8 cờ thương mại vẫn khóa false.',
+  },
   {
     version: 'v12.0.0-rc1',
     date: '25/12/2026',

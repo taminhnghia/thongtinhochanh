@@ -26,8 +26,13 @@ import {
   buildSitemapXml,
   checkDistributedRateLimit,
   checkRateLimit,
+  computeDegradedLimit,
   getRateLimiterMode,
   getRedisRuntimeStatus,
+  handleAiLearningNavigator,
+  handleAiMockInterview,
+  handleAiNaturalSearch,
+  handleAiSkillGap,
   handleCatalogTime,
   handleHealthCheck,
   handlePartnerEntitlement,
@@ -1109,13 +1114,13 @@ test('v8.3 booking interval overlap, 30-min atomic bucket lock collision, multi-
   assert.equal(isBookingExpiredInVn('2026-12-23', '14:00-16:00', fixedNow), false);
 });
 
-test('v8.6–v12.0 /api/health non-sensitive payload, zero-fake pilot KPIs & module inventory audit', () => {
+test('v8.6–v13.0 /api/health non-sensitive payload, zero-fake pilot KPIs & module inventory audit', () => {
   const health = handleHealthCheck('vercel_serverless', 'HLTH-TEST-1');
   assert.equal(health.status, 200);
   const body = health.body as Record<string, unknown>;
   assert.equal(body.status, 'ok');
-  assert.equal(body.version, 'v12.0.0-rc1');
-  assert.equal(body.pilotStage, 'pilot_launch_candidate');
+  assert.equal(body.version, 'v13.0.0-rc1');
+  assert.equal(body.pilotStage, 'pilot_acceptance_candidate');
   assert.equal(body.livePaymentsEnabled, false);
   assert.equal(body.requestId, 'HLTH-TEST-1');
   assert.equal('GEMINI_API_KEY' in body, false);
@@ -1333,7 +1338,7 @@ test('v12.0.0-rc1 mock Upstash Redis atomic INCR/EXPIRE NX pipeline, 429 retryAf
     const okFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
       redisCounter += 1;
       lastBody = String(init?.body || '');
-      return new Response(JSON.stringify([{ result: redisCounter }, { result: 1 }]), {
+      return new Response(JSON.stringify([{ result: [redisCounter, 58] }]), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -1343,20 +1348,39 @@ test('v12.0.0-rc1 mock Upstash Redis atomic INCR/EXPIRE NX pipeline, 429 retryAf
     assert.equal(first.allowed, true);
     assert.equal(first.mode, 'upstash_redis');
     assert.equal(getRedisRuntimeStatus(), 'connected');
-    assert.ok(lastBody.includes('"INCR"') && lastBody.includes('"EXPIRE"') && lastBody.includes('"NX"'));
+    assert.ok(lastBody.includes('"EVAL"') && lastBody.includes('EXPIRE'));
 
     const second = await checkDistributedRateLimit('ai:test-user', 1, 60_000, okFetch);
     assert.equal(second.allowed, false);
     assert.equal(second.mode, 'upstash_redis');
-    assert.equal(second.retryAfterSec, 60);
+    assert.equal(second.retryAfterSec, 58);
 
-    // Outage simulation -> must fall back safely and report degraded_fallback
+    // Partial pipeline command error MUST fall back safely & report degraded_fallback
+    const partialErrFetch = (async () =>
+      new Response(JSON.stringify([{ result: [1, 60] }, { error: 'ERR wrong type' }]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+    const partialRes = await checkDistributedRateLimit('ai:partial-user', 10, 60_000, partialErrFetch);
+    assert.equal(partialRes.mode, 'in_memory_fallback');
+    assert.equal(partialRes.effectiveLimit, computeDegradedLimit(10));
+    assert.equal(getRedisRuntimeStatus(), 'degraded_fallback');
+
+    // Invalid JSON body MUST degrade safely
+    const badJsonFetch = (async () =>
+      new Response('not-json{{{', { status: 200, headers: { 'Content-Type': 'text/plain' } })) as typeof fetch;
+    const badJsonRes = await checkDistributedRateLimit('ai:badjson-user', 10, 60_000, badJsonFetch);
+    assert.equal(badJsonRes.mode, 'in_memory_fallback');
+    assert.equal(getRedisRuntimeStatus(), 'degraded_fallback');
+
+    // Network outage simulation -> must fall back safely with tighter cost cap
     const failFetch = (async () => {
       throw new Error('ECONNRESET');
     }) as typeof fetch;
-    const degraded = await checkDistributedRateLimit('ai:outage-user', 2, 10_000, failFetch);
+    const degraded = await checkDistributedRateLimit('ai:outage-user', 20, 10_000, failFetch);
     assert.equal(degraded.allowed, true);
     assert.equal(degraded.mode, 'in_memory_fallback');
+    assert.equal(degraded.effectiveLimit, 4);
     assert.equal(getRedisRuntimeStatus(), 'degraded_fallback');
   } finally {
     if (prevUrl !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevUrl;
@@ -1367,7 +1391,7 @@ test('v12.0.0-rc1 mock Upstash Redis atomic INCR/EXPIRE NX pipeline, 429 retryAf
   }
 });
 
-test('v12.0.0-rc1 malformed URL safe decodeURIComponent guard, envConfig separation & mapProviderAdapter honesty', () => {
+test('v13.0.0-rc1 malformed URL guard, strict 6-key envConfig & production write lock, mapProviderAdapter', () => {
   // Malformed percent encoding must NOT throw URIError — must return clean not-found (404)
   assert.equal(parseAppRoute('/truong/%E0%A4%A', '').view, 'not-found');
   assert.equal(parseAppRoute('/chuong-trinh/%ZZ', '').view, 'not-found');
@@ -1375,30 +1399,44 @@ test('v12.0.0-rc1 malformed URL safe decodeURIComponent guard, envConfig separat
   assert.equal(parseAppRoute('/cong-truong/%E0%A4%A', '').view, 'not-found');
   assert.equal(parseAppRoute('/truong/ueh%2Dhcm', '').entityId, 'ueh-hcm');
 
-  // Environment separation helper
+  // Environment separation helper (demo / sandbox / staging / production)
+  assert.equal(resolveAppEnvironment('demo'), 'demo');
   assert.equal(resolveAppEnvironment('sandbox'), 'sandbox');
   assert.equal(resolveAppEnvironment('staging'), 'staging');
   assert.equal(resolveAppEnvironment('production'), 'production');
   assert.equal(resolveAppEnvironment('unknown'), 'sandbox');
 
+  // Missing production Firebase overrides MUST lock real writes
+  const prodMissing = validateEnvironmentConfig({ VITE_APP_ENV: 'production' });
+  assert.equal(prodMissing.environment, 'production');
+  assert.equal(prodMissing.writesLocked, true);
+  assert.equal(prodMissing.hasErrors, true);
+  assert.ok(prodMissing.missingRequiredKeys.length === 6);
+
+  // Partial override MUST NOT silently mix two projects
   const partial = validateEnvironmentConfig({
     VITE_APP_ENV: 'production',
     VITE_FIREBASE_API_KEY: 'only-one-key',
   });
-  assert.equal(partial.environment, 'production');
+  assert.equal(partial.firebasePartialOverride, true);
   assert.equal(partial.firebaseOverrideActive, false);
-  assert.equal(partial.hasErrors, false);
-  assert.ok(partial.warnings.length >= 2);
+  assert.equal(partial.writesLocked, true);
+  assert.equal(partial.hasErrors, true);
 
+  // Full 6-key override unlocks writes cleanly
   const fullOverride = validateEnvironmentConfig({
-    VITE_APP_ENV: 'staging',
+    VITE_APP_ENV: 'production',
     VITE_FIREBASE_API_KEY: 'k',
     VITE_FIREBASE_AUTH_DOMAIN: 'd',
     VITE_FIREBASE_PROJECT_ID: 'p',
+    VITE_FIREBASE_STORAGE_BUCKET: 'b',
+    VITE_FIREBASE_MESSAGING_SENDER_ID: 'm',
     VITE_FIREBASE_APP_ID: 'a',
     VITE_GOOGLE_MAPS_API_KEY: 'gmap-key',
   });
   assert.equal(fullOverride.firebaseOverrideActive, true);
+  assert.equal(fullOverride.writesLocked, false);
+  assert.equal(fullOverride.hasErrors, false);
   assert.equal(fullOverride.mapsProvider, 'google_maps_configured');
 
   // Map provider adapter never fakes coordinates
@@ -1412,4 +1450,80 @@ test('v12.0.0-rc1 malformed URL safe decodeURIComponent guard, envConfig separat
   assert.ok(buildExternalDirectionsUrl({ lat: 10.77, lng: 106.69 }, 'google_maps_configured')?.includes('google.com/maps'));
 });
 
+test('v13.0.0-rc1 all 4 AI API handlers: consent checks, honest unconfigured fallback & degraded Redis cost cap', async () => {
+  const prevUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const prevToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  try {
+    resetRateLimitsForTest();
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
 
+    // 1. Skill Gap: consent required & 503 when AI unavailable
+    const sgNoConsent = await handleAiSkillGap({ profileText: 'Kinh nghiem ke toan 3 nam tai TPHCM' }, 'ip-sg', { aiClient: null });
+    assert.equal(sgNoConsent.status, 400);
+    const sgNoAi = await handleAiSkillGap(
+      { consentGiven: true, profileText: 'Kinh nghiem ke toan 3 nam tai TPHCM muon chuyen sang Data Analyst' },
+      'ip-sg',
+      { aiClient: null }
+    );
+    assert.equal(sgNoAi.status, 503);
+    assert.equal((sgNoAi.body as { aiAvailable: boolean }).aiAvailable, false);
+
+    // 2. Mock Interview: short input -> 400, no AI -> 503
+    const miBad = await handleAiMockInterview({ roleOrCourse: 'a' }, 'ip-mi', { aiClient: null });
+    assert.equal(miBad.status, 400);
+    const miNoAi = await handleAiMockInterview({ roleOrCourse: 'Kế toán trưởng' }, 'ip-mi', { aiClient: null });
+    assert.equal(miNoAi.status, 503);
+
+    // 3. Natural Search: consent required & no AI -> 503
+    const nsNoConsent = await handleAiNaturalSearch({ query: 'hoc tieng anh' }, 'ip-ns', { aiClient: null });
+    assert.equal(nsNoConsent.status, 400);
+    const nsNoAi = await handleAiNaturalSearch({ consentGiven: true, query: 'hoc tieng anh ielts' }, 'ip-ns', { aiClient: null });
+    assert.equal(nsNoAi.status, 503);
+
+    // 4. Learning Navigator: honest rule-based fallback when AI is null
+    const lnNoConsent = await handleAiLearningNavigator({ goal: 'Hoc lai xe o to' }, 'ip-ln', { aiClient: null });
+    assert.equal(lnNoConsent.status, 400);
+    const lnFallback = await handleAiLearningNavigator(
+      {
+        consentGiven: true,
+        goal: 'Học lái xe ô tô hạng B tại TP.HCM',
+        catalogSummary: [{ id: 'c1', title: 'Đào tạo lái xe hạng B', city: 'TP.HCM', verified: false }],
+      },
+      'ip-ln',
+      { aiClient: null }
+    );
+    assert.equal(lnFallback.status, 200);
+    assert.equal((lnFallback.body as { mode: string; aiAvailable: boolean }).mode, 'rule_based_fallback');
+    assert.equal((lnFallback.body as { aiAvailable: boolean }).aiAvailable, false);
+
+    // Degraded Redis cap enforcement on AI handler (skill-gap cap 10 -> degraded cap 4)
+    process.env.UPSTASH_REDIS_REST_URL = 'https://example-upstash.invalid';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+    const timeoutFetch = (async () => {
+      const e = new Error('timeout');
+      e.name = 'AbortError';
+      throw e;
+    }) as typeof fetch;
+    for (let i = 0; i < 4; i++) {
+      const ok = await handleAiSkillGap({ consentGiven: false }, 'degraded-ip', {
+        fetchImpl: timeoutFetch,
+        aiClient: null,
+      });
+      assert.equal(ok.status, 400);
+    }
+    const capped = await handleAiSkillGap({ consentGiven: false }, 'degraded-ip', {
+      fetchImpl: timeoutFetch,
+      aiClient: null,
+    });
+    assert.equal(capped.status, 429);
+    assert.equal(capped.headers?.['X-RateLimit-Mode'], 'in_memory_fallback');
+    assert.equal(capped.headers?.['X-RateLimit-Limit'], '4');
+  } finally {
+    if (prevUrl !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevUrl;
+    else delete process.env.UPSTASH_REDIS_REST_URL;
+    if (prevToken !== undefined) process.env.UPSTASH_REDIS_REST_TOKEN = prevToken;
+    else delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    resetRateLimitsForTest();
+  }
+});

@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Building2,
+  Car,
   CheckCircle2,
   LayoutDashboard,
   Lock,
@@ -12,8 +13,11 @@ import {
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { ADMIN_DIVISIONS } from '../data/adminDivisions';
 import {
+  loadDrivingPracticeForInstitutionRepo,
   loadPartnerApplicationsRepo,
+  manageDrivingPracticeByCenterRepo,
   submitPartnerApplicationRepo,
+  type DrivingPracticeRecordV13,
 } from '../services/connectedMarketplaceService';
 import type { PartnerMonetizationTier } from '../types/v7Types';
 import type {
@@ -24,6 +28,7 @@ import type {
   PartnerCrmStage,
   StorageMode,
 } from '../types/v8Types';
+import { formatVnDisplayDate } from '../utils/vnDateTime';
 import EducationBookingEnginePanel from './EducationBookingEnginePanel';
 
 interface PartnerPortalHubProps {
@@ -153,6 +158,60 @@ export default function PartnerPortalHub({
   const [activeTab, setActiveTab] = useState<'onboarding' | 'workspace'>(
     managedInstitutionId ? 'workspace' : 'onboarding'
   );
+  const [drivingQueue, setDrivingQueue] = useState<DrivingPracticeRecordV13[]>([]);
+  const [drivingQueueLoading, setDrivingQueueLoading] = useState(false);
+  const [drivingQueueMsg, setDrivingQueueMsg] = useState<string | null>(null);
+  const [editingDrvId, setEditingDrvId] = useState<string | null>(null);
+  const [drvDateDraft, setDrvDateDraft] = useState('');
+  const [drvSlotDraft, setDrvSlotDraft] = useState('07:30 – 09:30');
+  const [drvInstructorDraft, setDrvInstructorDraft] = useState('');
+  const [drvVehicleDraft, setDrvVehicleDraft] = useState('');
+  const [drvNoteDraft, setDrvNoteDraft] = useState('');
+
+  const loadDrivingQueue = useCallback(async () => {
+    if (!managedInstitutionId || !userUid) {
+      setDrivingQueue([]);
+      return;
+    }
+    setDrivingQueueLoading(true);
+    const res = await loadDrivingPracticeForInstitutionRepo(managedInstitutionId);
+    setDrivingQueueLoading(false);
+    if (res.ok) {
+      setDrivingQueue(res.data);
+      setDrivingQueueMsg(res.message);
+    } else {
+      setDrivingQueueMsg(res.message);
+    }
+  }, [managedInstitutionId, userUid]);
+
+  useEffect(() => {
+    if (activeTab === 'workspace' && managedInstitutionId) {
+      void loadDrivingQueue();
+    }
+  }, [activeTab, managedInstitutionId, loadDrivingQueue]);
+
+  const handleDrivingAction = async (
+    booking: DrivingPracticeRecordV13,
+    action: 'confirm' | 'reject' | 'reschedule' | 'assign' | 'approve_cancel' | 'complete'
+  ) => {
+    if (!userUid) return;
+    const res = await manageDrivingPracticeByCenterRepo({
+      booking,
+      actorUid: userUid,
+      action,
+      date: action === 'reschedule' ? drvDateDraft || booking.date : undefined,
+      timeSlot: action === 'reschedule' ? drvSlotDraft || booking.timeSlot : undefined,
+      instructorName: action === 'assign' || action === 'confirm' ? drvInstructorDraft || booking.instructorName : undefined,
+      vehicleLabel: action === 'assign' || action === 'confirm' ? drvVehicleDraft || booking.vehicleLabel : undefined,
+      note: drvNoteDraft || undefined,
+    });
+    setDrivingQueueMsg(res.message);
+    if (res.ok) {
+      setEditingDrvId(null);
+      setDrvNoteDraft('');
+      await loadDrivingQueue();
+    }
+  };
 
   const loadApps = useCallback(async () => {
     setSyncStatus('loading');
@@ -364,6 +423,199 @@ export default function PartnerPortalHub({
                     ))}
                   </div>
                 </div>
+              </div>
+
+              {/* Tenant-Scoped Driving Practice Booking Queue */}
+              <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F1F5F9] pb-3">
+                  <div>
+                    <h3 className="font-serif text-lg font-bold text-[#0F172A] flex items-center gap-2">
+                      <Car className="w-4 h-4 text-[#0B3B8C]" />
+                      Hàng đợi Lịch thực hành Lái xe ({drivingQueue.length})
+                    </h3>
+                    <p className="text-xs text-[#64748B]">
+                      Xác nhận, từ chối, đổi lịch (hoán đổi khóa chống trùng tài nguyên), phân công giáo viên &amp; xe và duyệt yêu cầu hủy đúng tenant <code>{managedInstitutionId}</code>.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadDrivingQueue()}
+                    disabled={drivingQueueLoading}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B8C] hover:underline cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${drivingQueueLoading ? 'animate-spin' : ''}`} />
+                    Làm mới
+                  </button>
+                </div>
+                {drivingQueueMsg && (
+                  <p className="text-xs text-[#0B3B8C] bg-[#EEF4FF] border border-[#BFDBFE] rounded-lg px-3 py-2">
+                    {drivingQueueMsg}
+                  </p>
+                )}
+                {drivingQueue.length === 0 ? (
+                  <p className="text-xs text-[#64748B]">
+                    Chưa có yêu cầu lịch thực hành lái xe chính thức nào gửi tới đơn vị này.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#E2E8F0] border border-[#E2E8F0] rounded-lg overflow-hidden">
+                    {drivingQueue.map((item) => {
+                      const isEditing = editingDrvId === item.id;
+                      const isTerminal = item.status === 'completed' || item.status === 'cancelled';
+                      return (
+                        <div key={item.id} className="p-3.5 space-y-2.5 text-xs">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-2 font-semibold text-[#0F172A]">
+                                <span>Hạng {item.licenseCode}</span>
+                                <span className="font-mono text-[#0B3B8C] tabular-nums">
+                                  {formatVnDisplayDate(item.date)} · {item.timeSlot} ({item.hours}h)
+                                </span>
+                                <span className="px-2 py-0.5 rounded bg-[#F1F5F9] border border-[#CBD5E1] text-[10px]">
+                                  {item.bookingKind === 'center_confirmed' ? 'Đã xác nhận' : 'Chờ duyệt'}
+                                </span>
+                                {item.status === 'cancel_requested' && (
+                                  <span className="px-2 py-0.5 rounded bg-orange-50 text-orange-800 border border-orange-200 text-[10px]">
+                                    Học viên yêu cầu hủy
+                                  </span>
+                                )}
+                                {item.status === 'completed' && (
+                                  <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px]">
+                                    Đã hoàn thành
+                                  </span>
+                                )}
+                                {item.status === 'cancelled' && (
+                                  <span className="px-2 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 text-[10px]">
+                                    Đã hủy
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[#475569]">
+                                GV: {item.instructorName || 'Chưa phân công'} · Xe: {item.vehicleLabel || 'Chưa phân công'}
+                              </div>
+                              {item.statusHistory && item.statusHistory.length > 0 && (
+                                <div className="text-[11px] text-[#64748B]">
+                                  Lịch sử: {item.statusHistory.length} mốc cập nhật
+                                  {item.handledByUid ? ` · Xử lý cuối: ${item.handledByUid}` : ''}
+                                </div>
+                              )}
+                            </div>
+
+                            {!isTerminal && (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {item.bookingKind === 'booking_request' && item.status === 'scheduled' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDrivingAction(item, 'confirm')}
+                                    className="px-2.5 py-1 rounded bg-emerald-700 text-white font-semibold cursor-pointer"
+                                  >
+                                    Xác nhận
+                                  </button>
+                                )}
+                                {item.status === 'cancel_requested' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDrivingAction(item, 'approve_cancel')}
+                                    className="px-2.5 py-1 rounded bg-orange-700 text-white font-semibold cursor-pointer"
+                                  >
+                                    Duyệt hủy
+                                  </button>
+                                )}
+                                {item.status === 'scheduled' && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingDrvId(isEditing ? null : item.id);
+                                        setDrvDateDraft(item.date);
+                                        setDrvSlotDraft(item.timeSlot);
+                                        setDrvInstructorDraft(item.instructorName || '');
+                                        setDrvVehicleDraft(item.vehicleLabel || '');
+                                      }}
+                                      className="px-2.5 py-1 rounded border border-[#0B3B8C] text-[#0B3B8C] font-semibold cursor-pointer"
+                                    >
+                                      Đổi lịch / Phân công
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleDrivingAction(item, 'complete')}
+                                      className="px-2.5 py-1 rounded bg-[#0B3B8C] text-white font-semibold cursor-pointer"
+                                    >
+                                      Hoàn thành
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleDrivingAction(item, 'reject')}
+                                      className="px-2.5 py-1 rounded border border-red-300 text-[#DC2626] font-semibold cursor-pointer"
+                                    >
+                                      Từ chối
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          {isEditing && !isTerminal && (
+                            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                              <input
+                                type="date"
+                                value={drvDateDraft}
+                                onChange={(e) => setDrvDateDraft(e.target.value)}
+                                className="h-9 px-2 border border-[#CBD5E1] rounded bg-white text-xs"
+                              />
+                              <select
+                                value={drvSlotDraft}
+                                onChange={(e) => setDrvSlotDraft(e.target.value)}
+                                className="h-9 px-2 border border-[#CBD5E1] rounded bg-white text-xs"
+                              >
+                                <option value="07:30 – 09:30">07:30 – 09:30</option>
+                                <option value="09:30 – 11:30">09:30 – 11:30</option>
+                                <option value="13:30 – 15:30">13:30 – 15:30</option>
+                                <option value="16:00 – 18:00">16:00 – 18:00</option>
+                                <option value="18:30 – 20:30">18:30 – 20:30</option>
+                              </select>
+                              <input
+                                type="text"
+                                value={drvInstructorDraft}
+                                onChange={(e) => setDrvInstructorDraft(e.target.value)}
+                                placeholder="Giáo viên phụ trách"
+                                className="h-9 px-2 border border-[#CBD5E1] rounded bg-white text-xs"
+                              />
+                              <input
+                                type="text"
+                                value={drvVehicleDraft}
+                                onChange={(e) => setDrvVehicleDraft(e.target.value)}
+                                placeholder="Biển số / Loại xe"
+                                className="h-9 px-2 border border-[#CBD5E1] rounded bg-white text-xs"
+                              />
+                              <input
+                                type="text"
+                                value={drvNoteDraft}
+                                onChange={(e) => setDrvNoteDraft(e.target.value)}
+                                placeholder="Ghi chú xử lý cho học viên..."
+                                className="h-9 px-2 border border-[#CBD5E1] rounded bg-white text-xs sm:col-span-2"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void handleDrivingAction(item, 'assign')}
+                                className="h-9 px-3 rounded bg-[#0F172A] text-white font-semibold cursor-pointer"
+                              >
+                                Lưu phân công GV/Xe
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDrivingAction(item, 'reschedule')}
+                                className="h-9 px-3 rounded bg-[#0B3B8C] text-white font-semibold cursor-pointer"
+                              >
+                                Lưu đổi lịch (kiểm tra trùng)
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <EducationBookingEnginePanel

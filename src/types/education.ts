@@ -1011,6 +1011,10 @@ export interface DrivingPracticeBooking {
   hours: number;
   centerName: string;
   institutionId?: string;
+  linkedBookingId?: string;
+  instructorName?: string;
+  vehicleLabel?: string;
+  bookingKind?: 'self_plan' | 'booking_request' | 'center_confirmed';
   instructorNote?: string;
   status: 'scheduled' | 'cancel_requested' | 'completed' | 'cancelled';
   cancelRequestedByUid?: string;

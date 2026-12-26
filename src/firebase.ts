@@ -15,26 +15,42 @@ export const APP_ENV = resolveAppEnvironment(metaEnv.VITE_APP_ENV);
 export const ENV_VALIDATION_REPORT = validateEnvironmentConfig(metaEnv);
 
 const hasFullFirebaseEnvOverride = ENV_VALIDATION_REPORT.firebaseOverrideActive;
-export const FIREBASE_CONFIG_SOURCE: 'env_override' | 'applet_config_json' = hasFullFirebaseEnvOverride
-  ? 'env_override'
-  : 'applet_config_json';
+export const IS_REAL_WRITE_LOCKED = ENV_VALIDATION_REPORT.writesLocked;
+export const REAL_WRITE_LOCK_REASON = ENV_VALIDATION_REPORT.writeLockReason;
 
+export const FIREBASE_CONFIG_SOURCE: 'env_override' | 'applet_config_json' | 'locked_missing_prod_env' =
+  hasFullFirebaseEnvOverride
+    ? 'env_override'
+    : IS_REAL_WRITE_LOCKED
+    ? 'locked_missing_prod_env'
+    : 'applet_config_json';
+
+// Strict project isolation: NEVER mix storageBucket/messagingSenderId across two Firebase projects.
 const resolvedFirebaseConfig = hasFullFirebaseEnvOverride
   ? {
       apiKey: String(metaEnv.VITE_FIREBASE_API_KEY || '').trim(),
       authDomain: String(metaEnv.VITE_FIREBASE_AUTH_DOMAIN || '').trim(),
       projectId: String(metaEnv.VITE_FIREBASE_PROJECT_ID || '').trim(),
-      storageBucket:
-        String(metaEnv.VITE_FIREBASE_STORAGE_BUCKET || '').trim() ||
-        defaultFirebaseConfig.storageBucket,
-      messagingSenderId:
-        String(metaEnv.VITE_FIREBASE_MESSAGING_SENDER_ID || '').trim() ||
-        defaultFirebaseConfig.messagingSenderId,
+      storageBucket: String(metaEnv.VITE_FIREBASE_STORAGE_BUCKET || '').trim(),
+      messagingSenderId: String(metaEnv.VITE_FIREBASE_MESSAGING_SENDER_ID || '').trim(),
       appId: String(metaEnv.VITE_FIREBASE_APP_ID || '').trim(),
       firestoreDatabaseId:
         String(metaEnv.VITE_FIREBASE_DATABASE_ID || '').trim() || '(default)',
     }
   : defaultFirebaseConfig;
+
+export function assertRealWritesAllowed(): { ok: true } | { ok: false; code: string; message: string } {
+  if (IS_REAL_WRITE_LOCKED) {
+    return {
+      ok: false,
+      code: 'PRODUCTION_FIREBASE_CONFIG_REQUIRED',
+      message:
+        REAL_WRITE_LOCK_REASON ||
+        'Môi trường production chưa cấu hình Firebase riêng — đã tạm khóa ghi dữ liệu thật để bảo vệ dữ liệu sandbox.',
+    };
+  }
+  return { ok: true };
+}
 
 export const PRIMARY_SUPER_ADMIN_EMAIL = 'taminhnghia.com@gmail.com';
 export const BOOTSTRAPPED_SUPER_ADMIN_EMAILS = [
@@ -98,16 +114,18 @@ export interface FirestoreErrorInfo {
   operationType: OperationType;
   path: string | null;
   authInfo: {
-    userId?: string | null;
-    email?: string | null;
+    authenticated: boolean;
+    uidSuffix?: string | null;
     emailVerified?: boolean | null;
     isAnonymous?: boolean | null;
     tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
+    providerIds?: string[];
   };
+}
+
+function maskUidSuffix(uid?: string | null): string | null {
+  if (!uid) return null;
+  return uid.length <= 6 ? '***' : `***${uid.slice(-6)}`;
 }
 
 export function handleFirestoreError(
@@ -115,28 +133,29 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const safeMessage = rawMessage.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[redacted-email]');
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: safeMessage,
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
+      authenticated: Boolean(auth.currentUser?.uid),
+      uidSuffix: maskUidSuffix(auth.currentUser?.uid),
+      emailVerified: auth.currentUser?.emailVerified ?? null,
+      isAnonymous: auth.currentUser?.isAnonymous ?? null,
+      tenantId: auth.currentUser?.tenantId ?? null,
+      providerIds:
+        auth.currentUser?.providerData?.map((provider) => provider.providerId).filter(Boolean) || [],
     },
     operationType,
     path,
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  // Never log email or full PII to browser console logs.
+  console.error('Firestore Error:', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
 
 async function testConnection() {
+  if (IS_REAL_WRITE_LOCKED) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {

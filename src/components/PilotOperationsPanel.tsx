@@ -94,7 +94,7 @@ export default function PilotOperationsPanel({
   const handleExportJson = () => {
     const payload = {
       exportedAtIso: new Date().toISOString(),
-      release: 'v12.0.0-rc1',
+      release: 'v13.0.0-rc1',
       livePaymentsEnabled: false,
       pilotPlanTargets: PILOT_PLAN_TARGETS,
       kpis,
@@ -151,7 +151,7 @@ export default function PilotOperationsPanel({
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#E4E1DA]">
         <div>
           <h2 className="font-serif text-xl font-bold text-[#18181B]">
-            Pilot Operations Center (V12.0-rc1 · Pilot Launch Candidate)
+            Pilot Operations Center (V13.0-rc1 · Pilot Acceptance Candidate)
           </h2>
           <p className="text-xs text-[#64748B] mt-1">
             Số liệu thật trực tiếp từ trạng thái hệ thống — trả 0 hoặc N/A khi chưa có dữ liệu. Toàn bộ 8 cờ thanh toán đang khóa false.
@@ -257,7 +257,7 @@ export default function PilotOperationsPanel({
       {/* 8 Commercial Readiness Blueprint Items (all locked false) */}
       <div className="border border-[#E2E8F0] p-4 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-[#0F172A]">Cấu hình thương mại hóa (V12.0-rc1)</h3>
+          <h3 className="text-sm font-semibold text-[#0F172A]">Cấu hình thương mại hóa (V13.0-rc1)</h3>
           <span className="text-[11px] font-semibold px-2 py-0.5 bg-red-50 border border-red-200 text-red-800">
             Tất cả 8 mục khóa false
           </span>

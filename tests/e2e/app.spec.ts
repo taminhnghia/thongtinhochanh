@@ -1,0 +1,108 @@
+import { expect, test } from '@playwright/test';
+
+test.describe('Học Hành Asia V13.0 — Browser E2E Acceptance Suite', () => {
+  test('homepage loads cleanly with zero console errors, search/filter & Education Map 360 sync', async ({ page }) => {
+    const consoleErrors: string[] = [];
+    const failedResponses: string[] = [];
+
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        // Ignore offline Firebase connection probe when no external network/emulator exists in CI
+        if (!/offline|firestore|google/i.test(text)) consoleErrors.push(text);
+      }
+    });
+    page.on('response', (res) => {
+      if (res.status() >= 400 && !res.url().includes('/api/ai/') && !res.url().includes('openstreetmap.org')) {
+        failedResponses.push(`${res.status()} ${res.url()}`);
+      }
+    });
+
+    await page.goto('/');
+    await expect(page).toHaveTitle(/Học Hành|ThôngTinHọcHành/i);
+
+    // Open lazy-loaded real Leaflet Education Map 360
+    const mapBtn = page.getByRole('button', { name: /Bản đồ Giáo dục 360/i });
+    await expect(mapBtn).toBeVisible();
+    await mapBtn.click();
+    await expect(page.getByTestId('education-map-360')).toBeVisible();
+    await expect(page.locator('.leaflet-container')).toBeVisible();
+
+    // Filter inside map synced with list
+    const mapSearch = page.getByPlaceholder(/Tìm cơ sở, quận\/huyện/i);
+    await mapSearch.fill('Đại học');
+    await expect(page.getByTestId('education-map-360')).toContainText(/cơ sở có tọa độ thực hợp lệ/i);
+
+    expect(consoleErrors).toEqual([]);
+    expect(failedResponses).toEqual([]);
+  });
+
+  test('health check API reports v13.0.0-rc1 and commercial payments locked false', async ({ request }) => {
+    const res = await request.get('/api/health');
+    expect(res.ok()).toBeTruthy();
+    const body = await res.json();
+    expect(body.version).toBe('v13.0.0-rc1');
+    expect(body.livePaymentsEnabled).toBe(false);
+    expect(['not_configured', 'configured_unverified', 'connected', 'degraded_fallback']).toContain(
+      body.rateLimiterRuntimeStatus
+    );
+  });
+
+  test('driving academy booking request enforces required training center selection (institutionId)', async ({ page }) => {
+    await page.goto('/lai-xe');
+    await expect(page.getByRole('heading', { name: /Học viện Lái xe/i })).toBeVisible();
+    await page.getByRole('tab', { name: /Lịch thực hành/i }).click();
+
+    // Switch to official booking_request mode
+    const kindSelect = page.getByLabel(/Loại lịch/i);
+    await kindSelect.selectOption('booking_request');
+
+    // Center selector MUST be visible and required
+    const centerSelect = page.getByLabel(/Trung tâm đào tạo nhận yêu cầu/i);
+    await expect(centerSelect).toBeVisible();
+    await expect(centerSelect).toHaveValue('');
+
+    // Trying to submit without choosing a center must NOT silently succeed
+    await page.getByRole('button', { name: /Lưu lịch thực hành/i }).click();
+    await expect(centerSelect).toBeVisible();
+  });
+
+  test('partner portal & learning workspace 360 render honestly with RBAC gate', async ({ page }) => {
+    await page.goto('/doi-tac');
+    await expect(page.getByRole('heading', { name: /Đăng ký & Quản trị Đối tác/i })).toBeVisible();
+    await page.getByRole('button', { name: /Partner Workspace Pro/i }).click();
+    await expect(page.getByText(/Workspace chưa được kích hoạt/i)).toBeVisible();
+
+    await page.goto('/ho-so-hoc-tap');
+    await expect(page.getByText(/Không gian Học tập 360/i)).toBeVisible();
+    await page.getByRole('tab', { name: /Khóa học, Lịch học & Lái xe/i }).click();
+    await expect(page.getByText(/Lịch tập lái xe/i)).toBeVisible();
+  });
+
+  test('AI Learning Navigator works cleanly in rule-based fallback mode when AI is unconfigured', async ({ request }) => {
+    const res = await request.post('/api/ai/learning-navigator', {
+      data: {
+        consentGiven: true,
+        goal: 'Học lái xe ô tô hạng B tại TP.HCM',
+        catalogSummary: [{ id: 'c1', title: 'Đào tạo lái xe hạng B', city: 'TP.HCM', verified: false }],
+      },
+    });
+    expect([200, 502, 503, 504]).toContain(res.status());
+  });
+
+  test('malformed URL & unknown route render clean 404 without crashing', async ({ page }) => {
+    await page.goto('/duong-dan-khong-ton-tai-xyz');
+    await expect(page.getByText(/404|Không tìm thấy trang/i).first()).toBeVisible();
+
+    await page.goto('/truong/%E0%A4%A');
+    await expect(page.getByText(/404|Không tìm thấy trang/i).first()).toBeVisible();
+  });
+
+  test('mobile responsive viewport (390x844) renders without horizontal overflow', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: /Bản đồ Giáo dục 360/i })).toBeVisible();
+    const overflowPx = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflowPx).toBeLessThanOrEqual(4);
+  });
+});

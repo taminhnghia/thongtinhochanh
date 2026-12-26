@@ -1972,6 +1972,7 @@ export default function App() {
           <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">Đang tải Học viện Lái xe…</div>}>
             <DrivingAcademyHub
               allCourses={allCoursesWithDistance}
+              institutions={activeInstitutions}
               userUid={user?.uid || null}
               onBackToPortal={() => returnToPortal()}
               onSelectCourse={(c) => setSelectedCourseId(c.id)}
@@ -2120,6 +2121,10 @@ export default function App() {
                   returnToPortal();
                   handleJumpToDiscoveryTab('lms');
                 }}
+                onOpenDrivingAcademy={() => openV6View('driving')}
+                onOpenAiNavigator={() => openV6View('ai-navigator')}
+                onOpenRequests={() => openV6View('requests')}
+                onOpenCertifications={() => openV6View('certifications')}
               />
             </Suspense>
           </div>
@@ -2491,6 +2496,10 @@ export default function App() {
                       setUtilityModal({ open: true, tab: 'certificate' })
                     }
                     onJumpToLms={() => setDiscoveryTab('lms')}
+                    onOpenDrivingAcademy={() => openV6View('driving')}
+                    onOpenAiNavigator={() => openV6View('ai-navigator')}
+                    onOpenRequests={() => openV6View('requests')}
+                    onOpenCertifications={() => openV6View('certifications')}
                   />
                 )}
 

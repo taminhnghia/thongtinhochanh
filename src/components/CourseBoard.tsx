@@ -5,11 +5,13 @@ import {
   ChevronUp,
   ExternalLink,
   GitCompare,
+  Map as MapIcon,
   MapPin,
   RotateCcw,
   Star,
 } from 'lucide-react';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
+const EducationMap360 = lazy(() => import('./EducationMap360'));
 import { PROGRAM_TYPE_LABELS } from '../data/educationData';
 import {
   CategoryGroup,
@@ -79,6 +81,7 @@ export default function CourseBoard({
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [showAllCourses, setShowAllCourses] = useState(false);
   const [showAllInstitutions, setShowAllInstitutions] = useState(false);
+  const [showMap360, setShowMap360] = useState(false);
 
   const featuredCourses = allCoursesWithDistance
     .filter((c) => c.featured)
@@ -142,17 +145,54 @@ export default function CourseBoard({
               </p>
             </div>
 
-            {hasActiveFilters && (
+            <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={onResetFilters}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#DC2626] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={() => setShowMap360((prev) => !prev)}
+                aria-expanded={showMap360}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  showMap360
+                    ? 'bg-[#0B3B8C] border-[#0B3B8C] text-white'
+                    : 'bg-white border-[#CBD5E1] text-[#0B3B8C] hover:bg-[#EEF4FF]'
+                }`}
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Xóa bộ lọc
+                <MapIcon className="w-3.5 h-3.5" />
+                {showMap360 ? 'Ẩn Bản đồ 360' : 'Bản đồ Giáo dục 360'}
               </button>
-            )}
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={onResetFilters}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#DC2626] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Xóa bộ lọc
+                </button>
+              )}
+            </div>
           </div>
+
+          {showMap360 && (
+            <div className="mt-3">
+              <Suspense
+                fallback={
+                  <div className="bg-white border border-[#E2E8F0] rounded-xl p-8 text-center text-xs text-[#64748B]">
+                    Đang tải Bản đồ Giáo dục 360 (Leaflet + OpenStreetMap)…
+                  </div>
+                }
+              >
+                <EducationMap360
+                  institutions={institutions}
+                  courses={courses}
+                  learnerLocation={learnerLocation}
+                  onSelectInstitution={(id) => onSelectInstitutionId(id)}
+                  onOpenSchoolSubpage={onOpenSchoolSubpage}
+                  onSelectCourse={onSelectCourse}
+                  onClose={() => setShowMap360(false)}
+                />
+              </Suspense>
+            </div>
+          )}
 
           {courses.length === 0 ? (
             <div className="mt-3 editorial-panel rounded-xl p-7 text-center">

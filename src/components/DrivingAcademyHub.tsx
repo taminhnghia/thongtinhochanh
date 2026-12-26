@@ -21,7 +21,7 @@ import {
   DRIVING_SIMULATION_SCENARIOS,
 } from '../data/v6EcosystemData';
 import { CourseWithDistance } from './CourseBoard';
-import { DrivingPracticeBooking } from '../types/education';
+import { DrivingPracticeBooking, Institution } from '../types/education';
 import { formatVnd } from '../utils/distance';
 import { downloadCustomIcs } from '../utils/exportTools';
 import { readScopedStorage, writeScopedStorage } from '../utils/accountStorage';
@@ -37,6 +37,7 @@ import {
 
 interface DrivingAcademyHubProps {
   allCourses: CourseWithDistance[];
+  institutions?: Institution[];
   userUid: string | null;
   onBackToPortal: () => void;
   onSelectCourse: (course: CourseWithDistance) => void;
@@ -48,6 +49,7 @@ const PRACTICE_KEY = 'hha_v6_driving_practice_v1';
 
 export default function DrivingAcademyHub({
   allCourses,
+  institutions = [],
   userUid,
   onBackToPortal,
   onSelectCourse,
@@ -83,6 +85,7 @@ export default function DrivingAcademyHub({
   const [practiceSlot, setPracticeSlot] = useState('07:30 – 09:30');
   const [practiceHours, setPracticeHours] = useState(2);
   const [practiceCenter, setPracticeCenter] = useState('');
+  const [selectedInstitutionId, setSelectedInstitutionId] = useState('');
   const [practiceInstructor, setPracticeInstructor] = useState('');
   const [practiceVehicle, setPracticeVehicle] = useState('Xe tập lái số tự động / số sàn (xác nhận với trung tâm)');
   const [practiceKind, setPracticeKind] = useState<'self_plan' | 'booking_request'>('self_plan');
@@ -180,6 +183,25 @@ export default function DrivingAcademyHub({
     [allCourses]
   );
 
+  // Ordered candidate institutions for official driving booking requests (driving-related first).
+  const bookingCenterOptions = useMemo(() => {
+    const drivingInstIds = new Set(drivingRelatedCourses.map((c) => c.institutionId));
+    const map = new Map<string, Institution>();
+    institutions.forEach((inst) => map.set(inst.id, inst));
+    drivingRelatedCourses.forEach((c) => {
+      if (c.institution && !map.has(c.institution.id)) {
+        map.set(c.institution.id, c.institution);
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => {
+      const aDrv = drivingInstIds.has(a.id) || /lái xe|giao thông|sát hạch/i.test(`${a.name} ${a.shortName}`);
+      const bDrv = drivingInstIds.has(b.id) || /lái xe|giao thông|sát hạch/i.test(`${b.name} ${b.shortName}`);
+      if (aDrv !== bDrv) return aDrv ? -1 : 1;
+      if (Boolean(a.verified) !== Boolean(b.verified)) return a.verified ? -1 : 1;
+      return a.name.localeCompare(b.name, 'vi');
+    });
+  }, [institutions, drivingRelatedCourses]);
+
   const activeScenario = DRIVING_SIMULATION_SCENARIOS[scenarioIdx] || DRIVING_SIMULATION_SCENARIOS[0];
 
   const startSimulation = () => {
@@ -224,6 +246,7 @@ export default function DrivingAcademyHub({
     setPracticeSlot('07:30 – 09:30');
     setPracticeHours(2);
     setPracticeCenter('');
+    setSelectedInstitutionId('');
     setPracticeInstructor('');
     setPracticeVehicle('Xe tập lái số tự động / số sàn (xác nhận với trung tâm)');
     setPracticeKind('self_plan');
@@ -238,6 +261,7 @@ export default function DrivingAcademyHub({
     setPracticeSlot(b.timeSlot);
     setPracticeHours(b.hours);
     setPracticeCenter(b.centerName === 'Chưa chọn cơ sở cụ thể' ? '' : b.centerName);
+    setSelectedInstitutionId(b.institutionId || '');
     setPracticeInstructor(b.instructorName || '');
     setPracticeVehicle(b.vehicleLabel || 'Xe tập lái số tự động / số sàn (xác nhận với trung tâm)');
     setPracticeKind(b.bookingKind === 'booking_request' ? 'booking_request' : 'self_plan');
@@ -252,13 +276,26 @@ export default function DrivingAcademyHub({
       setPracticeError(`Vui lòng chọn ngày từ hôm nay trở đi (${formatVnDisplayDate(getTodayVnIsoDate())}, giờ Việt Nam).`);
       return;
     }
+    const chosenInstitution =
+      !editingBookingId && practiceKind === 'booking_request'
+        ? bookingCenterOptions.find((inst) => inst.id === selectedInstitutionId)
+        : undefined;
+    if (!editingBookingId && practiceKind === 'booking_request' && !chosenInstitution) {
+      setPracticeError(
+        'Vui lòng chọn một trung tâm đào tạo hợp lệ trước khi gửi yêu cầu đặt lịch chính thức.'
+      );
+      return;
+    }
     inFlightPracticeRef.current = true;
     setPracticeSubmitting(true);
     setPracticeError(null);
 
     try {
       const normalizedHours = Math.max(1, Math.min(8, Number(practiceHours) || 1));
-      const normalizedCenter = practiceCenter.trim() || 'Chưa chọn cơ sở cụ thể';
+      const normalizedCenter = chosenInstitution
+        ? chosenInstitution.name
+        : practiceCenter.trim() || 'Chưa chọn cơ sở cụ thể';
+      const normalizedInstitutionId = chosenInstitution?.id || undefined;
       const normalizedInstructor = practiceInstructor.trim() || undefined;
       const normalizedVehicle = practiceVehicle.trim() || undefined;
       const normalizedNote = practiceNote.trim() || undefined;
@@ -314,6 +351,7 @@ export default function DrivingAcademyHub({
         timeSlot: practiceSlot,
         hours: normalizedHours,
         centerName: normalizedCenter,
+        institutionId: normalizedInstitutionId,
         instructorName: normalizedInstructor,
         vehicleLabel: normalizedVehicle,
         bookingKind: practiceKind,
@@ -331,16 +369,24 @@ export default function DrivingAcademyHub({
         timeSlot: record.timeSlot,
         hours: record.hours,
         centerName: record.centerName,
+        institutionId: normalizedInstitutionId,
         instructorName: record.instructorName,
         vehicleLabel: record.vehicleLabel,
         bookingKind: practiceKind,
         instructorNote: record.instructorNote,
         createdAtIso: record.createdAtIso,
       });
+      if (!syncRes.ok && syncRes.errorCode === 'CONFLICT_RESOURCE_SLOT') {
+        persistBookings(bookings);
+        setPracticeError(syncRes.message);
+        return;
+      }
       setPracticeSyncNotice(
         syncRes.ok
           ? syncRes.message
-          : `Đã lưu cục bộ trên thiết bị (Sandbox). ${syncRes.message} CHƯA gửi tới trung tâm đào tạo.`
+          : syncRes.mode === 'connected'
+          ? `Không gửi được tới trung tâm (${syncRes.errorCode || 'ERR'}): ${syncRes.message}`
+          : `Đã lưu cục bộ trên thiết bị (Sandbox). ${syncRes.message}`
       );
     } finally {
       inFlightPracticeRef.current = false;
@@ -903,16 +949,45 @@ export default function DrivingAcademyHub({
                 <option value="18:30 – 20:30">18:30 – 20:30</option>
               </select>
             </label>
-            <label className="block text-xs font-medium text-[#334155]">
-              Cơ sở / Sân tập
-              <input
-                type="text"
-                value={practiceCenter}
-                onChange={(e) => setPracticeCenter(e.target.value)}
-                className="mt-1 w-full h-10 px-3 border border-[#CBD5E1] rounded-lg text-sm"
-                placeholder="Tên sân tập / trung tâm dự kiến"
-              />
-            </label>
+            {practiceKind === 'booking_request' && !editingBookingId ? (
+              <label className="block text-xs font-medium text-[#334155]">
+                Trung tâm đào tạo nhận yêu cầu *
+                <select
+                  value={selectedInstitutionId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setSelectedInstitutionId(id);
+                    const matched = bookingCenterOptions.find((i) => i.id === id);
+                    setPracticeCenter(matched ? matched.name : '');
+                  }}
+                  required
+                  className="mt-1 w-full h-10 px-3 border border-[#CBD5E1] rounded-lg text-sm bg-white"
+                >
+                  <option value="">-- Chọn cơ sở đào tạo hợp lệ --</option>
+                  {bookingCenterOptions.map((inst) => (
+                    <option key={inst.id} value={inst.id}>
+                      {inst.name} ({inst.district || inst.city}){inst.verified ? ' · Đã xác minh' : ' · Tham khảo'}
+                    </option>
+                  ))}
+                </select>
+                {bookingCenterOptions.length === 0 && (
+                  <span className="mt-1 block text-[11px] text-[#B45309]">
+                    Hiện chưa có cơ sở đào tạo nào trong danh mục để gửi yêu cầu chính thức. Vui lòng chuyển sang &ldquo;Lịch tự lập cá nhân&rdquo;.
+                  </span>
+                )}
+              </label>
+            ) : (
+              <label className="block text-xs font-medium text-[#334155]">
+                Cơ sở / Sân tập
+                <input
+                  type="text"
+                  value={practiceCenter}
+                  onChange={(e) => setPracticeCenter(e.target.value)}
+                  className="mt-1 w-full h-10 px-3 border border-[#CBD5E1] rounded-lg text-sm"
+                  placeholder="Tên sân tập / trung tâm dự kiến"
+                />
+              </label>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="block text-xs font-medium text-[#334155]">
                 Giáo viên (nếu biết)

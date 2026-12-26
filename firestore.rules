@@ -816,7 +816,16 @@ service cloud.firestore {
       allow delete: if isValidId(catId) && isSuperAdmin();
     }
 
-    // 12. V6.0 Driving Practice Bookings (strictly owner-isolated)
+    // Helper: append-only bounded statusHistory (cannot shrink/erase prior audit entries)
+    function isValidDrivingHistoryAppend() {
+      return !('statusHistory' in incoming()) || (
+        incoming().statusHistory is list &&
+        incoming().statusHistory.size() <= 25 &&
+        incoming().statusHistory.size() >= existing().get('statusHistory', []).size()
+      );
+    }
+
+    // 12. V6.0–V13.0 Driving Practice Bookings (strictly owner + tenant-scoped manager; append-only history)
     match /drivingPracticeBookings/{bookingId} {
       allow get: if isValidId(bookingId) && (
         isSuperAdmin() ||
@@ -833,46 +842,72 @@ service cloud.firestore {
       allow create: if isVerifiedUser() &&
         isValidId(bookingId) &&
         incoming().ownerUid == request.auth.uid &&
-        incoming().licenseCode is string && incoming().licenseCode.size() <= 16 &&
+        incoming().licenseCode is string && incoming().licenseCode.size() >= 1 && incoming().licenseCode.size() <= 16 &&
         incoming().hours is number && incoming().hours >= 1 && incoming().hours <= 12 &&
         incoming().get('bookingKind', 'self_plan') in ['self_plan', 'booking_request'] &&
-        incoming().status == 'scheduled';
-      allow update: if isValidId(bookingId) && (
+        incoming().status == 'scheduled' &&
+        !('handledByUid' in incoming()) &&
+        !('handledAtIso' in incoming()) &&
         (
-          (isSuperAdmin() || isEditor()) &&
-          incoming().ownerUid == existing().ownerUid &&
-          incoming().status in ['scheduled', 'cancel_requested', 'completed', 'cancelled'] &&
-          incoming().get('bookingKind', 'self_plan') in ['self_plan', 'booking_request', 'center_confirmed']
-        ) ||
+          incoming().get('bookingKind', 'self_plan') == 'self_plan' ||
+          ('institutionId' in incoming() && isValidId(incoming().institutionId))
+        ) &&
+        (!('statusHistory' in incoming()) || (incoming().statusHistory is list && incoming().statusHistory.size() <= 25));
+      allow update: if isValidId(bookingId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        isValidDrivingHistoryAppend() &&
         (
-          isVerifiedUser() &&
-          'institutionId' in existing() &&
-          isSchoolManagerFor(existing().institutionId) &&
-          incoming().ownerUid == existing().ownerUid &&
-          incoming().institutionId == existing().institutionId &&
-          existing().get('bookingKind', 'self_plan') in ['booking_request', 'center_confirmed'] &&
-          incoming().get('bookingKind', 'self_plan') in ['booking_request', 'center_confirmed'] &&
-          incoming().status in ['scheduled', 'cancel_requested', 'completed', 'cancelled']
-        ) ||
-        (
-          isVerifiedUser() &&
-          existing().ownerUid == request.auth.uid &&
-          incoming().ownerUid == existing().ownerUid &&
-          incoming().hours is number && incoming().hours >= 1 && incoming().hours <= 12 &&
-          incoming().get('bookingKind', 'self_plan') == existing().get('bookingKind', 'self_plan') &&
-          incoming().get('institutionId', '') == existing().get('institutionId', '') &&
           (
+            (isSuperAdmin() || isEditor()) &&
+            incoming().status in ['scheduled', 'cancel_requested', 'completed', 'cancelled'] &&
+            incoming().get('bookingKind', 'self_plan') in ['self_plan', 'booking_request', 'center_confirmed']
+          ) ||
+          (
+            isVerifiedUser() &&
+            'institutionId' in existing() &&
+            isSchoolManagerFor(existing().institutionId) &&
+            incoming().institutionId == existing().institutionId &&
+            existing().get('bookingKind', 'self_plan') in ['booking_request', 'center_confirmed'] &&
+            incoming().get('bookingKind', 'self_plan') in ['booking_request', 'center_confirmed'] &&
+            !(existing().status in ['completed', 'cancelled']) &&
+            incoming().status in ['scheduled', 'cancel_requested', 'completed', 'cancelled'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'date', 'timeSlot', 'hours', 'instructorName', 'vehicleLabel',
+              'instructorNote', 'bookingKind', 'status', 'handledByUid',
+              'handledAtIso', 'statusHistory', 'updatedAt'
+            ]) &&
+            (!('handledByUid' in incoming()) || incoming().handledByUid == request.auth.uid)
+          ) ||
+          (
+            isVerifiedUser() &&
+            existing().ownerUid == request.auth.uid &&
+            incoming().hours is number && incoming().hours >= 1 && incoming().hours <= 12 &&
+            incoming().get('bookingKind', 'self_plan') == existing().get('bookingKind', 'self_plan') &&
+            incoming().get('institutionId', '') == existing().get('institutionId', '') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'date', 'timeSlot', 'hours', 'centerName', 'instructorName',
+              'vehicleLabel', 'instructorNote', 'status', 'cancelRequestedByUid',
+              'cancelRequestedAtIso', 'statusHistory', 'updatedAt'
+            ]) &&
             (
-              existing().get('bookingKind', 'self_plan') == 'self_plan' &&
-              incoming().status in ['scheduled', 'completed', 'cancelled']
-            ) ||
-            (
-              existing().get('bookingKind', 'self_plan') in ['booking_request', 'center_confirmed'] &&
-              incoming().status in [existing().status, 'cancel_requested']
+              (
+                existing().get('bookingKind', 'self_plan') == 'self_plan' &&
+                incoming().status in ['scheduled', 'completed', 'cancelled']
+              ) ||
+              (
+                existing().get('bookingKind', 'self_plan') in ['booking_request', 'center_confirmed'] &&
+                (
+                  incoming().status == existing().status ||
+                  (
+                    existing().status == 'scheduled' &&
+                    incoming().status == 'cancel_requested' &&
+                    incoming().get('cancelRequestedByUid', '') == request.auth.uid
+                  )
+                )
+              )
             )
           )
-        )
-      );
+        );
       allow delete: if isValidId(bookingId) && (
         isSuperAdmin() ||
         (
