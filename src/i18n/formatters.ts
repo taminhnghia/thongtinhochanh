@@ -22,6 +22,9 @@ export function formatCurrencyVnd(amount: number, lang: AppLanguage = 'vi'): str
   return `${new Intl.NumberFormat('vi-VN').format(rounded)} ₫`;
 }
 
+/** Alias kept for concise component imports; formats VND strictly without currency conversion. */
+export const formatVndByLocale = formatCurrencyVnd;
+
 /**
  * Formats integer/decimal numbers using locale-appropriate grouping.
  */

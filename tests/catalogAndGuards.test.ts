@@ -36,9 +36,27 @@ import {
   handleCatalogTime,
   handleHealthCheck,
   handlePartnerEntitlement,
+  handlePayosWebhook,
+  handleSystemReadiness,
   handleTaxonomy,
   resetRateLimitsForTest,
 } from '../src/server/sharedHandlers';
+import {
+  buildPaymentIdempotencyKey,
+  buildSystemReadinessReport,
+  generateUniqueOrderCode,
+  isLivePaymentsEnabled,
+  signPayosPayload,
+  verifyPayosWebhookSignature,
+} from '../src/server/providerInterfaces';
+import {
+  buildMasterDataCompletenessReport,
+  classifyCourseTier,
+  classifyInstitutionTier,
+  csvSafeCell,
+  detectDuplicateCourses,
+  exportMasterDataCsv,
+} from '../src/utils/masterDataLocalization';
 import { resolveAppEnvironment, validateEnvironmentConfig } from '../src/utils/envConfig';
 import {
   formatCurrencyVnd,
@@ -1128,8 +1146,8 @@ test('v8.6–v13.0 /api/health non-sensitive payload, zero-fake pilot KPIs & mod
   assert.equal(health.status, 200);
   const body = health.body as Record<string, unknown>;
   assert.equal(body.status, 'ok');
-  assert.equal(body.version, 'v14.0.0-rc1');
-  assert.equal(body.pilotStage, 'bilingual_experience_candidate');
+  assert.equal(body.version, 'v15.0.0-rc1');
+  assert.equal(body.pilotStage, 'production_readiness_candidate');
   assert.equal(body.livePaymentsEnabled, false);
   assert.equal(body.requestId, 'HLTH-TEST-1');
   assert.equal('GEMINI_API_KEY' in body, false);
@@ -1654,4 +1672,170 @@ test('v14.0.0-rc1 bilingual AI API handlers, rule-based fallback, partner entitl
   assert.ok(xml.includes('hreflang="x-default"'));
   assert.ok(xml.includes('?lang=en'));
 });
+
+test('v15.0.0-rc1 masterDataLocalization: 4-tier classification, completeness, duplicates & formula-safe CSV export', () => {
+  // Editorial seed stays strictly REFERENCE (never VERIFIED)
+  const sampleSeed = INITIAL_COURSES[0];
+  assert.equal(classifyCourseTier(sampleSeed), 'REFERENCE');
+  assert.equal(classifyCourseTier(makeCourse({ isDemo: true })), 'DEMO');
+  assert.equal(classifyCourseTier(makeCourse({ isDeleted: true })), 'ARCHIVED');
+  // Missing https:// sourceUrl keeps even an approved Firestore course as REFERENCE
+  assert.equal(
+    classifyCourseTier(
+      makeCourse({
+        dataSource: 'firestore',
+        approvalStatus: 'approved',
+        verificationStatus: 'verified',
+      })
+    ),
+    'REFERENCE'
+  );
+  assert.equal(
+    classifyCourseTier(
+      makeCourse({
+        dataSource: 'firestore',
+        approvalStatus: 'approved',
+        verificationStatus: 'verified',
+        sourceUrl: 'https://ueh.edu.vn/chuong-trinh',
+      })
+    ),
+    'VERIFIED'
+  );
+
+  assert.equal(
+    classifyInstitutionTier(
+      makeInstitution({
+        verified: true,
+        verificationStatus: 'verified',
+        sourceUrl: 'https://ueh.edu.vn',
+      })
+    ),
+    'VERIFIED'
+  );
+  assert.equal(classifyInstitutionTier(makeInstitution({ isDemo: true })), 'DEMO');
+  assert.equal(classifyInstitutionTier(makeInstitution({ isDeleted: true })), 'ARCHIVED');
+  assert.equal(
+    classifyInstitutionTier(makeInstitution({ verified: false, verificationStatus: 'unverified' })),
+    'REFERENCE'
+  );
+
+  // Completeness report across full repository catalog (229 courses, 70 institutions)
+  const report = buildMasterDataCompletenessReport(INITIAL_COURSES, INSTITUTIONS);
+  assert.equal(report.totalCourses, 229);
+  assert.equal(report.totalInstitutions, 70);
+  assert.equal(report.courseTiers.VERIFIED, 0);
+  assert.equal(report.courseTiers.REFERENCE, 229);
+  assert.ok(report.englishCoveragePct >= 0 && report.englishCoveragePct <= 100);
+
+  // Duplicate detection catches same normalized title + institutionId + startDate
+  const dupes = detectDuplicateCourses([
+    makeCourse({ id: 'd1', title: 'Khóa học Kế toán tổng hợp', institutionId: 'school-a', startDate: '2027-01-10' }),
+    makeCourse({ id: 'd2', title: 'khoa hoc ke toan tong hop', institutionId: 'school-a', startDate: '2027-01-10' }),
+    makeCourse({ id: 'd3', title: 'Khóa học Kế toán tổng hợp', institutionId: 'school-b', startDate: '2027-01-10' }),
+  ]);
+  assert.equal(dupes.length, 1);
+  assert.deepEqual(dupes[0].courseIds, ['d1', 'd2']);
+
+  // CSV formula-injection neutralization
+  assert.equal(csvSafeCell('=cmd|"/c calc"!A0'), '"\'=cmd|""/c calc""!A0"');
+  assert.equal(csvSafeCell('+1+1'), '"\'+1+1"');
+  assert.equal(csvSafeCell('-100'), '"\'-100"');
+  assert.equal(csvSafeCell('@SUM(A1:A2)'), '"\'@SUM(A1:A2)"');
+  const csv = exportMasterDataCsv([makeCourse({ title: '=HYPERLINK("http://evil")' })], [makeInstitution()]);
+  assert.ok(csv.includes('"\'=HYPERLINK'));
+});
+
+test('v15.0.0-rc1 providerInterfaces: PayOS HMAC-SHA256 verification, idempotency, readiness & locked webhook', () => {
+  const orderCodeA = generateUniqueOrderCode(1735200000000, 123);
+  const orderCodeB = generateUniqueOrderCode(1735200000000, 456);
+  assert.notEqual(orderCodeA, orderCodeB);
+  assert.ok(Number.isSafeInteger(orderCodeA) && orderCodeA > 0);
+
+  const idem1 = buildPaymentIdempotencyKey({
+    userId: 'uid-1',
+    courseId: 'partner_pro',
+    amountVnd: 500000,
+    dateBucketIso: '2026-12-26T08:00:00Z',
+  });
+  const idem2 = buildPaymentIdempotencyKey({
+    userId: 'uid-1',
+    courseId: 'partner_pro',
+    amountVnd: 500000,
+    dateBucketIso: '2026-12-26T22:00:00Z',
+  });
+  const idem3 = buildPaymentIdempotencyKey({
+    userId: 'uid-1',
+    courseId: 'partner_pro',
+    amountVnd: 500000,
+    dateBucketIso: '2026-12-27T08:00:00Z',
+  });
+  assert.equal(idem1, idem2);
+  assert.notEqual(idem1, idem3);
+
+  // HMAC-SHA256 verification using timingSafeEqual
+  const data = { orderCode: 123456, amount: 500000, description: 'Pilot subscription' };
+  const secret = 'test-checksum-key-do-not-use-in-prod';
+  const sig = signPayosPayload(data, secret);
+  assert.equal(verifyPayosWebhookSignature({ data, signature: sig }, secret).valid, true);
+  assert.equal(verifyPayosWebhookSignature({ data: { ...data, amount: 999999 }, signature: sig }, secret).valid, false);
+  assert.equal(verifyPayosWebhookSignature({ data, signature: sig }, 'wrong-secret').valid, false);
+  assert.equal(verifyPayosWebhookSignature({ data, signature: 'not-valid-hex' }, secret).valid, false);
+  assert.equal(verifyPayosWebhookSignature({ data, signature: '' }, secret).valid, false);
+
+  // Live payments locked when env keys missing or flag != 'true'
+  const prevKeys = {
+    LIVE_PAYMENTS_ENABLED: process.env.LIVE_PAYMENTS_ENABLED,
+    PAYOS_CLIENT_ID: process.env.PAYOS_CLIENT_ID,
+    PAYOS_API_KEY: process.env.PAYOS_API_KEY,
+    PAYOS_CHECKSUM_KEY: process.env.PAYOS_CHECKSUM_KEY,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+  };
+  try {
+    process.env.LIVE_PAYMENTS_ENABLED = 'false';
+    delete process.env.PAYOS_CLIENT_ID;
+    delete process.env.PAYOS_API_KEY;
+    delete process.env.PAYOS_CHECKSUM_KEY;
+    assert.equal(isLivePaymentsEnabled(), false);
+
+    process.env.LIVE_PAYMENTS_ENABLED = 'true';
+    assert.equal(isLivePaymentsEnabled(), false);
+
+    process.env.PAYOS_CLIENT_ID = 'cid';
+    process.env.PAYOS_API_KEY = 'SUPER_SECRET_DO_NOT_LEAK';
+    process.env.PAYOS_CHECKSUM_KEY = 'ckey';
+    assert.equal(isLivePaymentsEnabled(), true);
+
+    // System readiness report never leaks secrets and reports 13 honest services
+    process.env.GEMINI_API_KEY = 'GEMINI_SECRET_DO_NOT_LEAK';
+    const report = buildSystemReadinessReport({
+      version: 'v15.0.0-rc1',
+      rateLimiterRuntimeStatus: 'not_configured',
+    });
+    const serialized = JSON.stringify(report);
+    assert.equal(serialized.includes('SUPER_SECRET_DO_NOT_LEAK'), false);
+    assert.equal(serialized.includes('GEMINI_SECRET_DO_NOT_LEAK'), false);
+    assert.equal(report.version, 'v15.0.0-rc1');
+    assert.ok(report.services.length >= 13);
+    for (const s of report.services) {
+      assert.ok(['READY', 'NOT CONFIGURED', 'DEMO', 'FAILED', 'UNVERIFIED'].includes(s.status));
+    }
+
+    // Shared handler responses with payments locked OFF
+    process.env.LIVE_PAYMENTS_ENABLED = 'false';
+    const readyRes = handleSystemReadiness('RDY-1');
+    assert.equal(readyRes.status, 200);
+    assert.equal((readyRes.body as { version: string; livePaymentsEnabled: boolean }).version, 'v15.0.0-rc1');
+    assert.equal((readyRes.body as { version: string; livePaymentsEnabled: boolean }).livePaymentsEnabled, false);
+
+    const lockedHook = handlePayosWebhook({ data, signature: sig });
+    assert.equal(lockedHook.status, 503);
+    assert.equal((lockedHook.body as { errorCode: string }).errorCode, 'PAYMENTS_DISABLED');
+  } finally {
+    for (const [k, v] of Object.entries(prevKeys)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
 

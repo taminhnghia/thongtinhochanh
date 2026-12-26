@@ -72,6 +72,7 @@ import {
 import { auth, PRIMARY_SUPER_ADMIN_EMAIL } from '../firebase';
 import { formatVnd, parseDateParts } from '../utils/distance';
 import { exportRegistrationsCsv } from '../utils/exportTools';
+import { useLanguage } from '../i18n/LanguageContext';
 
 type CmsTab =
   | 'overview'
@@ -187,6 +188,8 @@ export default function AdminCms({
   onAddCategory,
   onToggleCategory,
 }: AdminCmsProps) {
+  const { lang } = useLanguage();
+  const isEn = lang === 'en';
   const [activeTab, setActiveTab] = useState<CmsTab>('overview');
   const [cmsCourses, setCmsCourses] = useState<CourseProgram[]>([]);
   const [registrations, setRegistrations] = useState<CourseRegistration[]>([]);
@@ -594,11 +597,24 @@ export default function AdminCms({
   ).length;
   const newLeadsCount = registrations.filter((r) => r.status === 'new').length;
 
+  const roleLabelByLocale: Record<AppRole, string> = isEn
+    ? {
+        super_admin: 'Super Admin',
+        editor: 'Editor',
+        school_manager: 'Institution Manager',
+        counselor: 'Counselor',
+        parent: 'Parent',
+        learner: 'Learner',
+      }
+    : ROLE_LABELS;
+
   // Unauthenticated Gate
   if (!authReady) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-16 text-center text-sm text-[#57534E]">
-        Đang kiểm tra phiên đăng nhập và phân quyền...
+        {isEn
+          ? 'Checking session and role permissions...'
+          : 'Đang kiểm tra phiên đăng nhập và phân quyền...'}
       </div>
     );
   }
@@ -608,32 +624,46 @@ export default function AdminCms({
       <div className="max-w-2xl mx-auto px-4 py-12">
         <div className="bg-white border border-[#E4E1DA] p-8">
           <p className="text-xs font-semibold text-[#C8232C]">
-            Cổng Quản trị CMS &amp; Đơn vị Tuyển sinh
+            {isEn
+              ? 'Admin CMS & Admissions Partner Portal'
+              : 'Cổng Quản trị CMS & Đơn vị Tuyển sinh'}
           </p>
           <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#18181B] mt-1">
-            Đăng nhập tài khoản quản trị hoặc đại diện trường
+            {isEn
+              ? 'Sign in with an admin or partner account'
+              : 'Đăng nhập tài khoản quản trị hoặc đại diện trường'}
           </h1>
           <p className="text-sm text-[#44403C] mt-3 leading-relaxed">
-            Sử dụng tài khoản Google đã xác thực để truy cập hệ thống quản trị nội dung (Admin CMS), phê duyệt khóa học, quản lý trang con trường đào tạo và theo dõi hồ sơ đăng ký tư vấn học viên.
+            {isEn
+              ? 'Use a verified Google account to access Admin CMS, approve courses, manage institution pages, and track learner consultation requests.'
+              : 'Sử dụng tài khoản Google đã xác thực để truy cập hệ thống quản trị nội dung (Admin CMS), phê duyệt khóa học, quản lý trang con trường đào tạo và theo dõi hồ sơ đăng ký tư vấn học viên.'}
           </p>
 
           <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs border-t border-b border-[#E4E1DA] py-4">
             <div>
               <div className="font-semibold text-[#18181B]">Super Admin</div>
               <div className="text-[#57534E] mt-0.5">
-                Phân quyền tài khoản, quản trị toàn bộ trường, khóa học &amp; dữ liệu
+                {isEn
+                  ? 'Manage roles, institutions, courses, and platform governance'
+                  : 'Phân quyền tài khoản, quản trị toàn bộ trường, khóa học & dữ liệu'}
               </div>
             </div>
             <div>
-              <div className="font-semibold text-[#18181B]">Biên tập viên</div>
+              <div className="font-semibold text-[#18181B]">{isEn ? 'Editor' : 'Biên tập viên'}</div>
               <div className="text-[#57534E] mt-0.5">
-                Duyệt khóa học mới, xuất bản tin tức &amp; quảng cáo tuyển sinh
+                {isEn
+                  ? 'Approve new courses, publish news, and review admissions notices'
+                  : 'Duyệt khóa học mới, xuất bản tin tức & quảng cáo tuyển sinh'}
               </div>
             </div>
             <div>
-              <div className="font-semibold text-[#18181B]">Quản lý Trường</div>
+              <div className="font-semibold text-[#18181B]">
+                {isEn ? 'Institution Manager' : 'Quản lý Trường'}
+              </div>
               <div className="text-[#57534E] mt-0.5">
-                Cập nhật trang con trường, đăng lịch khai giảng &amp; xử lý hồ sơ học viên
+                {isEn
+                  ? 'Update institution profile, cohort dates, and learner applications'
+                  : 'Cập nhật trang con trường, đăng lịch khai giảng & xử lý hồ sơ học viên'}
               </div>
             </div>
           </div>
@@ -645,7 +675,7 @@ export default function AdminCms({
               className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#C8232C] hover:bg-[#9E1B22] rounded transition-colors cursor-pointer"
             >
               <LogIn className="w-4 h-4" />
-              Đăng nhập bằng Google
+              {isEn ? 'Sign in with Google' : 'Đăng nhập bằng Google'}
             </button>
             <button
               type="button"
@@ -653,7 +683,7 @@ export default function AdminCms({
               className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-[#44403C] hover:bg-[#F3F1EC] rounded cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
-              Quay lại chuyên trang
+              {isEn ? 'Back to portal' : 'Quay lại chuyên trang'}
             </button>
           </div>
         </div>
@@ -663,46 +693,46 @@ export default function AdminCms({
 
   // Sidebar items filtered strictly by RBAC role
   const sidebarItems: { id: CmsTab; label: string; icon: typeof Shield; visible: boolean }[] = [
-    { id: 'overview', label: 'Tổng quan', icon: Database, visible: true },
+    { id: 'overview', label: isEn ? 'Overview' : 'Tổng quan', icon: Database, visible: true },
     {
       id: 'reconciliation',
-      label: 'Đối soát số liệu',
+      label: isEn ? 'Metrics Reconciliation' : 'Đối soát số liệu',
       icon: Shield,
       visible: isStaff,
     },
     {
       id: 'ecosystem',
-      label: 'Hệ sinh thái HH01–16 & Flags',
+      label: isEn ? 'HH01–16 Ecosystem & Flags' : 'Hệ sinh thái HH01–16 & Flags',
       icon: Sparkles,
       visible: isStaff,
     },
     {
       id: 'partner_queue',
-      label: 'Duyệt hồ sơ Đối tác',
+      label: isEn ? 'Partner Review Queue' : 'Duyệt hồ sơ Đối tác',
       icon: Building2,
       visible: effectiveRole.role === 'super_admin' || effectiveRole.role === 'editor',
     },
     {
       id: 'data_quality',
-      label: 'Chất lượng dữ liệu & CSV',
+      label: isEn ? 'Data Quality & CSV' : 'Chất lượng dữ liệu & CSV',
       icon: Database,
       visible: isStaff,
     },
     {
       id: 'trust_center',
-      label: 'Trust Center (Minh bạch)',
+      label: isEn ? 'Trust Center' : 'Trust Center (Minh bạch)',
       icon: Shield,
       visible: isStaff,
     },
     {
       id: 'commercial',
-      label: 'Commercial Activation (Khóa)',
+      label: isEn ? 'Commercial Flags (Locked)' : 'Commercial Activation (Khóa)',
       icon: Shield,
       visible: effectiveRole.role === 'super_admin',
     },
     {
       id: 'pilot_ops',
-      label: 'Pilot Operations Center',
+      label: isEn ? 'Production Control Center' : 'Trung tâm Kiểm soát Vận hành',
       icon: Database,
       visible: effectiveRole.role === 'super_admin' || effectiveRole.role === 'editor',
     },
@@ -712,10 +742,16 @@ export default function AdminCms({
       icon: Sparkles,
       visible: isStaff,
     },
-    { id: 'courses', label: 'Khóa học & Duyệt tin', icon: BookOpen, visible: isStaff },
+    { id: 'courses', label: isEn ? 'Courses & Approvals' : 'Khóa học & Duyệt tin', icon: BookOpen, visible: isStaff },
     {
       id: 'registrations',
-      label: isStaff ? 'Hồ sơ tuyển sinh (CRM)' : 'Phiếu đăng ký của tôi',
+      label: isStaff
+        ? isEn
+          ? 'Admissions CRM'
+          : 'Hồ sơ tuyển sinh (CRM)'
+        : isEn
+        ? 'My Registrations'
+        : 'Phiếu đăng ký của tôi',
       icon: FileText,
       visible: true,
     },
@@ -723,20 +759,24 @@ export default function AdminCms({
       id: 'institutions',
       label:
         effectiveRole.role === 'school_manager'
-          ? 'Trang con Trường của tôi'
+          ? isEn
+            ? 'My Institution Page'
+            : 'Trang con Trường của tôi'
+          : isEn
+          ? 'Institutions'
           : 'Trường & Trung tâm',
       icon: Building2,
       visible: isStaff,
     },
     {
       id: 'editorial',
-      label: 'Tin tức & Quảng cáo',
+      label: isEn ? 'Editorial & Bulletins' : 'Tin tức & Quảng cáo',
       icon: FileText,
       visible: effectiveRole.role === 'super_admin' || effectiveRole.role === 'editor',
     },
     {
       id: 'roles',
-      label: 'Tài khoản & Phân quyền',
+      label: isEn ? 'Accounts & RBAC Roles' : 'Tài khoản & Phân quyền',
       icon: Users,
       visible: effectiveRole.role === 'super_admin',
     },
@@ -758,13 +798,13 @@ export default function AdminCms({
             className="inline-flex items-center gap-1 font-semibold text-[#18181B] hover:text-[#C8232C] cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Chuyên trang công khai
+            {isEn ? 'Public portal' : 'Chuyên trang công khai'}
           </button>
           <span aria-hidden="true">/</span>
           <span className="font-semibold text-[#18181B]">Admin CMS</span>
           <span aria-hidden="true">/</span>
           <span className="text-[#0F4C81] font-semibold">
-            {ROLE_LABELS[effectiveRole.role]}
+            {roleLabelByLocale[effectiveRole.role]}
             {managedInstitution ? ` (${managedInstitution.shortName})` : ''}
           </span>
         </div>
@@ -780,7 +820,7 @@ export default function AdminCms({
             className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#E4E1DA] rounded hover:bg-[#FAF9F6] text-[#18181B] cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Làm mới
+            {isEn ? 'Refresh' : 'Làm mới'}
           </button>
           <button
             type="button"
@@ -788,7 +828,7 @@ export default function AdminCms({
             className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#E4E1DA] rounded hover:bg-[#FAF9F6] text-[#C8232C] font-medium cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
-            Đăng xuất
+            {isEn ? 'Sign out' : 'Đăng xuất'}
           </button>
         </div>
       </div>
@@ -817,7 +857,9 @@ export default function AdminCms({
       <div className="mt-4 sm:mt-5 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
         <aside className="lg:col-span-3 xl:col-span-2 bg-white border border-[#E4E1DA] p-2.5 sm:p-3">
           <div className="hidden lg:block px-2.5 py-2 border-b border-[#E4E1DA] mb-2">
-            <div className="text-xs font-semibold text-[#18181B]">Phân hệ quản trị</div>
+            <div className="text-xs font-semibold text-[#18181B]">
+              {isEn ? 'Admin Modules' : 'Phân hệ quản trị'}
+            </div>
             <div className="text-[11px] text-[#78716C] mt-0.5 truncate">
               UID: <span className="font-mono">{user.uid.slice(0, 12)}…</span>
             </div>

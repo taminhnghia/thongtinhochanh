@@ -1,17 +1,10 @@
-# Release Gates Assessment — Học Hành Asia (`v14.0.0-rc1`)
+# RELEASE_GATES.md — Học Hành Asia (`v15.0.0-rc1`)
 
-> **Kết luận trung thực:** Phiên bản hiện tại là **`v14.0.0-rc1` (Bilingual Experience Candidate)** — **CHƯA tuyên bố `Production Ready`** cho tới khi Gates B, C, D, E được kiểm chứng thực tế trên GitHub Actions (JDK 25 + Playwright Chromium), phiên Firestore thật đa vai trò, Vercel staging thật và hoàn tất di trú ngôn ngữ ở các module legacy còn tồn dư.
-
-| Gate | Tên gate | Trạng thái | Bằng chứng & Lý do |
+| Gate | Requirement | Status | Evidence / Blocker |
 | --- | --- | --- | --- |
-| **Gate A** | Code Quality, I18N Gate & CI Alignment | **PASS (local)** / **UNVERIFIED (remote GH Actions)** | `.github/workflows/ci.yml` tích hợp thêm **`bun run audit:i18n`** cùng **Java 25**, **Bun `1.4.5 --frozen-lockfile`**, **Node `22.14.0`** và job **`e2e`**. Local: `compile_applet` PASS, `tsc --noEmit` 0 lỗi, `bun run audit:i18n` PASS (**`25/25` namespace, `470` khóa, `0` lỗi strict**; tồn dư legacy `68` file / `3275` dòng ghi trung thực ở `LANGUAGE_AUDIT_REPORT.md`), `bun run build` (**`2.18s`**, `1785` modules), **`37/37` unit tests PASS**, `eslint firestore.rules` exit 0. Chưa có run GH Actions remote (`NO_GIT`). |
-| **Gate B** | Security & Emulator Rules | **PARTIAL (static PASS)** / **BLOCKED live (`NO_JAVA`)** | Giữ nguyên toàn bộ hardening của `v13.0.0-rc1` (`drivingPracticeBookings`, khóa ghi thật trên `production` khi thiếu đủ 6 biến `VITE_FIREBASE_*`, gỡ PII khỏi log). Static rule test: 1 PASS / 1 SKIP (`NO_JAVA`). **Chưa chạy live Firestore Emulator (`bun run test:rules`)** do container thiếu Java 25. |
-| **Gate C** | Business E2E & Bilingual Browser Check | **PARTIAL / UNVERIFIED (`NO_SYSTEM_CHROMIUM`)** | `tests/e2e/app.spec.ts` mở rộng lên **`8` kịch bản** (bổ sung kiểm thử chuyển đổi VI/EN bảo toàn route & tìm kiếm) — `bunx playwright test --list` nhận đủ 8 test. Unit tests cover 25-namespace parity/no-fallback + cả 4 AI handlers song ngữ & fallback. **Chưa chạy trình duyệt Chromium thực** (`NO_SYSTEM_CHROMIUM`) và chưa chạy E2E 3 phiên Firestore thật. |
-| **Gate D** | Vercel Operational & Bilingual SEO | **PARTIAL / UNVERIFIED** | Express cục bộ PASS (`/api/health` 200 `v14.0.0-rc1`, `pilotStage: "bilingual_experience_candidate"`, `livePaymentsEnabled: false`, `/api/v6/taxonomy` 200, `/sitemap.xml` 200 có `xmlns:xhtml` & `hreflang`, `/robots.txt` 200, AI `CONSENT_REQUIRED` đúng ngôn ngữ EN/VI, `google-site-verification` = `1`). **Chưa deploy & smoke-test trên URL Vercel staging thật.** |
-| **Gate E** | Real Data, Language Residual & Pilot Readiness | **NOT READY (Dữ liệu tham khảo + legacy VI)** | **`229/229` khóa học và `70/70` đơn vị** vẫn là `reference` (`verifiedCourses: 0`, mục tiêu pilot đều `isAchieved: false`). Các module legacy (`AdminCms.tsx`, `CourseModals.tsx`, `SchoolStorefrontHub.tsx`, ...) còn chuỗi VI cứng — xem `LANGUAGE_AUDIT_REPORT.md`. |
-
-## Điều kiện bắt buộc để lên `Production`
-1. Đẩy mã nguồn lên GitHub và xác nhận **GitHub Actions CI (`verify`: `audit:i18n` + JDK 25 + live Emulator, và `e2e`: Playwright Chromium)** PASS 100%.
-2. Kiểm thử E2E 3 phiên độc lập (học viên, đối tác `school_manager` cùng/khác tenant, admin) trên Firestore thật và kiểm chứng chuyển đổi ngôn ngữ VI/EN xuyên suốt.
-3. Cấu hình dịch vụ một lần theo **`ONE_TIME_SETUP.md`** (đủ 6 biến `VITE_FIREBASE_*` riêng cho `production`, Upstash Redis REST → `rateLimiterRuntimeStatus: "connected"`, smoke test Vercel staging URL).
-4. Hoàn tất di trú song ngữ các module legacy còn tồn dư (`LANGUAGE_AUDIT_REPORT.md`), xác minh nguồn cung có `officialSourceUrl` thật và pháp lý/kế toán trước khi mở từng cờ trong `COMMERCIAL_ACTIVATION_CHECKLIST.md`.
+| **Gate A** | Code Quality (`tsc`, `vite build`, unit tests, i18n strict gate) | **PASS** | `tsc --noEmit` 0 errors; `vite build` 1.55s; `39/39` unit tests PASS; `audit:i18n` `25/25` ns / `470` keys / `0` errors |
+| **Gate B** | Firestore Emulator Security Rules Tests | **PARTIAL / BLOCKED LOCALLY** | ESLint + static guard test PASS; live emulator **SKIPPED** (`NO_JAVA` in container — must run on GitHub Actions Java 25) |
+| **Gate C** | Browser E2E Acceptance Suite (Playwright) | **PARTIAL / BLOCKED LOCALLY** | `8` specs listed cleanly via `bunx playwright test --list`; browser execution blocked (`NO_SYSTEM_CHROMIUM`) |
+| **Gate D** | Local Server & Serverless API Smoke Verification | **PASS (Local Dev) / UNVERIFIED (Vercel Staging)** | Live `curl` verified `/api/health`, `/api/system/readiness`, `POST /api/payments/payos-webhook` (`503`), `/api/v6/taxonomy` (`200`), `/sitemap.xml` (`82` EN hreflang), `/robots.txt`, `GET /` & `GET /?lang=en` (`og:locale` fixed) |
+| **Gate E** | Master Data Verification & Commercial Activation | **NOT ACHIEVED (Honest Lock)** | `0` verified courses (`229` `REFERENCE`), all `8` commercial flags locked `false`, PayOS webhook locked `503 PAYMENTS_DISABLED` |
+| **Gate F** | Full VI/EN UI Purity | **IN PROGRESS** | Dictionary parity `100%` (`0` errors); Category E literals reduced `2,628 → 2,400` (`-228`); remaining `2,400` tracked in `LANGUAGE_AUDIT_REPORT.md` |

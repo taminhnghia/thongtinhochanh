@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, Clock, RefreshCw } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { useLanguage } from '../i18n/LanguageContext';
 import type {
   CatalogLoadState,
   CourseProgram,
@@ -19,19 +20,19 @@ interface ReconciliationPanelProps {
   onRefresh: () => void;
 }
 
-const EXCLUSION_LABELS: Record<string, string> = {
-  missing_approval: 'Thiếu trạng thái duyệt',
-  missing_window: 'Thiếu / chưa xác nhận hạn tuyển',
-  draft_or_pending: 'Nháp / chờ duyệt',
-  rejected_or_flagged: 'Từ chối / gắn cờ',
-  demo: 'Bản ghi demo / biên tập tĩnh',
-  deleted: 'Đã xóa mềm',
-  hidden: 'Đang ẩn',
-  paused: 'Tạm dừng tuyển',
-  inactive_institution: 'Đơn vị ngừng hoạt động',
-  not_yet_open: 'Chưa đến ngày mở',
-  expired: 'Hết hạn tuyển sinh',
-  full: 'Đã đủ chỉ tiêu',
+const EXCLUSION_LABELS: Record<string, { vi: string; en: string }> = {
+  missing_approval: { vi: 'Thiếu trạng thái duyệt', en: 'Missing approval status' },
+  missing_window: { vi: 'Thiếu / chưa xác nhận hạn tuyển', en: 'Missing / unconfirmed window' },
+  draft_or_pending: { vi: 'Nháp / chờ duyệt', en: 'Draft / pending review' },
+  rejected_or_flagged: { vi: 'Từ chối / gắn cờ', en: 'Rejected / flagged' },
+  demo: { vi: 'Bản ghi thử nghiệm / biên tập tĩnh', en: 'Demo / static editorial seed' },
+  deleted: { vi: 'Đã xóa mềm', en: 'Soft-deleted' },
+  hidden: { vi: 'Đang ẩn', en: 'Hidden' },
+  paused: { vi: 'Tạm dừng tuyển', en: 'Enrollment paused' },
+  inactive_institution: { vi: 'Đơn vị ngừng hoạt động', en: 'Inactive institution' },
+  not_yet_open: { vi: 'Chưa đến ngày mở', en: 'Not yet open' },
+  expired: { vi: 'Hết hạn tuyển sinh', en: 'Enrollment expired' },
+  full: { vi: 'Đã đủ chỉ tiêu', en: 'At full capacity' },
 };
 
 export default function ReconciliationPanel({
@@ -45,7 +46,10 @@ export default function ReconciliationPanel({
   nowUtcIso,
   onRefresh,
 }: ReconciliationPanelProps) {
+  const { lang } = useLanguage();
+  const isEn = lang === 'en';
   const [selectedReason, setSelectedReason] = useState<string>('matching');
+
   const snapshot = useMemo(
     () => buildReconciliationSnapshot(source, courses, institutions, nowUtcIso),
     [source, courses, institutions, nowUtcIso]
@@ -60,20 +64,57 @@ export default function ReconciliationPanel({
     [snapshot.excludedRows, selectedReason]
   );
 
+  const reasonEntries = [
+    { key: 'missing_approval', val: metrics.excluded.missingApproval },
+    { key: 'missing_window', val: metrics.excluded.missingWindow },
+    { key: 'draft_or_pending', val: metrics.excluded.draftOrPending },
+    { key: 'rejected_or_flagged', val: metrics.excluded.rejectedOrFlagged },
+    { key: 'demo', val: metrics.excluded.demo },
+    { key: 'deleted', val: metrics.excluded.deleted },
+    { key: 'hidden', val: metrics.excluded.hidden },
+    { key: 'paused', val: metrics.excluded.paused },
+    { key: 'inactive_institution', val: metrics.excluded.inactiveInstitution },
+    { key: 'not_yet_open', val: metrics.excluded.notYetOpen },
+    { key: 'expired', val: metrics.excluded.expired },
+    { key: 'full', val: metrics.excluded.full },
+  ];
+
+  const stats = [
+    { label: isEn ? 'Recruiting institutions' : 'Đơn vị đang tuyển', value: metrics.recruitingInstitutionsCount },
+    { label: isEn ? 'Verified institutions' : 'Đơn vị đã xác minh', value: metrics.verifiedInstitutionsCount },
+    { label: isEn ? 'Recruiting programs' : 'Chương trình đang tuyển', value: metrics.recruitingProgramsCount },
+    { label: isEn ? 'Open cohorts' : 'Đợt tuyển sinh đang mở', value: metrics.openCohortsCount },
+    { label: isEn ? 'Open classes' : 'Lớp đang mở', value: metrics.openClassesCount },
+    { label: isEn ? 'Campuses / branches' : 'Cơ sở / chi nhánh', value: metrics.branchesCount },
+    { label: isEn ? 'Waitlist cohorts' : 'Đợt danh sách chờ', value: metrics.waitlistCohortsCount },
+    { label: isEn ? 'Legacy unmapped items' : 'Tin cũ chưa tách đợt', value: metrics.legacyUnmappedPostingsCount },
+  ];
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#E2E8F0]">
         <div>
           <h2 className="font-serif text-xl font-bold text-[#0F172A]">
-            Đối soát số liệu thực (Reconciliation)
+            {isEn ? 'Live Data Reconciliation' : 'Đối soát số liệu thực'}
           </h2>
           <p className="text-xs text-[#64748B] mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-            <span>Nguồn: <strong className="text-[#0F172A]">{source}</strong></span>
-            <span>· Múi giờ: <strong className="text-[#0F172A]">{metrics.timezone}</strong></span>
+            <span>
+              {isEn ? 'Source:' : 'Nguồn:'} <strong className="text-[#0F172A]">{source}</strong>
+            </span>
+            <span>
+              · {isEn ? 'Timezone:' : 'Múi giờ:'}{' '}
+              <strong className="text-[#0F172A]">{metrics.timezone}</strong>
+            </span>
             <span className="inline-flex items-center gap-1">
-              · <Clock className="w-3 h-3" /> Giờ đối soát:{' '}
+              · <Clock className="w-3 h-3" /> {isEn ? 'Clock:' : 'Giờ đối soát:'}{' '}
               <strong className={clockSource === 'server' ? 'text-[#166534]' : 'text-[#92400E]'}>
-                {clockSource === 'server' ? 'máy chủ' : 'thiết bị (chưa đồng bộ máy chủ)'}
+                {clockSource === 'server'
+                  ? isEn
+                    ? 'server'
+                    : 'máy chủ'
+                  : isEn
+                  ? 'device (unsynced)'
+                  : 'thiết bị (chưa đồng bộ máy chủ)'}
               </strong>
             </span>
             <span className="font-mono tabular-nums">{snapshot.snapshotAtIso}</span>
@@ -85,7 +126,7 @@ export default function ReconciliationPanel({
           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0B3B8C] border border-[#CBD5E1] rounded hover:bg-[#F8FAFC] cursor-pointer"
         >
           <RefreshCw className="w-3.5 h-3.5" />
-          Làm mới đối soát
+          {isEn ? 'Refresh reconciliation' : 'Làm mới đối soát'}
         </button>
       </div>
 
@@ -93,42 +134,46 @@ export default function ReconciliationPanel({
         <div className="p-3.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-lg flex items-start gap-2.5 text-xs text-[#92400E]">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <div>
-            <strong>Chưa xác minh số lượng production.</strong>{' '}
+            <strong>
+              {isEn
+                ? 'Production counts are not yet verified.'
+                : 'Chưa xác minh số lượng dữ liệu thật.'}
+            </strong>{' '}
             {catalogLoadState === 'error'
-              ? 'Kết nối Firestore đang lỗi nên không thể xác nhận số liệu live.'
-              : 'Dữ liệu hiện đang đọc từ danh mục biên tập tĩnh (hoặc kết hợp), chưa phải toàn bộ bản ghi Firestore live.'}
+              ? isEn
+                ? 'Firestore connection failed, so live counts cannot be confirmed.'
+                : 'Kết nối Firestore đang lỗi nên không thể xác nhận số liệu trực tiếp.'
+              : isEn
+              ? 'Currently reading static editorial reference data (or mixed sources), not full live Firestore records.'
+              : 'Dữ liệu hiện đang đọc từ danh mục biên tập tĩnh (hoặc kết hợp), chưa phải toàn bộ bản ghi Firestore trực tiếp.'}
           </div>
         </div>
       ) : (
         <div className="p-3.5 bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg flex items-start gap-2.5 text-xs text-[#166534]">
           <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
           <div>
-            Đã tải <strong>{loadedCount}</strong> bản ghi từ Firestore
-            {hasMoreCourses ? ' (vẫn còn trang tiếp theo — chưa quét hết catalog).' : ' (đã đọc hết truy vấn hiện tại).'}
+            {isEn ? 'Loaded' : 'Đã tải'} <strong>{loadedCount}</strong>{' '}
+            {isEn ? 'record(s) from Firestore' : 'bản ghi từ Firestore'}
+            {hasMoreCourses
+              ? isEn
+                ? ' (more pages available).'
+                : ' (vẫn còn trang tiếp theo — chưa quét hết danh mục).'
+              : isEn
+              ? ' (all queried records loaded).'
+              : ' (đã đọc hết truy vấn hiện tại).'}
           </div>
         </div>
       )}
 
       <p className="text-xs text-[#475569] bg-[#F8FAFC] border border-[#E2E8F0] rounded p-3">
-        <strong>Tiêu chí tính:</strong> {snapshot.criteriaSummary}
+        <strong>{isEn ? 'Counting rule:' : 'Tiêu chí tính:'}</strong> {snapshot.criteriaSummary}
       </p>
 
       <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs tabular-nums">
-        {[
-          { label: 'Đơn vị đang tuyển', value: metrics.recruitingInstitutionsCount },
-          { label: 'Đơn vị đã xác minh', value: metrics.verifiedInstitutionsCount },
-          { label: 'Chương trình đang tuyển', value: metrics.recruitingProgramsCount },
-          { label: 'Đợt tuyển sinh đang mở', value: metrics.openCohortsCount },
-          { label: 'Lớp đang mở', value: metrics.openClassesCount },
-          { label: 'Cơ sở / chi nhánh', value: metrics.branchesCount },
-          { label: 'Đợt danh sách chờ', value: metrics.waitlistCohortsCount },
-          { label: 'Tin cũ chưa tách đợt', value: metrics.legacyUnmappedPostingsCount },
-        ].map((stat) => (
+        {stats.map((stat) => (
           <div key={stat.label} className="p-3 bg-white border border-[#E2E8F0] rounded-lg">
             <dt className="text-[#64748B]">{stat.label}</dt>
-            <dd className="font-mono text-xl font-bold text-[#0F172A] mt-1">
-              {stat.value}
-            </dd>
+            <dd className="font-mono text-xl font-bold text-[#0F172A] mt-1">{stat.value}</dd>
           </div>
         ))}
       </dl>
@@ -137,7 +182,7 @@ export default function ReconciliationPanel({
         <div className="lg:col-span-4 bg-white border border-[#E2E8F0] rounded-lg p-3.5">
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F172A]">
-              Bản ghi bị loại trừ ({snapshot.excludedRows.length})
+              {isEn ? 'Excluded records' : 'Bản ghi bị loại trừ'} ({snapshot.excludedRows.length})
             </h3>
             {selectedReason !== 'matching' && (
               <button
@@ -145,39 +190,29 @@ export default function ReconciliationPanel({
                 onClick={() => setSelectedReason('matching')}
                 className="text-[11px] font-semibold text-[#0B3B8C] hover:underline cursor-pointer"
               >
-                Xem khớp ({snapshot.matchingRows.length})
+                {isEn ? 'View matching' : 'Xem khớp'} ({snapshot.matchingRows.length})
               </button>
             )}
           </div>
           <dl className="space-y-1 text-xs tabular-nums">
-            {[
-              { key: 'missing_approval', label: 'Thiếu trạng thái duyệt', val: metrics.excluded.missingApproval },
-              { key: 'missing_window', label: 'Thiếu / chưa XN hạn', val: metrics.excluded.missingWindow },
-              { key: 'draft_or_pending', label: 'Nháp / chờ duyệt', val: metrics.excluded.draftOrPending },
-              { key: 'rejected_or_flagged', label: 'Từ chối / gắn cờ', val: metrics.excluded.rejectedOrFlagged },
-              { key: 'demo', label: 'Demo / biên tập tĩnh', val: metrics.excluded.demo },
-              { key: 'deleted', label: 'Đã xóa mềm', val: metrics.excluded.deleted },
-              { key: 'hidden', label: 'Đang ẩn', val: metrics.excluded.hidden },
-              { key: 'paused', label: 'Tạm dừng', val: metrics.excluded.paused },
-              { key: 'inactive_institution', label: 'Đơn vị ngừng', val: metrics.excluded.inactiveInstitution },
-              { key: 'not_yet_open', label: 'Chưa mở', val: metrics.excluded.notYetOpen },
-              { key: 'expired', label: 'Hết hạn', val: metrics.excluded.expired },
-              { key: 'full', label: 'Đủ chỉ tiêu', val: metrics.excluded.full },
-            ].map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setSelectedReason(item.key)}
-                className={`w-full flex items-center justify-between px-2 py-1 rounded text-left cursor-pointer transition-colors ${
-                  selectedReason === item.key
-                    ? 'bg-[#EFF6FF] text-[#0B3B8C] font-semibold'
-                    : 'hover:bg-[#F8FAFC] text-[#475569]'
-                }`}
-              >
-                <dt>{item.label}</dt>
-                <dd className="font-mono font-semibold text-[#0F172A]">{item.val}</dd>
-              </button>
-            ))}
+            {reasonEntries.map((item) => {
+              const labelObj = EXCLUSION_LABELS[item.key];
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setSelectedReason(item.key)}
+                  className={`w-full flex items-center justify-between px-2 py-1 rounded text-left cursor-pointer transition-colors ${
+                    selectedReason === item.key
+                      ? 'bg-[#EFF6FF] text-[#0B3B8C] font-semibold'
+                      : 'hover:bg-[#F8FAFC] text-[#475569]'
+                  }`}
+                >
+                  <dt>{isEn ? labelObj.en : labelObj.vi}</dt>
+                  <dd className="font-mono font-semibold text-[#0F172A]">{item.val}</dd>
+                </button>
+              );
+            })}
           </dl>
         </div>
 
@@ -185,21 +220,23 @@ export default function ReconciliationPanel({
           {selectedReason === 'matching' ? (
             <>
               <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F172A] mb-2">
-                Bản ghi khớp tiêu chí ({snapshot.matchingRows.length} dòng)
+                {isEn ? 'Matching records' : 'Bản ghi khớp tiêu chí'} ({snapshot.matchingRows.length})
               </h3>
               {snapshot.matchingRows.length === 0 ? (
                 <p className="text-xs text-[#64748B] py-6 text-center">
-                  Không có bản ghi nào đủ điều kiện mở tuyển chính thức ở thời điểm đối soát này. Nhấn một lý do loại trừ ở cột trái để kiểm tra chi tiết.
+                  {isEn
+                    ? 'No records currently qualify for official open enrollment. Select an exclusion reason on the left to inspect details.'
+                    : 'Không có bản ghi nào đủ điều kiện mở tuyển chính thức ở thời điểm đối soát này. Nhấn một lý do loại trừ ở cột trái để kiểm tra chi tiết.'}
                 </p>
               ) : (
                 <table className="w-full text-left text-xs border-collapse min-w-[540px]">
                   <thead>
                     <tr className="border-b border-[#E2E8F0] text-[#64748B]">
-                      <th className="py-1.5 pr-2 font-semibold">Mã</th>
-                      <th className="py-1.5 pr-2 font-semibold">Chương trình / Tin</th>
-                      <th className="py-1.5 pr-2 font-semibold">Nguồn</th>
-                      <th className="py-1.5 pr-2 font-semibold">Khung mở</th>
-                      <th className="py-1.5 font-semibold">Chỉ tiêu</th>
+                      <th className="py-1.5 pr-2 font-semibold">{isEn ? 'ID' : 'Mã'}</th>
+                      <th className="py-1.5 pr-2 font-semibold">{isEn ? 'Program' : 'Chương trình / Tin'}</th>
+                      <th className="py-1.5 pr-2 font-semibold">{isEn ? 'Source' : 'Nguồn'}</th>
+                      <th className="py-1.5 pr-2 font-semibold">{isEn ? 'Window' : 'Khung mở'}</th>
+                      <th className="py-1.5 font-semibold">{isEn ? 'Capacity' : 'Chỉ tiêu'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F1F5F9] tabular-nums">
@@ -209,7 +246,9 @@ export default function ReconciliationPanel({
                         <td className="py-1.5 pr-2 text-[#0F172A] max-w-[210px] truncate">
                           {row.title}
                           {!row.mapped ? (
-                            <span className="ml-1 text-[10px] text-[#94A3B8]">(tin cũ)</span>
+                            <span className="ml-1 text-[10px] text-[#94A3B8]">
+                              {isEn ? '(legacy)' : '(tin cũ)'}
+                            </span>
                           ) : null}
                         </td>
                         <td className="py-1.5 pr-2 font-mono text-[11px]">{row.dataSource}</td>
@@ -224,19 +263,27 @@ export default function ReconciliationPanel({
           ) : (
             <>
               <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F172A] mb-2">
-                Chi tiết bị loại: {EXCLUSION_LABELS[selectedReason] || selectedReason} ({drilldownExcluded.length} dòng)
+                {isEn ? 'Excluded detail:' : 'Chi tiết bị loại:'}{' '}
+                {EXCLUSION_LABELS[selectedReason]
+                  ? isEn
+                    ? EXCLUSION_LABELS[selectedReason].en
+                    : EXCLUSION_LABELS[selectedReason].vi
+                  : selectedReason}{' '}
+                ({drilldownExcluded.length})
               </h3>
               {drilldownExcluded.length === 0 ? (
-                <p className="text-xs text-[#64748B] py-6 text-center">Không có bản ghi nào thuộc lý do này.</p>
+                <p className="text-xs text-[#64748B] py-6 text-center">
+                  {isEn ? 'No records under this reason.' : 'Không có bản ghi nào thuộc lý do này.'}
+                </p>
               ) : (
                 <table className="w-full text-left text-xs border-collapse min-w-[540px]">
                   <thead>
                     <tr className="border-b border-[#E2E8F0] text-[#64748B]">
-                      <th className="py-1.5 pr-2 font-semibold">Mã</th>
-                      <th className="py-1.5 pr-2 font-semibold">Tên chương trình</th>
-                      <th className="py-1.5 pr-2 font-semibold">Đơn vị</th>
-                      <th className="py-1.5 pr-2 font-semibold">Nguồn</th>
-                      <th className="py-1.5 font-semibold">Khung hạn</th>
+                      <th className="py-1.5 pr-2 font-semibold">{isEn ? 'ID' : 'Mã'}</th>
+                      <th className="py-1.5 pr-2 font-semibold">{isEn ? 'Program' : 'Tên chương trình'}</th>
+                      <th className="py-1.5 pr-2 font-semibold">{isEn ? 'Institution' : 'Đơn vị'}</th>
+                      <th className="py-1.5 pr-2 font-semibold">{isEn ? 'Source' : 'Nguồn'}</th>
+                      <th className="py-1.5 font-semibold">{isEn ? 'Window' : 'Khung hạn'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F1F5F9] tabular-nums">

@@ -1,18 +1,20 @@
-# Backend Runtime & Vercel Serverless Parity (`v14.0.0-rc1`)
+# Backend Runtime & Vercel Serverless Parity (`v15.0.0-rc1`)
 
-Toàn bộ logic backend dùng chung được hợp nhất tại **`src/server/sharedHandlers.ts`** và được tái sử dụng trực tiếp bởi cả:
+Toàn bộ logic backend dùng chung được hợp nhất tại **`src/server/sharedHandlers.ts`** (kèm **`src/server/providerInterfaces.ts`**) và được tái sử dụng trực tiếp bởi cả:
 1. **Express + Vite runtime (`server.ts`)** — chạy cục bộ / Cloud Run / Node.js server (`npm run dev`, `npm start`).
-2. **10 endpoint đồng bộ Express ↔ Vercel Serverless Functions (`api/**`)** — wrapper mỏng gọi thẳng `sharedHandlers.ts` (không nhân đôi logic nghiệp vụ).
+2. **12 endpoint đồng bộ Express ↔ Vercel Serverless Functions (`api/**`)** — wrapper mỏng gọi thẳng `sharedHandlers.ts` (không nhân đôi logic nghiệp vụ).
 
 ---
 
-## 1. Danh sách 10 endpoint đồng bộ Express ↔ Vercel
+## 1. Danh sách 12 endpoint đồng bộ Express ↔ Vercel
 
 | Route công khai | Method | Vercel Function | Handler dùng chung (`src/server/sharedHandlers.ts`) | Chức năng & Bảo vệ |
 | --- | --- | --- | --- | --- |
-| `/api/health` | `GET` | `api/health.ts` | `handleHealthCheck` | Trạng thái vận hành không lộ secret: `version: "v14.0.0-rc1"`, `pilotStage: "bilingual_experience_candidate"`, `environment`, `rateLimiterMode`, `rateLimiterRuntimeStatus`, `livePaymentsEnabled: false` |
+| `/api/health` | `GET` | `api/health.ts` | `handleHealthCheck` | Trạng thái vận hành không lộ secret: `version: "v15.0.0-rc1"`, `pilotStage: "production_readiness_candidate"`, `environment`, `rateLimiterMode`, `rateLimiterRuntimeStatus`, `livePaymentsEnabled: false` |
+| `/api/system/readiness` | `GET` | `api/system/readiness.ts` | `handleSystemReadiness` | Báo cáo sẵn sàng trung thực 13 dịch vụ (`READY` / `NOT CONFIGURED` / `DEMO` / `FAILED` / `UNVERIFIED`), không lộ secret |
+| `/api/payments/payos-webhook` | `POST` | `api/payments/payos-webhook.ts` | `handlePayosWebhook` | Khóa cứng **`503 PAYMENTS_DISABLED`** khi `LIVE_PAYMENTS_ENABLED !== 'true'`; khi bật kiểm tra HMAC-SHA256 bằng `crypto.timingSafeEqual` |
 | `/api/catalog/time` | `GET` | `api/catalog/time.ts` (+ alias `api/catalog-time.ts`) | `handleCatalogTime` | Đồng hồ server `Asia/Ho_Chi_Minh`, `Cache-Control: no-store` |
-| `/api/v6/taxonomy` | `GET` | `api/v6/taxonomy.ts` (+ alias `api/v6-taxonomy.ts`) | `handleTaxonomy` | Hệ sinh thái 16 nhóm ngành `HH01–HH16` (có `name` + `nameEn`), `version: "v14.0.0-rc1"`, `livePaymentsEnabled: false` |
+| `/api/v6/taxonomy` | `GET` | `api/v6/taxonomy.ts` (+ alias `api/v6-taxonomy.ts`) | `handleTaxonomy` | Hệ sinh thái 16 nhóm ngành `HH01–HH16` (có `name` + `nameEn`), `version: "v15.0.0-rc1"`, `livePaymentsEnabled: false` |
 | `/api/ai/learning-navigator` | `POST` | `api/ai/learning-navigator.ts` | `handleAiLearningNavigator` | Song ngữ `locale: 'vi' \| 'en'`, `errorCode` ổn định, consent-gated (`CONSENT_REQUIRED`), **`await checkDistributedRateLimit`** (Redis Lua nguyên tử), fallback `rule_based_fallback` song ngữ |
 | `/api/ai/natural-search` | `POST` | `api/ai/natural-search.ts` | `handleAiNaturalSearch` | Song ngữ `locale: 'vi' \| 'en'`, `errorCode` ổn định, consent-gated, **`await checkDistributedRateLimit`** |
 | `/api/ai/skill-gap` | `POST` | `api/ai/skill-gap.ts` | `handleAiSkillGap` | Song ngữ `locale: 'vi' \| 'en'`, `buildSkillGapSchema(locale)`, `errorCode` ổn định, consent-gated, **`await checkDistributedRateLimit`** |

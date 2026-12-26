@@ -1,16 +1,35 @@
-# Production Readiness — Học Hành Asia (`v14.0.0-rc1`)
+# PRODUCTION_READINESS.md — Học Hành Asia (`v15.0.0-rc1`)
 
-> **Trạng thái trung thực:** **`v14.0.0-rc1` (Bilingual Experience Candidate)** — **CHƯA tuyên bố `Production Ready`** (xem `RELEASE_GATES.md` và `LANGUAGE_AUDIT_REPORT.md`).
+Overall classification: **Production Readiness Candidate (`v15.0.0-rc1`) — NOT Commercial GA**  
+Date: `2026-12-26`
 
-- **Implemented (`v14.0.0-rc1`):**
-  - **25-Namespace Type-Safe I18N Core (`src/i18n/`, `GLOSSARY_VI_EN.md`, `index.html`):** 25 namespace, 470 khóa đối xứng 1:1 giữa VI và EN, **không fallback chéo**, bộ định dạng `Intl` theo `Asia/Ho_Chi_Minh` (không quy đổi VND), `resolveLocalizedField()` trung thực (`isTranslated`), script pre-hydration `<html lang>`.
-  - **UI & Academies Localization:** chuyển đổi ngôn ngữ tức thời tại `Header.tsx` (`header-lang-vi` / `header-lang-en`), các shell/layout công khai, 3 học viện thuần VI/EN (`LanguageAcademyHub`, `DigitalAcademyHub`, `CorporateAcademyHub`), 3 học viện nghề/nghiệp vụ/chứng chỉ (UI song ngữ + ghi chú dữ liệu tham chiếu gốc), header/tab/RBAC/ICS tại `DrivingAcademyHub`, `LearningPassportHub`, `PartnerPortalHub`, `PilotOperationsPanel`.
-  - **AI Language Intelligence & Bilingual SEO (`src/server/sharedHandlers.ts`, `src/App.tsx`):** cả 4 AI API handlers + `handlePartnerEntitlement` nhận `locale: 'vi' | 'en'`, trả prompt/schema/fallback/lỗi đúng ngôn ngữ và `errorCode` ổn định; đồng bộ `og:locale`, `canonical`, và `hreflang="vi"|"en"|"x-default"` trên cả DOM lẫn `/sitemap.xml`.
-  - **Language Quality Gate (`scripts/auditLanguage.ts`, `.github/workflows/ci.yml`):** thêm `bun run audit:i18n` kiểm tra đối xứng 1:1 và báo cáo tồn dư thực tế; bổ sung test đơn vị (`37/37`) và kịch bản Playwright E2E song ngữ (`8` tests).
-  - **Kế thừa trọn vẹn baseline `v13.0.0-rc1`:** Driving Academy atomic Booking Engine (`resourceLocks` + `educationBookings` + `drivingPracticeBookings`), tách 4 môi trường & khóa ghi `production` khi thiếu 6 biến Firebase, atomic Lua Redis + degraded cost cap, Bản đồ Giáo dục 360 (Leaflet + OSM), `firestore.rules` không đổi.
-- **Tested and passed:** `compile_applet` **PASS**, `tsc --noEmit` (**0 lỗi**), `bun run audit:i18n` (**PASS: 25/25 namespaces, 470 keys, 0 strict errors**), `bun run test` (**37/37 pass**, `3326.58ms`), `bunx eslint firestore.rules` **exit 0**, `bunx tsx --test firestore.rules.test.ts` (**1 static PASS / 1 live SKIP do `NO_JAVA`**), `bun run build` (**`2.18s`**, `1785` modules), `bunx playwright test --list` (**8 tests**), Express live `curl` (`/api/health` 200 `v14.0.0-rc1`, `/api/v6/taxonomy` 200, `/sitemap.xml` 200 có `hreflang`, `/robots.txt` 200, AI `CONSENT_REQUIRED` EN/VI 400, `google-site-verification` = `1`).
-- **Implemented but unverified:** Lần chạy GitHub Actions remote (`verify` gồm `audit:i18n` + JDK 25 + live Emulator, và `e2e` Playwright Chromium), thực thi trình duyệt Chromium trong container, Vercel staging deployment thật, E2E 3 phiên Firestore thật, nhánh Upstash Redis REST `connected`.
-- **Residual / Incomplete (Honest Audit):** Quét tồn dư `bun run audit:i18n` ghi nhận **`68` file / `3275` dòng** chứa literal Tiếng Việt (gồm cả nhánh VI hợp lệ lẫn các module quản trị/biên tập legacy chưa di trú hết như `AdminCms.tsx`, `CourseModals.tsx`, `SchoolStorefrontHub.tsx`, `SchoolGrowthTools.tsx`, ... — xem `LANGUAGE_AUDIT_REPORT.md`).
-- **Sandbox only:** 4 adapter hệ sinh thái (**ViecAI, NEXO ERP, VinaOffice, ROAR Coffee**), Learning Wallet, Dry-Run import cục bộ, `showReferenceCatalog = true` (`229/229` khóa học & `70/70` đơn vị là `reference`), rate limiter `in_memory_instance`.
-- **Blocked:** **`NO_JAVA`** (thiếu Java 25 cho Firestore Emulator), **`NO_GIT`** (thiếu `.git`), **`NO_SYSTEM_CHROMIUM`** (thiếu Chromium cho Playwright), chưa có credentials/URL Vercel staging & Upstash Redis thật.
-- **Deferred (Commercial Activation):** Toàn bộ **8 cờ thương mại hóa & PayOS khóa cứng `false`** (`livePaymentsEnabled: false`).
+## 1. Verified Ready (Code & Local Runtime)
+
+- **Build & Type Safety**: `tsc --noEmit` (`lint_applet`) PASS, `vite build` (`compile_applet` & `bun run build`) PASS (`1.55s`).
+- **Unit & Integration Tests**: `bun run test` — **39 / 39 PASS** (including master data tiers, diacritic-insensitive duplicate detection, CSV formula injection neutralization, PayOS HMAC-SHA256 `timingSafeEqual`, readiness endpoint, locked webhook handler, and bilingual SEO/AI handlers).
+- **Language Dictionary Audit**: `bun run audit:i18n` — **PASS (0 strict errors)**, `25/25` namespaces, `470` parity keys. Residual Category E UI literals reduced from `2,628` → `2,400` (`-228`).
+- **Static Firestore Rules & ESLint**: `bunx eslint firestore.rules` PASS; `firestore.rules.test.ts` static guards **1 pass / 1 skipped** (live emulator requires Java 25).
+- **Server-Side Bilingual SEO**: Verified live via `curl`:
+  - `GET /` → `<html lang="vi">`, single `og:locale="vi_VN"`, single `google-site-verification`.
+  - `GET /?lang=en` → `<html lang="en">`, single `og:locale="en_US"`, English `<title>`, `hreflang="vi" | "en" | "x-default"`.
+  - `GET /sitemap.xml` → `82` `hreflang="en"` alternate entries.
+- **Commercial Readiness Interfaces**:
+  - `GET /api/health` → `200`, `version: "v15.0.0-rc1"`, `pilotStage: "production_readiness_candidate"`, `livePaymentsEnabled: false`.
+  - `GET /api/system/readiness` → `200`, 13 services reported honestly with zero secrets leaked.
+  - `POST /api/payments/payos-webhook` → `503 PAYMENTS_DISABLED` (strictly locked OFF).
+- **Master Data Governance**:
+  - `229` courses / `70` institutions / `HH01–HH16` preserved with 4-tier classification (`DEMO` / `REFERENCE` / `VERIFIED` / `ARCHIVED`), duplicate detection, completeness tracking, and formula-safe CSV/JSON export.
+  - **Honest baseline**: `verifiedCourses = 0`, `referenceCourses = 229`.
+
+## 2. Explicit Blockers Before Commercial Go-Live
+
+| Blocker | Status in This Container | Required Action |
+| --- | --- | --- |
+| Live Firestore Emulator (`firestore.rules.test.ts`) | **SKIPPED (`NO_JAVA`)** | Run in GitHub Actions with Java 25 + Bun frozen lockfile |
+| Full Browser E2E (`playwright test`) | **LISTED ONLY (`NO_SYSTEM_CHROMIUM`)** | Run 8 Playwright E2E specs in CI with Chromium |
+| Git history / push (`git`) | **UNAVAILABLE (`NO_GIT`)** | Commit and push outside sandbox to trigger CI & Vercel deploy |
+| Dedicated Production Firebase Project | **NOT CONFIGURED (`DEMO`)** | Set all 6 `VITE_FIREBASE_*` env vars (see `ENVIRONMENT_MATRIX.md`) |
+| Vercel Staging Live Verification | **UNVERIFIED** | Deploy and smoke-test all serverless routes on Vercel preview/prod |
+| Commercial Partner Data Verification | **`0` verified courses** | Onboard & verify real institutions with `https://` source URLs |
+| Remaining Category E UI Localization | **`2,400` lines remaining** | Finish migrating secondary hubs & Admin CMS sub-tabs |
+| External Commercial Services | **All locked OFF (`false`)** | Configure PayOS/Email/SMS/Storage/Redis/Sentry during One-Time Setup |

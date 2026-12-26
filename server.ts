@@ -16,6 +16,8 @@ import {
   handleCatalogTime,
   handleHealthCheck,
   handlePartnerEntitlement,
+  handlePayosWebhook,
+  handleSystemReadiness,
   handleTaxonomy,
   logStructuredApiEvent,
   makeServerRequestId,
@@ -102,13 +104,81 @@ const ROUTE_META_MAP: Record<string, { title: string; description: string; robot
   },
 };
 
+const ROUTE_META_MAP_EN: Record<string, { title: string; description: string; robots?: string }> = {
+  '/cms': {
+    title: 'Admin CMS — Hoc Hanh Asia',
+    description: 'Internal administration workspace for Hoc Hanh Asia.',
+    robots: 'noindex, nofollow',
+  },
+  '/ho-so-hoc-tap': {
+    title: 'Learning Passport 360 — Hoc Hanh Asia',
+    description: 'Lifelong learning record, personal credentials, and controlled sharing.',
+    robots: 'noindex, nofollow',
+  },
+  '/lai-xe': {
+    title: 'Driving Academy — License Courses, Fees & Practice | Hoc Hanh Asia',
+    description: 'Compare driving license classes, reference fees, theory prep, simulation practice, and lesson scheduling.',
+  },
+  '/hoc-nghe': {
+    title: 'Vocational Academy — Practical Trades & Career Paths | Hoc Hanh Asia',
+    description: 'Explore practical vocational trades with skills outcomes, lab equipment, and budget planning tools.',
+  },
+  '/nghiep-vu': {
+    title: 'Professional Academy — Specialized Training | Hoc Hanh Asia',
+    description: 'Clearly distinguish skill training, completion certificates, professional certificates, and regulated practice licenses.',
+  },
+  '/ngoai-ngu': {
+    title: 'Language & Testing Center — IELTS, TOEIC, VSTEP | Hoc Hanh Asia',
+    description: 'Browse language courses, exam prep tracks, and testing schedules across verified and reference providers.',
+  },
+  '/cong-nghe': {
+    title: 'Digital & AI Skills Hub — Hoc Hanh Asia',
+    description: 'Develop practical software, data analytics, AI, design, and digital marketing skills.',
+  },
+  '/dao-tao-doanh-nghiep': {
+    title: 'Corporate Training Hub — B2B Programs | Hoc Hanh Asia',
+    description: 'Request tailored team training programs and compare institutional proposals.',
+  },
+  '/chung-chi': {
+    title: 'Certification Trust Center — Credential Lookup | Hoc Hanh Asia',
+    description: 'Review exam requirements, validity periods, renewal processes, and official verification notices.',
+  },
+  '/lo-trinh-ai': {
+    title: 'AI Career Intelligence — Learning & Career Roadmap | Hoc Hanh Asia',
+    description: 'Receive a 7-step personalized roadmap clearly distinguishing verified and reference catalog records.',
+  },
+  '/doi-tac': {
+    title: 'Education Partner Portal — Enrollment Management | Hoc Hanh Asia',
+    description: 'Register training providers, manage campuses, courses, instructors, schedules, and enrollment CRM.',
+  },
+  '/dang-nhu-cau': {
+    title: 'Education Request Marketplace — Compare Proposals | Hoc Hanh Asia',
+    description: 'Publish your learning goals and compare proposals from matching training institutions.',
+  },
+  '/cong-truong': {
+    title: 'Institution Storefront — Hoc Hanh Asia',
+    description: 'Manage institution profile, active cohorts, and learner inquiries.',
+  },
+};
+
 async function injectSeoMeta(html: string, req: express.Request): Promise<string> {
   const baseUrl = getBaseUrlFromHeaders(req);
-  const rawPath = (req.originalUrl || '/').split('?')[0].replace(/\/+$/, '') || '/';
-  const canonicalUrl = `${baseUrl}${rawPath}`;
-  const defaultTitle = 'Học Hành Asia — Học đúng hướng. Mở lối tương lai.';
-  const defaultDesc =
-    'Nền tảng giáo dục, học lái xe, đào tạo nghề, nghiệp vụ chuyên môn, tra cứu chứng chỉ và định hướng nghề nghiệp suốt đời tại Việt Nam.';
+  const fullUrl = req.originalUrl || '/';
+  const [pathPart, queryPart = ''] = fullUrl.split('?');
+  const rawPath = pathPart.replace(/\/+$/, '') || '/';
+  const queryParams = new URLSearchParams(queryPart);
+  const isEn = (queryParams.get('lang') || '').toLowerCase().startsWith('en');
+  const htmlLang = isEn ? 'en' : 'vi';
+  const ogLocale = isEn ? 'en_US' : 'vi_VN';
+  const canonicalUrl = `${baseUrl}${rawPath}${isEn ? '?lang=en' : ''}`;
+  const viAltUrl = `${baseUrl}${rawPath}`;
+  const enAltUrl = `${baseUrl}${rawPath}?lang=en`;
+  const defaultTitle = isEn
+    ? 'Hoc Hanh Asia — Learn with direction. Open your future.'
+    : 'Học Hành Asia — Học đúng hướng. Mở lối tương lai.';
+  const defaultDesc = isEn
+    ? 'Education marketplace connecting courses, driving schools, vocational training, certifications, languages, digital skills, and lifelong career roadmaps in Vietnam.'
+    : 'Nền tảng giáo dục, học lái xe, đào tạo nghề, nghiệp vụ chuyên môn, tra cứu chứng chỉ và định hướng nghề nghiệp suốt đời tại Việt Nam.';
   let title = defaultTitle;
   let description = defaultDesc;
   let robots = 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
@@ -116,7 +186,7 @@ async function injectSeoMeta(html: string, req: express.Request): Promise<string
   const ogImage = `${baseUrl}/og-thumbnail.jpg`;
   let extraJsonLd: Record<string, unknown> | null = null;
 
-  const exactMeta = ROUTE_META_MAP[rawPath];
+  const exactMeta = isEn ? ROUTE_META_MAP_EN[rawPath] || ROUTE_META_MAP[rawPath] : ROUTE_META_MAP[rawPath];
   if (exactMeta) {
     title = exactMeta.title;
     description = exactMeta.description;
@@ -200,10 +270,12 @@ async function injectSeoMeta(html: string, req: express.Request): Promise<string
   const safeRobots = escapeHtmlAttr(robots);
 
   const updated = html
+    .replace(/<html\s+lang="[^"]*"/i, `<html lang="${htmlLang}"`)
     .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
     .replace(/<meta\s+name="description"[\s\S]*?\/>/i, `<meta name="description" content="${safeDesc}" />`)
     .replace(/<meta\s+name="robots"[\s\S]*?\/>/i, `<meta name="robots" content="${safeRobots}" />`)
     .replace(/<meta\s+property="og:type"[\s\S]*?\/>/i, `<meta property="og:type" content="${ogType}" />`)
+    .replace(/<meta\s+property="og:locale"[\s\S]*?\/>/i, `<meta property="og:locale" content="${ogLocale}" />`)
     .replace(/<meta\s+property="og:title"[\s\S]*?\/>/i, `<meta property="og:title" content="${safeTitle}" />`)
     .replace(/<meta\s+property="og:description"[\s\S]*?\/>/i, `<meta property="og:description" content="${safeDesc}" />`)
     .replace(/<meta\s+property="og:image"[\s\S]*?\/>/i, `<meta property="og:image" content="${safeOgImage}" />`)
@@ -213,7 +285,11 @@ async function injectSeoMeta(html: string, req: express.Request): Promise<string
 
   const injectedTags = [
     `<link rel="canonical" href="${safeCanonical}" />`,
+    `<link rel="alternate" hreflang="vi" href="${escapeHtmlAttr(viAltUrl)}" />`,
+    `<link rel="alternate" hreflang="en" href="${escapeHtmlAttr(enAltUrl)}" />`,
+    `<link rel="alternate" hreflang="x-default" href="${escapeHtmlAttr(viAltUrl)}" />`,
     `<meta property="og:url" content="${safeCanonical}" />`,
+    !html.includes('property="og:locale"') ? `<meta property="og:locale" content="${ogLocale}" />` : '',
     verificationCode && !html.includes('name="google-site-verification"')
       ? `<meta name="google-site-verification" content="${escapeHtmlAttr(verificationCode)}" />`
       : '',
@@ -273,6 +349,15 @@ async function startServer() {
   app.get('/api/health', (_req, res) => {
     const requestId = String(res.getHeader('X-Request-Id') || makeServerRequestId('HLTH'));
     applyHandlerResult(res, handleHealthCheck('server', requestId));
+  });
+
+  app.get('/api/system/readiness', (_req, res) => {
+    const requestId = String(res.getHeader('X-Request-Id') || makeServerRequestId('RDY'));
+    applyHandlerResult(res, handleSystemReadiness(requestId));
+  });
+
+  app.post('/api/payments/payos-webhook', (req, res) => {
+    applyHandlerResult(res, handlePayosWebhook(req.body));
   });
 
   app.get('/api/catalog/time', (_req, res) => {

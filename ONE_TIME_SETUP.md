@@ -1,6 +1,6 @@
-# ONE-TIME SETUP — Học Hành Asia (`v14.0.0-rc1`)
+# ONE-TIME SETUP — Học Hành Asia (`v15.0.0-rc1`)
 
-> Áp dụng nguyên tắc **Code First – Services Last – One-Time Setup – Go Live**. Toàn bộ mã nguồn, kiến trúc song ngữ 25 namespace, rule, schema, API handler, Bản đồ Giáo dục 360 (Leaflet), Playwright E2E (8 tests), CI/CD (`bun.lock` + `audit:i18n` + **JDK 25**) và bản dựng đã sẵn sàng ở mức **Bilingual Experience Candidate (`v14.0.0-rc1`)**. Chủ dự án chỉ cần cấu hình **một lần** danh sách dịch vụ bên dưới trước khi mở Pilot/Production thật. **Không lưu secret thật vào repository.**
+> Áp dụng nguyên tắc **Code First – Services Last – One-Time Setup – Go Live**. Xem ma trận đầy đủ tại **`ENVIRONMENT_MATRIX.md`** và danh sách kích hoạt thương mại tại **`COMMERCIAL_ACTIVATION_CHECKLIST.md`**. Toàn bộ mã nguồn, giao diện provider PayOS/Email/SMS/Storage/Maps/Redis/Monitoring, Production Control Center (`/api/system/readiness`), SEO song ngữ server-side, rule, schema và kiểm thử (`39/39` unit test) đã sẵn sàng ở mức **Production Readiness Candidate (`v15.0.0-rc1`)**. **Không lưu secret thật vào repository.**
 
 ## 1. Tách 4 môi trường (`VITE_APP_ENV`) & Firebase Authentication
 - Đặt `VITE_APP_ENV` tương ứng trên từng environment: `demo`, `sandbox` (mặc định cục bộ), `staging` (Vercel Preview), `production` (Vercel Production).

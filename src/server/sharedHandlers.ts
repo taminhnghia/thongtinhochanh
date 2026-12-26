@@ -19,8 +19,14 @@ import {
 import type { PartnerPlanTier } from '../types/education';
 import { sanitizeNaturalSearchResult } from '../utils/naturalSearchParser';
 import { checkPlanEntitlement } from '../utils/partnerPlans';
+import {
+  buildSystemReadinessReport,
+  isLivePaymentsEnabled,
+  verifyPayosWebhookSignature,
+  type PayosWebhookPayload,
+} from './providerInterfaces';
 
-export const APP_RELEASE_TAG = 'v14.0.0-rc1';
+export const APP_RELEASE_TAG = 'v15.0.0-rc1';
 
 export type ServerLocale = 'vi' | 'en';
 
@@ -375,19 +381,84 @@ export function handleHealthCheck(
     body: {
       status: 'ok',
       version: APP_RELEASE_TAG,
-      pilotStage: 'bilingual_experience_candidate',
+      pilotStage: 'production_readiness_candidate',
       environment: process.env.VITE_APP_ENV?.trim() || process.env.NODE_ENV || 'development',
       source,
       requestId: reqId,
       serverNowIso: new Date().toISOString(),
       timezone: 'Asia/Ho_Chi_Minh',
       aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
-      livePaymentsEnabled: false,
+      livePaymentsEnabled: isLivePaymentsEnabled(),
       rateLimiterMode: getRateLimiterMode(),
       rateLimiterRuntimeStatus: getRedisRuntimeStatus(),
       uptimeSec: typeof process !== 'undefined' && typeof process.uptime === 'function'
         ? Math.floor(process.uptime())
         : 0,
+    },
+  };
+}
+
+/** Honest non-secret system readiness snapshot for Production Control Center. */
+export function handleSystemReadiness(
+  requestId?: string
+): HandlerResult {
+  const reqId = requestId || makeServerRequestId('RDY');
+  const report = buildSystemReadinessReport({
+    version: APP_RELEASE_TAG,
+    rateLimiterRuntimeStatus: getRedisRuntimeStatus(),
+  });
+  return {
+    status: 200,
+    headers: {
+      'Cache-Control': 'no-store',
+      'X-Request-Id': reqId,
+    },
+    body: {
+      ...report,
+      requestId: reqId,
+    },
+  };
+}
+
+/**
+ * PayOS webhook endpoint (strictly disabled while live payments are locked off).
+ * Never trusts browser-reported payment success; always verifies HMAC-SHA256 signature.
+ */
+export function handlePayosWebhook(rawBody: unknown): HandlerResult {
+  const body = parseJsonBody(rawBody) as PayosWebhookPayload;
+  if (!isLivePaymentsEnabled()) {
+    return {
+      status: 503,
+      headers: { 'Cache-Control': 'no-store' },
+      body: {
+        accepted: false,
+        errorCode: 'PAYMENTS_DISABLED',
+        error: 'Live payments are strictly locked off until owner approval and production configuration.',
+      },
+    };
+  }
+  const checksumKey = process.env.PAYOS_CHECKSUM_KEY?.trim() || '';
+  const verified = verifyPayosWebhookSignature(body, checksumKey);
+  if (!verified.valid) {
+    return {
+      status: 401,
+      headers: { 'Cache-Control': 'no-store' },
+      body: {
+        accepted: false,
+        errorCode: 'INVALID_WEBHOOK_SIGNATURE',
+        reason: verified.reason,
+      },
+    };
+  }
+  const orderCode = Number((body.data as Record<string, unknown> | undefined)?.orderCode);
+  return {
+    status: 200,
+    headers: { 'Cache-Control': 'no-store' },
+    body: {
+      accepted: true,
+      orderCode: Number.isFinite(orderCode) ? orderCode : null,
+      verifiedAtIso: new Date().toISOString(),
+      reconciliationPending: true,
     },
   };
 }

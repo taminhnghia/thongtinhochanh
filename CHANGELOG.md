@@ -1,5 +1,22 @@
 # Changelog — Học Hành Asia
 
+## `v15.0.0-rc1` (2026-12-26) — Full System Completion & Production Readiness Candidate
+
+### P0 — Version Sync, Provider Interfaces & Locked PayOS Webhook
+- Synchronized version across `package.json` (`15.0.0-rc.1`), `src/data/appVersion.ts` (`v15.0.0-rc1`), `APP_RELEASE_TAG` (`v15.0.0-rc1`), `/api/health`, `/api/system/readiness`, E2E suite, and documentation.
+- Added **`src/server/providerInterfaces.ts`** with PayOS order code/idempotency helpers, constant-time HMAC-SHA256 webhook verification (`crypto.timingSafeEqual`), non-payment adapter contracts, and honest 13-service readiness reporting (`READY` / `NOT CONFIGURED` / `DEMO` / `FAILED` / `UNVERIFIED`, zero secrets exposed).
+- Mounted **`GET /api/system/readiness`** and **`POST /api/payments/payos-webhook`** (strictly locked `503 PAYMENTS_DISABLED` unless `LIVE_PAYMENTS_ENABLED=true` and all 3 PayOS keys exist) in `server.ts` and added Vercel wrappers `api/system/readiness.ts` and `api/payments/payos-webhook.ts`.
+
+### P0 — Master Data Localization, Production Control Center & Bilingual SEO
+- Added optional localized/governance metadata fields in `src/types/education.ts` and **`src/utils/masterDataLocalization.ts`** (4-tier `DEMO`/`REFERENCE`/`VERIFIED`/`ARCHIVED`, diacritic-insensitive duplicate detection, completeness reporting, formula-safe CSV/JSON export).
+- Upgraded `PilotOperationsPanel.tsx` to **Production Control Center** fetching live `/api/system/readiness`; fully localized `CommercialActivationPanel.tsx`, `DataQualityCenterPanel.tsx`, `TrustCenterPanel.tsx`, `ReconciliationPanel.tsx`, `EducationBookingEnginePanel.tsx`, and `EducationRequestMarketplaceHub.tsx`; localized shell chrome in `AdminCms.tsx`; added explicit jurisdiction, version (`v2026.1-ref`), and official verification notice in `DrivingAcademyHub.tsx`; exported `formatVndByLocale` alias in `src/i18n/formatters.ts`.
+- Upgraded `server.ts` `injectSeoMeta` for server-side bilingual SEO (`?lang=en` vs default `vi`), fixing duplicate `og:locale` replacement so `GET /?lang=en` emits a single `og:locale="en_US"`, `<html lang="en">`, English `<title>`, `canonical`, and `hreflang="vi"|"en"|"x-default"`.
+
+### P0 — Quality Gate, Tests & Documentation
+- Upgraded `scripts/auditLanguage.ts` with classified A/B/C/E residual scanning (`25/25` namespaces, `470` keys, `0` strict errors; Category E reduced **`2,628 → 2,400`**, `-228` lines).
+- Expanded `tests/catalogAndGuards.test.ts` to **`39/39 PASS`** and `tests/e2e/app.spec.ts` (`8` specs listed).
+- Created **`ENVIRONMENT_MATRIX.md`** and updated `LANGUAGE_AUDIT_REPORT.md`, `PRODUCTION_READINESS.md`, `RELEASE_GATES.md`, `COMMERCIAL_ACTIVATION_CHECKLIST.md`, `E2E_TEST_REPORT.md`, `SECURITY_TEST_REPORT.md`, `VERCEL_SMOKE_TEST_REPORT.md`, `ONE_TIME_SETUP.md`, `README.md`, and `api/README.md`.
+
 ## `v14.0.0-rc1` (2026-12-26) — V13.1–V14.0: Complete Language Purity & Bilingual Architecture (Bilingual Experience Candidate)
 
 ### P0 — 25-Namespace Type-Safe I18N Core & No Cross-Language Fallback

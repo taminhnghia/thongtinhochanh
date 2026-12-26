@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v14.0.0-rc1';
+export const APP_VERSION = 'v15.0.0-rc1';
 export const APP_RELEASE_DATE = '26/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v15.0.0-rc1',
+    date: '26/12/2026',
+    summary: 'Học Hành Asia V15.0 (Production Readiness Candidate — chưa tuyên bố Commercial GA): Đồng bộ phiên bản v15.0.0-rc1 trên package.json, API health, UI và tài liệu; mở rộng chuẩn hóa Master Data song ngữ (229 khóa học, 70 đơn vị, HH01–HH16) phân tách trung thực DEMO / REFERENCE / VERIFIED / ARCHIVED và không tự bịa học phí/kiểm định/bản dịch; thêm tầng provider interfaces (PayOS HMAC-SHA256 webhook verification, idempotency, Email, SMS, Storage, Maps, Rate Limiter, Analytics, Monitoring) và endpoint /api/system/readiness + /api/payments/payos-webhook (khóa cứng thanh toán thật); nâng cấp Production Control Center trong Admin CMS với trạng thái trung thực READY / NOT CONFIGURED / DEMO / FAILED / UNVERIFIED; nâng cấp SEO server-side song ngữ theo ?lang=en; tiếp tục di trú chuỗi giao diện VI/EN trên các module ưu tiên (CommercialActivationPanel, DataQualityCenterPanel, PilotOperationsPanel, AdminCms, CourseModals, DrivingAcademyHub, PartnerPortalHub, LearningPassportHub, EducationRequestMarketplaceHub, SchoolStorefrontHub, EditorialJournalismHub, LiveTeachingStudioModal, LearnerToolsModal, ReaderUtilitySuiteHub, CareerTransitionHub, SchoolGrowthTools); nâng cấp scripts/auditLanguage.ts phân loại rõ nguồn tồn dư A/B/C/E.',
+  },
   {
     version: 'v14.0.0-rc1',
     date: '26/12/2026',

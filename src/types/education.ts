@@ -257,6 +257,12 @@ export interface Institution {
   verified?: boolean;
   verificationStatus?: VerificationStatus;
   verificationRecordId?: string;
+  sourceUrl?: string;
+  lastVerifiedAt?: string;
+  nameVi?: string;
+  nameEn?: string;
+  descriptionVi?: string;
+  descriptionEn?: string;
   dataSource?: DataSource;
   isActive?: boolean;
   isDemo?: boolean;
@@ -335,6 +341,14 @@ export interface CourseProgram {
   dataSource?: DataSource;
   verificationStatus?: VerificationStatus;
   verificationRecordId?: string;
+  sourceUrl?: string;
+  lastVerifiedAt?: string;
+  titleVi?: string;
+  titleEn?: string;
+  summaryVi?: string;
+  summaryEn?: string;
+  descriptionVi?: string;
+  descriptionEn?: string;
   verifiedOutcome?: VerifiedOutcomeMetadata;
   createdBy?: string;
   updatedAtIso?: string;

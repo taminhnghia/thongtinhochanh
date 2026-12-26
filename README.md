@@ -1,4 +1,4 @@
-# Học Hành Asia (`v14.0.0-rc1` — Bilingual Experience Candidate)
+# Học Hành Asia (`v15.0.0-rc1` — Production Readiness Candidate)
 
 > **Tagline:** Học đúng hướng. Mở lối tương lai.  
 > **Website:** `https://hochanh.asia`  
@@ -6,13 +6,13 @@
 
 Học Hành Asia là nền tảng **Unified Education Marketplace & Lifelong Learning Platform** phục vụ học tập suốt đời, học lái xe, đào tạo nghề, nghiệp vụ chuyên môn, ngoại ngữ, công nghệ, đào tạo doanh nghiệp, chứng chỉ và hướng nghiệp trên hệ sinh thái **`HH01–HH16`**.
 
-Phiên bản **`v14.0.0-rc1`** nâng cấp từ `v13.0.0-rc1` với kiến trúc song ngữ **Tiếng Việt (`vi`, mặc định) / Tiếng Anh (`en`) 25 namespace** theo nguyên tắc **Code First – Services Last – One-Time Setup – Go Live**. **Chưa tuyên bố `Production Ready`** do Gates B/C/D/E còn hạng mục chưa kiểm chứng trên GitHub Actions, Firestore thật, Vercel staging và còn tồn dư chuỗi VI ở một số module legacy (xem `RELEASE_GATES.md` và `LANGUAGE_AUDIT_REPORT.md`).
+Phiên bản **`v15.0.0-rc1`** nâng cấp từ `v14.0.0-rc1` theo nguyên tắc **Code First – Services Last – One-Time Setup – Go Live**. **Chưa tuyên bố Commercial GA** do các mục chưa kiểm chứng bên ngoài (Java 25 Firestore Emulator, Chromium E2E trong CI, Vercel staging, project Firebase production riêng, `0` khóa học xác minh và `2,400` dòng tồn dư Category E — xem `RELEASE_GATES.md`, `PRODUCTION_READINESS.md`, `ENVIRONMENT_MATRIX.md` và `LANGUAGE_AUDIT_REPORT.md`).
 
-## Điểm mới chính trong V13.1–V14.0 (`v14.0.0-rc1`)
-- **P0 — 25-Namespace Type-Safe I18N Core:** 470 khóa đối xứng 1:1 VI ↔ EN, **không fallback chéo**, bộ định dạng `Intl` (`Asia/Ho_Chi_Minh`, không quy đổi VND), script pre-hydration `<html lang>`, và `GLOSSARY_VI_EN.md`.
-- **P0 — Song ngữ hóa Giao diện & Học viện:** chuyển đổi ngôn ngữ tức thời tại `Header.tsx`, viết lại thuần VI/EN `LanguageAcademyHub`, `DigitalAcademyHub`, `CorporateAcademyHub`, song ngữ hóa UI tại các học viện/hub cốt lõi (kèm ghi chú trung thực cho dữ liệu tham chiếu gốc).
-- **P0 — AI Language Intelligence & Bilingual SEO:** cả 4 AI handlers + `handlePartnerEntitlement` nhận `locale: 'vi' | 'en'` và trả `errorCode` ổn định; đồng bộ `og:locale`, `canonical` và `hreflang="vi"|"en"|"x-default"` trên DOM và `/sitemap.xml`.
-- **P0 — Language Quality Gate & Tests:** thêm **`bun run audit:i18n`** (`scripts/auditLanguage.ts`) gắn vào CI, nâng unit test lên **`37/37 PASS`** và Playwright test list lên **`8 tests`**.
+## Điểm mới chính trong `v15.0.0-rc1`
+- **Production Control Center & Provider Readiness:** thêm `GET /api/system/readiness` (13 dịch vụ, không lộ secret) và `POST /api/payments/payos-webhook` (HMAC-SHA256 `timingSafeEqual`, khóa cứng `503 PAYMENTS_DISABLED`).
+- **Master Data Localization & Governance:** phân tầng `DEMO` / `REFERENCE` / `VERIFIED` / `ARCHIVED`, phát hiện trùng lặp bỏ dấu tiếng Việt, báo cáo độ đầy đủ và xuất CSV chống formula-injection.
+- **Server-Side Bilingual SEO:** `GET /?lang=en` trả `<html lang="en">`, 1 thẻ `og:locale="en_US"`, `<title>` tiếng Anh, `canonical` và `hreflang="vi"|"en"|"x-default"`.
+- **Chất lượng & Kiểm thử:** `bun run audit:i18n` (`25/25` ns, `470` khóa, `0` lỗi; `E: 2,628 → 2,400`), **`39/39` unit test PASS**, `tsc --noEmit` & `vite build` PASS.
 
 ## Lệnh kiểm tra cục bộ (Bun `1.4.5`)
 ```bash

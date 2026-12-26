@@ -528,13 +528,13 @@ export default function DrivingAcademyHub({
           <span>
             {isEn ? (
               <>
-                License classes, fee estimates, question banks, and hazard simulations here are{' '}
-                <strong>editorial reference material (v2026.1-ref)</strong> — not official exams and not legally verified by licensing authorities. Verify the latest rules directly at an authorized training center.
+                <strong>Jurisdiction:</strong> Vietnam · <strong>Reference version:</strong> v2026.1-ref (updated 2026-12) ·{' '}
+                <strong>Legal status:</strong> Editorial reference only — not official exams or binding legal advice. Always verify current regulations and fees against official licensing authorities (Ministry of Public Security / Department of Transport circulars) and authorized driving schools before enrolling.
               </>
             ) : (
               <>
-                Nội dung hạng bằng, học phí dự kiến, ngân hàng câu hỏi và tình huống mô phỏng ở đây là{' '}
-                <strong>tài liệu tham khảo biên tập (phiên bản v2026.1-ref)</strong> — chưa phải đề thi chính thức và chưa có xác nhận pháp lý từ cơ quan sát hạch. Vui lòng đối chiếu trực tiếp quy định mới nhất tại cơ sở đào tạo được cấp phép.
+                <strong>Phạm vi áp dụng:</strong> Việt Nam · <strong>Phiên bản tham khảo:</strong> v2026.1-ref (cập nhật 12/2026) ·{' '}
+                <strong>Trạng thái pháp lý:</strong> Tài liệu tham khảo biên tập — không phải đề thi chính thức hay văn bản pháp quy hiện hành. Vui lòng đối chiếu trực tiếp quy định mới nhất từ cơ quan quản lý sát hạch cấp phép và cơ sở đào tạo được công nhận trước khi nộp hồ sơ.
               </>
             )}
           </span>

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test.describe('Học Hành Asia V14.0 — Browser E2E Acceptance Suite', () => {
+test.describe('Học Hành Asia V15.0 — Browser E2E Acceptance Suite', () => {
   test('homepage loads cleanly with zero console errors, search/filter & Education Map 360 sync', async ({ page }) => {
     const consoleErrors: string[] = [];
     const failedResponses: string[] = [];
@@ -37,15 +37,32 @@ test.describe('Học Hành Asia V14.0 — Browser E2E Acceptance Suite', () => {
     expect(failedResponses).toEqual([]);
   });
 
-  test('health check API reports v14.0.0-rc1 and commercial payments locked false', async ({ request }) => {
+  test('health check & system readiness APIs report v15.0.0-rc1 and commercial payments locked false', async ({ request }) => {
     const res = await request.get('/api/health');
     expect(res.ok()).toBeTruthy();
     const body = await res.json();
-    expect(body.version).toBe('v14.0.0-rc1');
+    expect(body.version).toBe('v15.0.0-rc1');
+    expect(body.pilotStage).toBe('production_readiness_candidate');
     expect(body.livePaymentsEnabled).toBe(false);
     expect(['not_configured', 'configured_unverified', 'connected', 'degraded_fallback']).toContain(
       body.rateLimiterRuntimeStatus
     );
+
+    const readinessRes = await request.get('/api/system/readiness');
+    expect(readinessRes.ok()).toBeTruthy();
+    const readiness = await readinessRes.json();
+    expect(readiness.version).toBe('v15.0.0-rc1');
+    expect(readiness.livePaymentsEnabled).toBe(false);
+    expect(Array.isArray(readiness.services)).toBeTruthy();
+    expect(readiness.services.length).toBeGreaterThanOrEqual(10);
+
+    // PayOS webhook must remain strictly locked (503) when live payments are disabled
+    const webhookRes = await request.post('/api/payments/payos-webhook', {
+      data: { code: '00', data: { orderCode: 123456 } },
+    });
+    expect(webhookRes.status()).toBe(503);
+    const webhookBody = await webhookRes.json();
+    expect(webhookBody.errorCode).toBe('PAYMENTS_DISABLED');
   });
 
   test('driving academy booking request enforces required training center selection (institutionId)', async ({ page }) => {
