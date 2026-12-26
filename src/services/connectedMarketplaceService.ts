@@ -1197,11 +1197,22 @@ export async function loadDrivingPracticeConnectedRepo(
       timeSlot: string;
       hours: number;
       centerName: string;
+      institutionId?: string;
       instructorName?: string;
       vehicleLabel?: string;
       bookingKind: 'self_plan' | 'booking_request' | 'center_confirmed';
       instructorNote?: string;
-      status: 'scheduled' | 'completed' | 'cancelled';
+      status: 'scheduled' | 'cancel_requested' | 'completed' | 'cancelled';
+      cancelRequestedByUid?: string;
+      cancelRequestedAtIso?: string;
+      handledByUid?: string;
+      handledAtIso?: string;
+      statusHistory?: Array<{
+        atIso: string;
+        actorUid: string;
+        status: 'scheduled' | 'cancel_requested' | 'completed' | 'cancelled';
+        note?: string;
+      }>;
       createdAtIso: string;
     }>
   >
@@ -1233,6 +1244,7 @@ export async function loadDrivingPracticeConnectedRepo(
           timeSlot: String(raw.timeSlot || ''),
           hours: typeof raw.hours === 'number' ? raw.hours : 2,
           centerName: String(raw.centerName || 'Chưa chọn cơ sở cụ thể'),
+          institutionId: typeof raw.institutionId === 'string' && raw.institutionId.trim() ? raw.institutionId : undefined,
           instructorName: typeof raw.instructorName === 'string' ? raw.instructorName : undefined,
           vehicleLabel: typeof raw.vehicleLabel === 'string' ? raw.vehicleLabel : undefined,
           bookingKind: (
@@ -1242,10 +1254,22 @@ export async function loadDrivingPracticeConnectedRepo(
           ) as 'self_plan' | 'booking_request' | 'center_confirmed',
           instructorNote: typeof raw.instructorNote === 'string' ? raw.instructorNote : undefined,
           status: (
-            raw.status === 'completed' || raw.status === 'cancelled'
+            raw.status === 'completed' || raw.status === 'cancelled' || raw.status === 'cancel_requested'
               ? raw.status
               : 'scheduled'
-          ) as 'scheduled' | 'completed' | 'cancelled',
+          ) as 'scheduled' | 'cancel_requested' | 'completed' | 'cancelled',
+          cancelRequestedByUid: typeof raw.cancelRequestedByUid === 'string' ? raw.cancelRequestedByUid : undefined,
+          cancelRequestedAtIso: typeof raw.cancelRequestedAtIso === 'string' ? raw.cancelRequestedAtIso : undefined,
+          handledByUid: typeof raw.handledByUid === 'string' ? raw.handledByUid : undefined,
+          handledAtIso: typeof raw.handledAtIso === 'string' ? raw.handledAtIso : undefined,
+          statusHistory: Array.isArray(raw.statusHistory)
+            ? (raw.statusHistory as Array<{
+                atIso: string;
+                actorUid: string;
+                status: 'scheduled' | 'cancel_requested' | 'completed' | 'cancelled';
+                note?: string;
+              }>)
+            : undefined,
           createdAtIso:
             typeof raw.createdAtIso === 'string' ? raw.createdAtIso : new Date().toISOString(),
         };
@@ -1284,6 +1308,7 @@ export async function saveDrivingPracticeConnectedRepo(
     timeSlot: string;
     hours: number;
     centerName: string;
+    institutionId?: string;
     instructorName?: string;
     vehicleLabel?: string;
     bookingKind: 'self_plan' | 'booking_request';
@@ -1301,15 +1326,26 @@ export async function saveDrivingPracticeConnectedRepo(
     };
   }
   const trackingId = makeRequestId('DRV');
+  const createdAtIso = booking.createdAtIso || new Date().toISOString();
   try {
-    await setDoc(doc(db, 'drivingPracticeBookings', booking.id), {
+    const payload: Record<string, unknown> = {
       ...booking,
-      createdAtIso: booking.createdAtIso || new Date().toISOString(),
+      createdAtIso,
       ownerUid: userUid,
       status: 'scheduled',
+      statusHistory: [
+        {
+          atIso: createdAtIso,
+          actorUid: userUid,
+          status: 'scheduled',
+          note: booking.bookingKind === 'booking_request' ? 'Tạo yêu cầu đặt lịch tập' : 'Tạo lịch tự lập',
+        },
+      ],
       updatedAt: serverTimestamp(),
       createdAt: serverTimestamp(),
-    });
+    };
+    if (!booking.institutionId) delete payload.institutionId;
+    await setDoc(doc(db, 'drivingPracticeBookings', booking.id), payload);
     return {
       ok: true,
       mode: 'connected',
@@ -1337,8 +1373,11 @@ export async function saveDrivingPracticeConnectedRepo(
 }
 
 /**
- * Update or cancel a learner's driving practice booking in Firestore.
- * Guard: learners CANNOT self-complete `booking_request` or `center_confirmed` sessions.
+ * Update or request cancellation for a learner's driving practice booking in Firestore.
+ * Guards:
+ * - Learners CANNOT mutate `bookingKind` or `institutionId`.
+ * - Learners CANNOT self-complete `booking_request` or `center_confirmed` sessions.
+ * - Learners CANNOT directly cancel official sessions — only submit `cancel_requested`.
  */
 export async function updateDrivingPracticeConnectedRepo(
   userUid: string | null,
@@ -1352,7 +1391,14 @@ export async function updateDrivingPracticeConnectedRepo(
     instructorName?: string;
     vehicleLabel?: string;
     instructorNote?: string;
-    status?: 'scheduled' | 'completed' | 'cancelled';
+    status?: 'scheduled' | 'cancel_requested' | 'completed' | 'cancelled';
+    historyNote?: string;
+    existingHistory?: Array<{
+      atIso: string;
+      actorUid: string;
+      status: 'scheduled' | 'cancel_requested' | 'completed' | 'cancelled';
+      note?: string;
+    }>;
   }
 ): Promise<RepositoryResult<boolean>> {
   if (patch.status === 'completed' && currentBookingKind !== 'self_plan') {
@@ -1365,6 +1411,16 @@ export async function updateDrivingPracticeConnectedRepo(
       message: 'Học viên không thể tự xác nhận hoàn thành buổi tập chính thức hoặc yêu cầu đang chờ trung tâm.',
     };
   }
+  if (patch.status === 'cancelled' && currentBookingKind !== 'self_plan') {
+    return {
+      ok: false,
+      mode: userUid && isSignedInVerified() ? 'connected' : 'sandbox',
+      status: 'failed',
+      data: false,
+      errorCode: 'DIRECT_CANCEL_FORBIDDEN',
+      message: 'Lịch chính thức hoặc yêu cầu đang chờ trung tâm chỉ hỗ trợ gửi "Yêu cầu hủy" (lưu lịch sử & người xử lý).',
+    };
+  }
   if (!userUid || !isSignedInVerified()) {
     return {
       ok: false,
@@ -1375,6 +1431,7 @@ export async function updateDrivingPracticeConnectedRepo(
     };
   }
   const trackingId = makeRequestId('DRV');
+  const nowIso = new Date().toISOString();
   try {
     const cleanPatch: Record<string, unknown> = { updatedAt: serverTimestamp() };
     if (patch.date !== undefined) cleanPatch.date = patch.date;
@@ -1384,7 +1441,31 @@ export async function updateDrivingPracticeConnectedRepo(
     if (patch.instructorName !== undefined) cleanPatch.instructorName = patch.instructorName;
     if (patch.vehicleLabel !== undefined) cleanPatch.vehicleLabel = patch.vehicleLabel;
     if (patch.instructorNote !== undefined) cleanPatch.instructorNote = patch.instructorNote;
-    if (patch.status !== undefined) cleanPatch.status = patch.status;
+    if (patch.status !== undefined) {
+      cleanPatch.status = patch.status;
+      if (patch.status === 'cancel_requested') {
+        cleanPatch.cancelRequestedByUid = userUid;
+        cleanPatch.cancelRequestedAtIso = nowIso;
+      }
+      const prevHist = Array.isArray(patch.existingHistory) ? patch.existingHistory : [];
+      cleanPatch.statusHistory = [
+        ...prevHist,
+        {
+          atIso: nowIso,
+          actorUid: userUid,
+          status: patch.status,
+          note:
+            patch.historyNote ||
+            (patch.status === 'cancel_requested'
+              ? 'Học viên gửi yêu cầu hủy lịch chính thức'
+              : patch.status === 'cancelled'
+              ? 'Học viên hủy lịch tự lập'
+              : patch.status === 'completed'
+              ? 'Học viên đánh dấu hoàn thành lịch tự lập'
+              : 'Cập nhật lịch thực hành'),
+        },
+      ].slice(-25);
+    }
     await updateDoc(doc(db, 'drivingPracticeBookings', bookingId), cleanPatch);
     return {
       ok: true,
@@ -1392,7 +1473,10 @@ export async function updateDrivingPracticeConnectedRepo(
       status: 'success',
       data: true,
       requestId: trackingId,
-      message: 'Đã cập nhật lịch thực hành trên Firestore.',
+      message:
+        patch.status === 'cancel_requested'
+          ? 'Đã gửi yêu cầu hủy lịch trên Firestore (giữ nguyên lịch sử chờ trung tâm xử lý).'
+          : 'Đã cập nhật lịch thực hành trên Firestore.',
     };
   } catch (err) {
     const info = describeFirestoreErr(err);
@@ -1409,11 +1493,25 @@ export async function updateDrivingPracticeConnectedRepo(
   }
 }
 
-/** Delete a learner's driving practice booking from Firestore. */
+/**
+ * Delete a learner's SELF-PLAN driving practice booking from Firestore.
+ * Guard: Official bookings (`booking_request` / `center_confirmed`) CANNOT be deleted by learners.
+ */
 export async function deleteDrivingPracticeConnectedRepo(
   userUid: string | null,
-  bookingId: string
+  bookingId: string,
+  currentBookingKind: 'self_plan' | 'booking_request' | 'center_confirmed' = 'self_plan'
 ): Promise<RepositoryResult<boolean>> {
+  if (currentBookingKind !== 'self_plan') {
+    return {
+      ok: false,
+      mode: userUid && isSignedInVerified() ? 'connected' : 'sandbox',
+      status: 'failed',
+      data: false,
+      errorCode: 'OFFICIAL_BOOKING_DELETE_FORBIDDEN',
+      message: 'Không thể xóa trực tiếp lịch chính thức / yêu cầu đã gửi. Vui lòng dùng nút "Yêu cầu hủy" để lưu lịch sử.',
+    };
+  }
   if (!userUid || !isSignedInVerified()) {
     return {
       ok: false,
@@ -1432,7 +1530,7 @@ export async function deleteDrivingPracticeConnectedRepo(
       status: 'success',
       data: true,
       requestId: trackingId,
-      message: 'Đã xóa lịch thực hành trên Firestore.',
+      message: 'Đã xóa lịch tự lập trên Firestore.',
     };
   } catch (err) {
     const info = describeFirestoreErr(err);

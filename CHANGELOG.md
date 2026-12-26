@@ -1,5 +1,29 @@
 # Changelog — Học Hành Asia
 
+## `v12.0.0-rc1` (2026-12-25) — V11.1–V12.0: JDK 25 CI, Redis Wired to All 4 AI APIs, Booking & Tenant Isolation Hardening (Pilot Launch Candidate)
+
+### P0 — CI/CD Final Fix
+- Nâng `.github/workflows/ci.yml` từ Java 21 lên **Java 25** (temurin) đáp ứng yêu cầu JDK 25+ của `firebase-tools`.
+- Cố định **Bun `1.4.5 --frozen-lockfile`**, **Node `22.14.0`** và `FIREBASE_EMULATOR_FAIL_ON_SKIP=true` cho `bun run test:rules`.
+
+### P0 — Security Hardening & Tenant Isolation
+- **`drivingPracticeBookings` (`firestore.rules`, `connectedMarketplaceService.ts`, `DrivingAcademyHub.tsx`, `src/types/education.ts`):** khóa bất biến `bookingKind` và `institutionId` với học viên; chỉ cho xóa trực tiếp `self_plan`; lịch chính thức (`booking_request`/`center_confirmed`) bắt buộc luồng `cancel_requested` (lưu `cancelRequestedByUid`, `cancelRequestedAtIso`, `statusHistory`); bổ sung quyền quản lý đúng phạm vi `institutionId` cho `school_manager`.
+- **Dry-Run Snapshot Isolation (`DataQualityCenterPanel.tsx` & `AdminCms.tsx`):** đổi sang `readScopedStorage`/`writeScopedStorage` khóa theo `userUid + tenantId`, tự xóa trắng khi đăng xuất/đổi tài khoản.
+- **Adversarial Rules Tests (`firestore.rules.test.ts`):** cập nhật thông báo JDK 25+, bổ sung static & live emulator assertions cho `drivingPracticeBookings` (chặn giả mạo `bookingKind`, chặn xóa lịch chính thức, cho phép `cancel_requested`, chặn/cho phép `school_manager` khác/cùng tenant).
+
+### P0 — Distributed Rate Limiter & Environment Separation
+- **`src/server/sharedHandlers.ts`:** đấu nối thật `await checkDistributedRateLimit(...)` (Upstash Redis atomic `INCR` + `EXPIRE NX`) vào **cả 4 AI API handlers**, gắn header `Retry-After` + `X-RateLimit-Mode` khi `429`, tách rõ `configured_unverified` vs `connected` vs `degraded_fallback` và `pilotStage: "pilot_launch_candidate"` trên `/api/health`.
+- **`src/utils/envConfig.ts` & `src/firebase.ts`:** hỗ trợ tách 3 môi trường `sandbox` / `staging` / `production` qua `VITE_APP_ENV` và optional `VITE_FIREBASE_*` overrides (fallback an toàn về `firebase-applet-config.json`).
+
+### P1 — URL Safety & Map Provider Adapter
+- **`src/utils/appRouting.ts`:** bọc `safeDecodeSegment` (`try/catch`) cho cả 4 lệnh `decodeURIComponent`, trả sạch `not-found` (404) khi URL mã hóa lỗi.
+- **`src/utils/mapProviderAdapter.ts`:** adapter trung thực (`osm_leaflet_default` vs `google_maps_configured`), kiểm tra tọa độ chặt và không bao giờ giả lập tọa độ.
+
+### Verification (`v12.0.0-rc1`)
+- `tsc --noEmit` 0 lỗi, `compile_applet` PASS, `bun run test` **34/34 PASS**, `bunx eslint firestore.rules` exit 0, `firestore.rules.test.ts` 1 static PASS / 1 live SKIP (`NO_JAVA`), `vite build` **`2.25s`** (entry **`542.34 kB` / `121.46 kB` gzip**). Vẫn khóa **8 cờ thương mại hóa = `false`** và **chưa tuyên bố `Production Ready`**.
+
+---
+
 ## `v11.0.0-rc1` (2026-12-25) — V10.1–V11.0: Bun CI/CD, P0 Business Fixes, 6 Dedicated Hubs, 404 & One-Time Setup
 
 ### P0 — CI/CD & Package Manager Alignment

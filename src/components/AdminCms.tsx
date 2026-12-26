@@ -992,6 +992,8 @@ export default function AdminCms({
             <DataQualityCenterPanel
               courses={cmsCourses.length > 0 ? cmsCourses : portalCourses}
               institutions={institutions}
+              userUid={user?.uid || null}
+              tenantId={effectiveRole.managedInstitutionId || 'platform'}
             />
           )}
 

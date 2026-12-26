@@ -996,6 +996,13 @@ export interface DrivingSimulationScenario {
   version: string;
 }
 
+export interface DrivingBookingHistoryEntry {
+  atIso: string;
+  actorUid: string;
+  status: 'scheduled' | 'cancel_requested' | 'completed' | 'cancelled';
+  note?: string;
+}
+
 export interface DrivingPracticeBooking {
   id: string;
   licenseCode: string;
@@ -1003,8 +1010,14 @@ export interface DrivingPracticeBooking {
   timeSlot: string;
   hours: number;
   centerName: string;
+  institutionId?: string;
   instructorNote?: string;
-  status: 'scheduled' | 'completed' | 'cancelled';
+  status: 'scheduled' | 'cancel_requested' | 'completed' | 'cancelled';
+  cancelRequestedByUid?: string;
+  cancelRequestedAtIso?: string;
+  handledByUid?: string;
+  handledAtIso?: string;
+  statusHistory?: DrivingBookingHistoryEntry[];
   createdAtIso: string;
 }
 

@@ -372,12 +372,49 @@ export default function DrivingAcademyHub({
   const handleCancelBooking = async (b: ExtendedBooking) => {
     if (inFlightPracticeRef.current) return;
     inFlightPracticeRef.current = true;
+    const isSelfPlan = (b.bookingKind || 'self_plan') === 'self_plan';
+    const nextStatus = isSelfPlan ? 'cancelled' : 'cancel_requested';
+    const nowIso = new Date().toISOString();
+    const nextHistory = [
+      ...(Array.isArray(b.statusHistory) ? b.statusHistory : []),
+      {
+        atIso: nowIso,
+        actorUid: userUid || 'local',
+        status: nextStatus as ExtendedBooking['status'],
+        note: isSelfPlan ? 'Học viên hủy lịch tự lập' : 'Học viên gửi yêu cầu hủy lịch chính thức',
+      },
+    ].slice(-25);
     try {
-      persistBookings(bookings.map((item) => (item.id === b.id ? { ...item, status: 'cancelled' } : item)));
-      const res = await updateDrivingPracticeConnectedRepo(userUid, b.id, b.bookingKind || 'self_plan', {
-        status: 'cancelled',
-      });
-      setPracticeSyncNotice(res.ok ? 'Đã hủy lịch thực hành trên Firestore.' : `Đã hủy cục bộ. ${res.message}`);
+      persistBookings(
+        bookings.map((item) =>
+          item.id === b.id
+            ? {
+                ...item,
+                status: nextStatus,
+                ...(nextStatus === 'cancel_requested'
+                  ? { cancelRequestedByUid: userUid || 'local', cancelRequestedAtIso: nowIso }
+                  : {}),
+                statusHistory: nextHistory,
+              }
+            : item
+        )
+      );
+      const res = await updateDrivingPracticeConnectedRepo(
+        userUid,
+        b.id,
+        b.bookingKind || 'self_plan',
+        {
+          status: nextStatus,
+          existingHistory: b.statusHistory,
+        }
+      );
+      setPracticeSyncNotice(
+        res.ok
+          ? res.message
+          : nextStatus === 'cancel_requested'
+          ? `Đã lưu yêu cầu hủy cục bộ (chưa đồng bộ trung tâm). ${res.message}`
+          : `Đã hủy cục bộ. ${res.message}`
+      );
     } finally {
       inFlightPracticeRef.current = false;
     }
@@ -385,10 +422,16 @@ export default function DrivingAcademyHub({
 
   const handleDeleteBooking = async (b: ExtendedBooking) => {
     if (inFlightPracticeRef.current) return;
+    if ((b.bookingKind || 'self_plan') !== 'self_plan') {
+      setPracticeSyncNotice(
+        'Không thể xóa trực tiếp lịch chính thức / yêu cầu đã gửi. Vui lòng dùng nút "Yêu cầu hủy" để lưu lịch sử.'
+      );
+      return;
+    }
     inFlightPracticeRef.current = true;
     try {
       persistBookings(bookings.filter((item) => item.id !== b.id));
-      const res = await deleteDrivingPracticeConnectedRepo(userUid, b.id);
+      const res = await deleteDrivingPracticeConnectedRepo(userUid, b.id, b.bookingKind || 'self_plan');
       if (res.mode === 'connected') {
         setPracticeSyncNotice(res.message);
       }
@@ -980,6 +1023,11 @@ export default function DrivingAcademyHub({
                               ? 'Yêu cầu đặt lịch'
                               : 'Lịch tự lập'}
                           </span>
+                          {b.status === 'cancel_requested' && (
+                            <span className="px-2 py-0.5 rounded font-medium bg-orange-50 text-orange-800 border border-orange-200">
+                              Chờ trung tâm duyệt hủy
+                            </span>
+                          )}
                           {b.status === 'cancelled' && (
                             <span className="px-2 py-0.5 rounded font-medium bg-red-50 text-red-700 border border-red-200">
                               Đã hủy
@@ -1001,6 +1049,20 @@ export default function DrivingAcademyHub({
                         )}
                         {b.instructorNote && (
                           <div className="text-xs text-[#475569] mt-0.5">{b.instructorNote}</div>
+                        )}
+                        {(b.cancelRequestedAtIso || b.handledByUid || (b.statusHistory && b.statusHistory.length > 0)) && (
+                          <div className="text-[11px] text-[#64748B] mt-1">
+                            {b.cancelRequestedAtIso && (
+                              <span>
+                                Yêu cầu hủy lúc {new Date(b.cancelRequestedAtIso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
+                                {b.handledByUid ? ' · ' : ''}
+                              </span>
+                            )}
+                            {b.handledByUid && <span>Người xử lý: {b.handledByUid}</span>}
+                            {!b.cancelRequestedAtIso && !b.handledByUid && b.statusHistory && b.statusHistory.length > 0 && (
+                              <span>Lịch sử: {b.statusHistory.length} mốc cập nhật</span>
+                            )}
+                          </div>
                         )}
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -1038,10 +1100,16 @@ export default function DrivingAcademyHub({
                             <button
                               type="button"
                               onClick={() => void handleCancelBooking(b)}
-                              aria-label="Hủy buổi tập"
-                              className="p-2 text-[#B45309] hover:bg-amber-50 rounded-md cursor-pointer"
+                              aria-label={isSelfPlan ? 'Hủy buổi tập' : 'Yêu cầu hủy buổi tập chính thức'}
+                              title={isSelfPlan ? 'Hủy lịch tự lập' : 'Gửi yêu cầu hủy (giữ lịch sử cho trung tâm)'}
+                              className={`inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium rounded-md cursor-pointer ${
+                                isSelfPlan
+                                  ? 'text-[#B45309] hover:bg-amber-50'
+                                  : 'text-orange-800 bg-orange-50 border border-orange-200 hover:bg-orange-100'
+                              }`}
                             >
                               <XCircle className="w-3.5 h-3.5" />
+                              {!isSelfPlan && <span>Yêu cầu hủy</span>}
                             </button>
                           </>
                         )}
@@ -1063,14 +1131,17 @@ export default function DrivingAcademyHub({
                         >
                           <Calendar className="w-4 h-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteBooking(b)}
-                          aria-label="Xóa buổi tập"
-                          className="p-2 text-[#64748B] hover:text-[#DC2626] rounded-md cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {isSelfPlan && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteBooking(b)}
+                            aria-label="Xóa lịch tự lập"
+                            title="Chỉ xóa trực tiếp được lịch tự lập cá nhân"
+                            className="p-2 text-[#64748B] hover:text-[#DC2626] rounded-md cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   );

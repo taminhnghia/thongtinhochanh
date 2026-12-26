@@ -67,24 +67,37 @@ export function parseAppRoute(
     if (clean === '/cong-truong' || clean === '/gian-hang') {
       return { view: 'storefront', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
     }
+    const safeDecodeSegment = (segment: string): string | null => {
+      try {
+        const decoded = decodeURIComponent(segment).trim();
+        return decoded.length > 0 ? decoded : null;
+      } catch {
+        return null;
+      }
+    };
+
     const storefrontMatch = clean.match(/^\/(?:cong-truong|gian-hang)\/([^/]+)$/);
     if (storefrontMatch) {
-      const id = decodeURIComponent(storefrontMatch[1]).trim();
+      const id = safeDecodeSegment(storefrontMatch[1]);
+      if (!id) return null;
       return { view: 'storefront', entityId: id, schoolId: id, programId: null, cohortId: null, legacyHash };
     }
     const schoolMatch = clean.match(/^\/truong\/([^/]+)$/);
     if (schoolMatch) {
-      const id = decodeURIComponent(schoolMatch[1]).trim();
+      const id = safeDecodeSegment(schoolMatch[1]);
+      if (!id) return null;
       return { view: 'school', entityId: id, schoolId: id, programId: null, cohortId: null, legacyHash };
     }
     const programMatch = clean.match(/^\/chuong-trinh\/([^/]+)$/);
     if (programMatch) {
-      const id = decodeURIComponent(programMatch[1]).trim();
+      const id = safeDecodeSegment(programMatch[1]);
+      if (!id) return null;
       return { view: 'program', entityId: id, schoolId: null, programId: id, cohortId: null, legacyHash };
     }
     const cohortMatch = clean.match(/^\/dot\/([^/]+)$/);
     if (cohortMatch) {
-      const id = decodeURIComponent(cohortMatch[1]).trim();
+      const id = safeDecodeSegment(cohortMatch[1]);
+      if (!id) return null;
       return { view: 'cohort', entityId: id, schoolId: null, programId: null, cohortId: id, legacyHash };
     }
     return null;

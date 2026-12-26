@@ -20,7 +20,7 @@ import type { PartnerPlanTier } from '../types/education';
 import { sanitizeNaturalSearchResult } from '../utils/naturalSearchParser';
 import { checkPlanEntitlement } from '../utils/partnerPlans';
 
-export const APP_RELEASE_TAG = 'v11.0.0-rc1';
+export const APP_RELEASE_TAG = 'v12.0.0-rc1';
 
 export function makeServerRequestId(prefix = 'API'): string {
   return `${prefix}-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).toUpperCase().slice(2, 6)}`;
@@ -110,25 +110,47 @@ export function checkRateLimit(
   return { allowed: true, retryAfterSec: 0 };
 }
 
+export type RedisRuntimeStatus =
+  | 'not_configured'
+  | 'configured_unverified'
+  | 'connected'
+  | 'degraded_fallback';
+
+let lastRedisRuntimeStatus: RedisRuntimeStatus | null = null;
+
 export function resetRateLimitsForTest(): void {
   rateBuckets.clear();
+  lastRedisRuntimeStatus = null;
 }
 
 export function getRateLimiterMode(): 'upstash_redis_configured' | 'in_memory_instance' {
   const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
   const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
-  return url && token ? 'upstash_redis_configured' : 'in_memory_instance';
+  return url && token && /^https:\/\//i.test(url) ? 'upstash_redis_configured' : 'in_memory_instance';
+}
+
+export function getRedisRuntimeStatus(): RedisRuntimeStatus {
+  if (getRateLimiterMode() !== 'upstash_redis_configured') {
+    return 'not_configured';
+  }
+  return lastRedisRuntimeStatus || 'configured_unverified';
 }
 
 /**
- * Distributed-ready rate limiter (Upstash Redis REST when configured; safe fallback to in-memory sliding window).
- * Never logs tokens or secret URLs.
+ * Distributed-ready atomic rate limiter (Upstash Redis REST INCR + EXPIRE NX pipeline when configured;
+ * safe fallback to in-memory sliding window if unconfigured or transiently unavailable).
+ * Never confuses "configured" with "connected", and never logs tokens or secret URLs.
  */
 export async function checkDistributedRateLimit(
   bucketKey: string,
   maxRequests: number,
-  windowMs: number
-): Promise<{ allowed: boolean; retryAfterSec: number; mode: 'upstash_redis' | 'in_memory_instance' }> {
+  windowMs: number,
+  fetchImpl: typeof fetch = fetch
+): Promise<{
+  allowed: boolean;
+  retryAfterSec: number;
+  mode: 'upstash_redis' | 'in_memory_fallback' | 'in_memory_instance';
+}> {
   const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
   const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
   const windowSec = Math.max(1, Math.ceil(windowMs / 1000));
@@ -139,7 +161,7 @@ export async function checkDistributedRateLimit(
       const timer = setTimeout(() => controller.abort(), 1500);
       try {
         const safeKey = `hha:rl:${bucketKey.replace(/[^a-zA-Z0-9:_.-]/g, '_')}`;
-        const res = await fetch(`${url.replace(/\/+$/, '')}/pipeline`, {
+        const res = await fetchImpl(`${url.replace(/\/+$/, '')}/pipeline`, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${token}`,
@@ -154,7 +176,8 @@ export async function checkDistributedRateLimit(
         if (res.ok) {
           const data = (await res.json()) as Array<{ result?: number }>;
           const count = Number(data?.[0]?.result ?? 1);
-          if (Number.isFinite(count)) {
+          if (Number.isFinite(count) && count >= 1) {
+            lastRedisRuntimeStatus = 'connected';
             return {
               allowed: count <= maxRequests,
               retryAfterSec: count <= maxRequests ? 0 : windowSec,
@@ -162,14 +185,18 @@ export async function checkDistributedRateLimit(
             };
           }
         }
+        lastRedisRuntimeStatus = 'degraded_fallback';
       } finally {
         clearTimeout(timer);
       }
     } catch {
-      // Safe fallback to in-memory sliding window when Redis endpoint is transiently unreachable
+      lastRedisRuntimeStatus = 'degraded_fallback';
     }
+    const fallbackLocal = checkRateLimit(bucketKey, maxRequests, windowMs);
+    return { ...fallbackLocal, mode: 'in_memory_fallback' };
   }
 
+  lastRedisRuntimeStatus = null;
   const local = checkRateLimit(bucketKey, maxRequests, windowMs);
   return { ...local, mode: 'in_memory_instance' };
 }
@@ -295,7 +322,8 @@ export function handleHealthCheck(
     body: {
       status: 'ok',
       version: APP_RELEASE_TAG,
-      pilotStage: 'operational_rc',
+      pilotStage: 'pilot_launch_candidate',
+      environment: process.env.VITE_APP_ENV?.trim() || process.env.NODE_ENV || 'development',
       source,
       requestId: reqId,
       serverNowIso: new Date().toISOString(),
@@ -303,6 +331,7 @@ export function handleHealthCheck(
       aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
       livePaymentsEnabled: false,
       rateLimiterMode: getRateLimiterMode(),
+      rateLimiterRuntimeStatus: getRedisRuntimeStatus(),
       uptimeSec: typeof process !== 'undefined' && typeof process.uptime === 'function'
         ? Math.floor(process.uptime())
         : 0,
@@ -528,11 +557,11 @@ const SKILL_GAP_SCHEMA = {
 };
 
 export async function handleAiSkillGap(rawBody: unknown, clientKey: string): Promise<HandlerResult> {
-  const rl = checkRateLimit(`skill-gap:${clientKey}`, 10, 60_000);
+  const rl = await checkDistributedRateLimit(`skill-gap:${clientKey}`, 10, 60_000);
   if (!rl.allowed) {
     return {
       status: 429,
-      headers: { 'Retry-After': String(rl.retryAfterSec) },
+      headers: { 'Retry-After': String(rl.retryAfterSec), 'X-RateLimit-Mode': rl.mode },
       body: { error: `Quá giới hạn yêu cầu. Vui lòng thử lại sau ${rl.retryAfterSec} giây.` },
     };
   }
@@ -641,11 +670,11 @@ export async function handleAiSkillGap(rawBody: unknown, clientKey: string): Pro
 }
 
 export async function handleAiMockInterview(rawBody: unknown, clientKey: string): Promise<HandlerResult> {
-  const rl = checkRateLimit(`mock-interview:${clientKey}`, 10, 60_000);
+  const rl = await checkDistributedRateLimit(`mock-interview:${clientKey}`, 10, 60_000);
   if (!rl.allowed) {
     return {
       status: 429,
-      headers: { 'Retry-After': String(rl.retryAfterSec) },
+      headers: { 'Retry-After': String(rl.retryAfterSec), 'X-RateLimit-Mode': rl.mode },
       body: { error: `Quá giới hạn yêu cầu. Vui lòng thử lại sau ${rl.retryAfterSec} giây.` },
     };
   }
@@ -818,11 +847,11 @@ const NATURAL_SEARCH_SCHEMA = {
 };
 
 export async function handleAiNaturalSearch(rawBody: unknown, clientKey: string): Promise<HandlerResult> {
-  const rl = checkRateLimit(`natural-search:${clientKey}`, 20, 60_000);
+  const rl = await checkDistributedRateLimit(`natural-search:${clientKey}`, 20, 60_000);
   if (!rl.allowed) {
     return {
       status: 429,
-      headers: { 'Retry-After': String(rl.retryAfterSec) },
+      headers: { 'Retry-After': String(rl.retryAfterSec), 'X-RateLimit-Mode': rl.mode },
       body: { error: `Quá giới hạn yêu cầu. Vui lòng thử lại sau ${rl.retryAfterSec} giây.` },
     };
   }
@@ -920,11 +949,11 @@ const LEARNING_NAVIGATOR_SCHEMA = {
 };
 
 export async function handleAiLearningNavigator(rawBody: unknown, clientKey: string): Promise<HandlerResult> {
-  const rl = checkRateLimit(`learning-navigator:${clientKey}`, 12, 60_000);
+  const rl = await checkDistributedRateLimit(`learning-navigator:${clientKey}`, 12, 60_000);
   if (!rl.allowed) {
     return {
       status: 429,
-      headers: { 'Retry-After': String(rl.retryAfterSec) },
+      headers: { 'Retry-After': String(rl.retryAfterSec), 'X-RateLimit-Mode': rl.mode },
       body: { error: `Quá giới hạn yêu cầu. Vui lòng thử lại sau ${rl.retryAfterSec} giây.` },
     };
   }

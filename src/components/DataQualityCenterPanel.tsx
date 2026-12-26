@@ -1,7 +1,8 @@
 import { AlertTriangle, CheckCircle2, Database, FileSpreadsheet, History, RotateCcw } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { CourseProgram, Institution } from '../types/education';
 import type { CsvImportPreviewRow, DataGovernanceStatus } from '../types/v8Types';
+import { readScopedStorage, writeScopedStorage } from '../utils/accountStorage';
 import {
   buildDataQualityReport,
   countUniqueEligibilityStats,
@@ -13,11 +14,13 @@ import {
 } from '../utils/dataQuality';
 import { getTodayVnIsoDate } from '../utils/vnDateTime';
 
-const DRY_RUN_HISTORY_STORAGE_KEY = 'hha_cms_import_dryrun_history_v1';
+const DRY_RUN_HISTORY_BASE_KEY = 'hha_cms_import_dryrun_history_v2';
 
 interface DataQualityCenterPanelProps {
   courses: CourseProgram[];
   institutions: Institution[];
+  userUid?: string | null;
+  tenantId?: string | null;
 }
 
 const STATUS_LABELS: Record<DataGovernanceStatus, string> = {
@@ -47,9 +50,19 @@ const DEFAULT_JSON_SAMPLE = JSON.stringify(
   2
 );
 
+function buildScopeToken(userUid?: string | null, tenantId?: string | null): string | null {
+  if (!userUid || !userUid.trim()) return null;
+  const cleanUid = userUid.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  const cleanTenant = (tenantId || 'platform').trim().replace(/[^a-zA-Z0-9_-]/g, '') || 'platform';
+  if (!cleanUid) return null;
+  return `${cleanUid}__tenant__${cleanTenant}`;
+}
+
 export default function DataQualityCenterPanel({
   courses,
   institutions,
+  userUid = null,
+  tenantId = 'platform',
 }: DataQualityCenterPanelProps) {
   const todayIso = getTodayVnIsoDate();
   const report = useMemo(
@@ -62,23 +75,29 @@ export default function DataQualityCenterPanel({
     [courses, institutions, todayIso]
   );
 
+  const scopeToken = useMemo(() => buildScopeToken(userUid, tenantId), [userUid, tenantId]);
+
   const [importFormat, setImportFormat] = useState<'csv' | 'json'>('csv');
   const [importText, setImportText] = useState(DEFAULT_CSV_SAMPLE);
   const [titleCol, setTitleCol] = useState('title');
   const [institutionCol, setInstitutionCol] = useState('institutionId');
   const [tuitionCol, setTuitionCol] = useState('tuitionVnd');
   const [startDateCol, setStartDateCol] = useState('startDate');
-  const [snapshots, setSnapshots] = useState<ImportDryRunSnapshot[]>(() => {
-    try {
-      if (typeof window === 'undefined') return [];
-      const raw = window.localStorage.getItem(DRY_RUN_HISTORY_STORAGE_KEY);
-      if (!raw) return [];
-      const parsedHist = JSON.parse(raw) as unknown;
-      return Array.isArray(parsedHist) ? (parsedHist.slice(0, 20) as ImportDryRunSnapshot[]) : [];
-    } catch {
-      return [];
+  const [snapshots, setSnapshots] = useState<ImportDryRunSnapshot[]>([]);
+
+  useEffect(() => {
+    if (!scopeToken || typeof window === 'undefined') {
+      setSnapshots([]);
+      return;
     }
-  });
+    const loaded = readScopedStorage<ImportDryRunSnapshot[]>(
+      window.localStorage,
+      DRY_RUN_HISTORY_BASE_KEY,
+      scopeToken,
+      []
+    );
+    setSnapshots(Array.isArray(loaded) ? loaded.slice(0, 20) : []);
+  }, [scopeToken]);
 
   const parsed = useMemo(() => {
     if (importFormat === 'json') return parseJsonImportText(importText);
@@ -104,15 +123,11 @@ export default function DataQualityCenterPanel({
   };
 
   const handleSaveSnapshot = () => {
-    if (previewRows.length === 0) return;
+    if (previewRows.length === 0 || !scopeToken || typeof window === 'undefined') return;
     const snap = createImportDryRunSnapshot(importFormat, previewRows, importText);
     setSnapshots((prev) => {
       const next = [snap, ...prev].slice(0, 20);
-      try {
-        window.localStorage.setItem(DRY_RUN_HISTORY_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore quota errors on local audit cache
-      }
+      writeScopedStorage(window.localStorage, DRY_RUN_HISTORY_BASE_KEY, scopeToken, next);
       return next;
     });
   };

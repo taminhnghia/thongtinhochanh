@@ -27,12 +27,19 @@ import {
   checkDistributedRateLimit,
   checkRateLimit,
   getRateLimiterMode,
+  getRedisRuntimeStatus,
   handleCatalogTime,
   handleHealthCheck,
   handlePartnerEntitlement,
   handleTaxonomy,
   resetRateLimitsForTest,
 } from '../src/server/sharedHandlers';
+import { resolveAppEnvironment, validateEnvironmentConfig } from '../src/utils/envConfig';
+import {
+  buildExternalDirectionsUrl,
+  hasValidCoordinates,
+  resolveMapProviderStatus,
+} from '../src/utils/mapProviderAdapter';
 import {
   addDaysVnIsoDate,
   formatVnDisplayDate,
@@ -1102,12 +1109,13 @@ test('v8.3 booking interval overlap, 30-min atomic bucket lock collision, multi-
   assert.equal(isBookingExpiredInVn('2026-12-23', '14:00-16:00', fixedNow), false);
 });
 
-test('v8.6–v8.7 /api/health non-sensitive payload, zero-fake pilot KPIs & module inventory audit', () => {
+test('v8.6–v12.0 /api/health non-sensitive payload, zero-fake pilot KPIs & module inventory audit', () => {
   const health = handleHealthCheck('vercel_serverless', 'HLTH-TEST-1');
   assert.equal(health.status, 200);
   const body = health.body as Record<string, unknown>;
   assert.equal(body.status, 'ok');
-  assert.equal(body.version, 'v11.0.0-rc1');
+  assert.equal(body.version, 'v12.0.0-rc1');
+  assert.equal(body.pilotStage, 'pilot_launch_candidate');
   assert.equal(body.livePaymentsEnabled, false);
   assert.equal(body.requestId, 'HLTH-TEST-1');
   assert.equal('GEMINI_API_KEY' in body, false);
@@ -1295,6 +1303,7 @@ test('v11.0.0-rc1 distributed rate limiter adapter reports honest mode & falls b
 
   try {
     assert.equal(getRateLimiterMode(), 'in_memory_instance');
+    assert.equal(getRedisRuntimeStatus(), 'not_configured');
     const r1 = await checkDistributedRateLimit('test-v11-rl', 1, 10_000);
     assert.equal(r1.allowed, true);
     assert.equal(r1.mode, 'in_memory_instance');
@@ -1305,6 +1314,102 @@ test('v11.0.0-rc1 distributed rate limiter adapter reports honest mode & falls b
     if (prevToken !== undefined) process.env.UPSTASH_REDIS_REST_TOKEN = prevToken;
     resetRateLimitsForTest();
   }
+});
+
+test('v12.0.0-rc1 mock Upstash Redis atomic INCR/EXPIRE NX pipeline, 429 retryAfter, configured_unverified vs connected & outage fallback', async () => {
+  resetRateLimitsForTest();
+  const prevUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const prevToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  process.env.UPSTASH_REDIS_REST_URL = 'https://mock-redis.example.test';
+  process.env.UPSTASH_REDIS_REST_TOKEN = 'mock-token';
+
+  try {
+    // Before any successful call, runtime status must stay configured_unverified (NOT connected)
+    assert.equal(getRateLimiterMode(), 'upstash_redis_configured');
+    assert.equal(getRedisRuntimeStatus(), 'configured_unverified');
+
+    let redisCounter = 0;
+    let lastBody = '';
+    const okFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      redisCounter += 1;
+      lastBody = String(init?.body || '');
+      return new Response(JSON.stringify([{ result: redisCounter }, { result: 1 }]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const first = await checkDistributedRateLimit('ai:test-user', 1, 60_000, okFetch);
+    assert.equal(first.allowed, true);
+    assert.equal(first.mode, 'upstash_redis');
+    assert.equal(getRedisRuntimeStatus(), 'connected');
+    assert.ok(lastBody.includes('"INCR"') && lastBody.includes('"EXPIRE"') && lastBody.includes('"NX"'));
+
+    const second = await checkDistributedRateLimit('ai:test-user', 1, 60_000, okFetch);
+    assert.equal(second.allowed, false);
+    assert.equal(second.mode, 'upstash_redis');
+    assert.equal(second.retryAfterSec, 60);
+
+    // Outage simulation -> must fall back safely and report degraded_fallback
+    const failFetch = (async () => {
+      throw new Error('ECONNRESET');
+    }) as typeof fetch;
+    const degraded = await checkDistributedRateLimit('ai:outage-user', 2, 10_000, failFetch);
+    assert.equal(degraded.allowed, true);
+    assert.equal(degraded.mode, 'in_memory_fallback');
+    assert.equal(getRedisRuntimeStatus(), 'degraded_fallback');
+  } finally {
+    if (prevUrl !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevUrl;
+    else delete process.env.UPSTASH_REDIS_REST_URL;
+    if (prevToken !== undefined) process.env.UPSTASH_REDIS_REST_TOKEN = prevToken;
+    else delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    resetRateLimitsForTest();
+  }
+});
+
+test('v12.0.0-rc1 malformed URL safe decodeURIComponent guard, envConfig separation & mapProviderAdapter honesty', () => {
+  // Malformed percent encoding must NOT throw URIError — must return clean not-found (404)
+  assert.equal(parseAppRoute('/truong/%E0%A4%A', '').view, 'not-found');
+  assert.equal(parseAppRoute('/chuong-trinh/%ZZ', '').view, 'not-found');
+  assert.equal(parseAppRoute('/dot/%E0%A4%A', '').view, 'not-found');
+  assert.equal(parseAppRoute('/cong-truong/%E0%A4%A', '').view, 'not-found');
+  assert.equal(parseAppRoute('/truong/ueh%2Dhcm', '').entityId, 'ueh-hcm');
+
+  // Environment separation helper
+  assert.equal(resolveAppEnvironment('sandbox'), 'sandbox');
+  assert.equal(resolveAppEnvironment('staging'), 'staging');
+  assert.equal(resolveAppEnvironment('production'), 'production');
+  assert.equal(resolveAppEnvironment('unknown'), 'sandbox');
+
+  const partial = validateEnvironmentConfig({
+    VITE_APP_ENV: 'production',
+    VITE_FIREBASE_API_KEY: 'only-one-key',
+  });
+  assert.equal(partial.environment, 'production');
+  assert.equal(partial.firebaseOverrideActive, false);
+  assert.equal(partial.hasErrors, false);
+  assert.ok(partial.warnings.length >= 2);
+
+  const fullOverride = validateEnvironmentConfig({
+    VITE_APP_ENV: 'staging',
+    VITE_FIREBASE_API_KEY: 'k',
+    VITE_FIREBASE_AUTH_DOMAIN: 'd',
+    VITE_FIREBASE_PROJECT_ID: 'p',
+    VITE_FIREBASE_APP_ID: 'a',
+    VITE_GOOGLE_MAPS_API_KEY: 'gmap-key',
+  });
+  assert.equal(fullOverride.firebaseOverrideActive, true);
+  assert.equal(fullOverride.mapsProvider, 'google_maps_configured');
+
+  // Map provider adapter never fakes coordinates
+  assert.equal(resolveMapProviderStatus('').provider, 'osm_leaflet_default');
+  assert.equal(resolveMapProviderStatus('demo-key').provider, 'google_maps_configured');
+  assert.equal(hasValidCoordinates({ lat: 0, lng: 0 }), false);
+  assert.equal(hasValidCoordinates({ lat: 99, lng: 106 }), false);
+  assert.equal(hasValidCoordinates({ lat: 10.77, lng: 106.69 }), true);
+  assert.equal(buildExternalDirectionsUrl({ lat: 0, lng: 0 }), null);
+  assert.ok(buildExternalDirectionsUrl({ lat: 10.77, lng: 106.69 }, 'osm_leaflet_default')?.includes('openstreetmap.org'));
+  assert.ok(buildExternalDirectionsUrl({ lat: 10.77, lng: 106.69 }, 'google_maps_configured')?.includes('google.com/maps'));
 });
 
 

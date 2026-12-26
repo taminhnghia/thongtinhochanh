@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v11.0.0-rc1';
+export const APP_VERSION = 'v12.0.0-rc1';
 export const APP_RELEASE_DATE = '25/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v12.0.0-rc1',
+    date: '25/12/2026',
+    summary: 'Học Hành Asia V11.1–V12.0 (Pilot Launch Candidate — chưa tuyên bố Production Ready): Nâng GitHub Actions CI từ Java 21 lên Java 25 (đáp ứng firebase-tools yêu cầu JDK 25+) với Bun 1.4.5 --frozen-lockfile và Node 22.14.0; đấu nối thật Upstash Redis distributed rate limiter (atomic INCR + EXPIRE NX) vào toàn bộ 4 AI API handlers kèm tách rõ trạng thái configured vs connected trên /api/health và trả header Retry-After / X-RateLimit-Mode khi 429; siết chặt drivingPracticeBookings (khóa bất biến bookingKind, cấm học viên xóa lịch chính thức, bắt buộc luồng cancel_requested lưu lịch sử & người xử lý, cấp quyền quản lý đúng tenant school_manager); cô lập lịch sử Dry-Run import trong DataQualityCenterPanel theo userUid + tenantId; bổ sung tách 3 môi trường sandbox/staging/production (src/utils/envConfig.ts & optional VITE_FIREBASE_* override trong src/firebase.ts); bọc try/catch decodeURIComponent tránh crash URL lỗi; tạo mapProviderAdapter trung thực (OSM Leaflet mặc định vs Google Maps khi có key). Toàn bộ 8 cờ thương mại vẫn khóa false.',
+  },
   {
     version: 'v11.0.0-rc1',
     date: '25/12/2026',

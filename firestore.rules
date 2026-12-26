@@ -820,9 +820,16 @@ service cloud.firestore {
     match /drivingPracticeBookings/{bookingId} {
       allow get: if isValidId(bookingId) && (
         isSuperAdmin() ||
-        (isVerifiedUser() && resource != null && existing().ownerUid == request.auth.uid)
+        isEditor() ||
+        (isVerifiedUser() && resource != null && existing().ownerUid == request.auth.uid) ||
+        (isVerifiedUser() && resource != null && 'institutionId' in existing() && isSchoolManagerFor(existing().institutionId))
       );
-      allow list: if isVerifiedUser() && (isSuperAdmin() || resource.data.ownerUid == request.auth.uid);
+      allow list: if isVerifiedUser() && (
+        isSuperAdmin() ||
+        isEditor() ||
+        resource.data.ownerUid == request.auth.uid ||
+        ('institutionId' in resource.data && isSchoolManagerFor(resource.data.institutionId))
+      );
       allow create: if isVerifiedUser() &&
         isValidId(bookingId) &&
         incoming().ownerUid == request.auth.uid &&
@@ -832,29 +839,48 @@ service cloud.firestore {
         incoming().status == 'scheduled';
       allow update: if isValidId(bookingId) && (
         (
-          isEditor() &&
+          (isSuperAdmin() || isEditor()) &&
           incoming().ownerUid == existing().ownerUid &&
-          incoming().status in ['scheduled', 'completed', 'cancelled'] &&
+          incoming().status in ['scheduled', 'cancel_requested', 'completed', 'cancelled'] &&
           incoming().get('bookingKind', 'self_plan') in ['self_plan', 'booking_request', 'center_confirmed']
+        ) ||
+        (
+          isVerifiedUser() &&
+          'institutionId' in existing() &&
+          isSchoolManagerFor(existing().institutionId) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().institutionId == existing().institutionId &&
+          existing().get('bookingKind', 'self_plan') in ['booking_request', 'center_confirmed'] &&
+          incoming().get('bookingKind', 'self_plan') in ['booking_request', 'center_confirmed'] &&
+          incoming().status in ['scheduled', 'cancel_requested', 'completed', 'cancelled']
         ) ||
         (
           isVerifiedUser() &&
           existing().ownerUid == request.auth.uid &&
           incoming().ownerUid == existing().ownerUid &&
           incoming().hours is number && incoming().hours >= 1 && incoming().hours <= 12 &&
-          incoming().get('bookingKind', 'self_plan') in ['self_plan', 'booking_request'] &&
+          incoming().get('bookingKind', 'self_plan') == existing().get('bookingKind', 'self_plan') &&
+          incoming().get('institutionId', '') == existing().get('institutionId', '') &&
           (
-            existing().get('bookingKind', 'self_plan') != 'center_confirmed' ||
-            incoming().get('bookingKind', 'self_plan') == existing().get('bookingKind', 'self_plan')
-          ) &&
-          (
-            incoming().status in ['scheduled', 'cancelled'] ||
-            (incoming().status == 'completed' && existing().get('bookingKind', 'self_plan') == 'self_plan')
+            (
+              existing().get('bookingKind', 'self_plan') == 'self_plan' &&
+              incoming().status in ['scheduled', 'completed', 'cancelled']
+            ) ||
+            (
+              existing().get('bookingKind', 'self_plan') in ['booking_request', 'center_confirmed'] &&
+              incoming().status in [existing().status, 'cancel_requested']
+            )
           )
         )
       );
-      allow delete: if isVerifiedUser() && isValidId(bookingId) &&
-        (existing().ownerUid == request.auth.uid || isSuperAdmin());
+      allow delete: if isValidId(bookingId) && (
+        isSuperAdmin() ||
+        (
+          isVerifiedUser() &&
+          existing().ownerUid == request.auth.uid &&
+          existing().get('bookingKind', 'self_plan') == 'self_plan'
+        )
+      );
     }
 
     // 13. V6.0 Learning Passport 360 (owner-isolated lifelong profile)

@@ -7,7 +7,34 @@ import {
   getFirestore,
   initializeFirestore,
 } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import defaultFirebaseConfig from '../firebase-applet-config.json';
+import { resolveAppEnvironment, validateEnvironmentConfig } from './utils/envConfig';
+
+const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> })?.env || {};
+export const APP_ENV = resolveAppEnvironment(metaEnv.VITE_APP_ENV);
+export const ENV_VALIDATION_REPORT = validateEnvironmentConfig(metaEnv);
+
+const hasFullFirebaseEnvOverride = ENV_VALIDATION_REPORT.firebaseOverrideActive;
+export const FIREBASE_CONFIG_SOURCE: 'env_override' | 'applet_config_json' = hasFullFirebaseEnvOverride
+  ? 'env_override'
+  : 'applet_config_json';
+
+const resolvedFirebaseConfig = hasFullFirebaseEnvOverride
+  ? {
+      apiKey: String(metaEnv.VITE_FIREBASE_API_KEY || '').trim(),
+      authDomain: String(metaEnv.VITE_FIREBASE_AUTH_DOMAIN || '').trim(),
+      projectId: String(metaEnv.VITE_FIREBASE_PROJECT_ID || '').trim(),
+      storageBucket:
+        String(metaEnv.VITE_FIREBASE_STORAGE_BUCKET || '').trim() ||
+        defaultFirebaseConfig.storageBucket,
+      messagingSenderId:
+        String(metaEnv.VITE_FIREBASE_MESSAGING_SENDER_ID || '').trim() ||
+        defaultFirebaseConfig.messagingSenderId,
+      appId: String(metaEnv.VITE_FIREBASE_APP_ID || '').trim(),
+      firestoreDatabaseId:
+        String(metaEnv.VITE_FIREBASE_DATABASE_ID || '').trim() || '(default)',
+    }
+  : defaultFirebaseConfig;
 
 export const PRIMARY_SUPER_ADMIN_EMAIL = 'taminhnghia.com@gmail.com';
 export const BOOTSTRAPPED_SUPER_ADMIN_EMAILS = [
@@ -36,19 +63,20 @@ export function isFirestoreOfflineError(error: unknown): boolean {
   );
 }
 
-const app = initializeApp(firebaseConfig);
+const app = initializeApp(resolvedFirebaseConfig);
 
 function createFirestoreInstance(): Firestore {
+  const databaseId = resolvedFirebaseConfig.firestoreDatabaseId || '(default)';
   try {
     return initializeFirestore(
       app,
       {
         experimentalForceLongPolling: true,
       },
-      firebaseConfig.firestoreDatabaseId
+      databaseId
     );
   } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    return getFirestore(app, databaseId);
   }
 }
 

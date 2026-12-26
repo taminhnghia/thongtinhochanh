@@ -1,8 +1,8 @@
 /**
- * Firestore Security Rules Test Suite (v4.1.1)
+ * Firestore Security Rules Test Suite (v12.0.0-rc1)
  *
- * Run with Firestore Emulator + @firebase/rules-unit-testing (Java 21 required):
- *   npm run test:rules
+ * Run with Firestore Emulator + @firebase/rules-unit-testing (Java 25+ required by firebase-tools):
+ *   bun run test:rules
  *
  * In CI (CI=true or REQUIRE_EMULATOR=1), missing FIRESTORE_EMULATOR_HOST causes
  * a hard FAIL so emulator security checks can never be silently skipped.
@@ -70,20 +70,25 @@ test('Static rule guards match all 16 adversarial specifications & modular isVal
   assert.match(rulesText, /match \/auditLogs\/\{logId\}[\s\S]*?allow update, delete: if false;/);
   assert.match(rulesText, /existing\(\)\.status in \['cancelled', 'rejected', 'withdrawn'\]/);
   assert.match(rulesText, /'institutionId' in incoming\(\) && isSchoolManagerFor\(incoming\(\)\.institutionId\)/);
+  assert.match(rulesText, /match \/drivingPracticeBookings\/\{bookingId\}/);
+  assert.match(rulesText, /incoming\(\)\.get\('bookingKind', 'self_plan'\) == existing\(\)\.get\('bookingKind', 'self_plan'\)/);
+  assert.match(rulesText, /existing\(\)\.get\('bookingKind', 'self_plan'\) == 'self_plan'/);
+  assert.match(rulesText, /incoming\(\)\.status in \[existing\(\)\.status, 'cancel_requested'\]/);
+  assert.match(rulesText, /'institutionId' in existing\(\) && isSchoolManagerFor\(existing\(\)\.institutionId\)/);
   assert.equal(DIRTY_DOZEN_SECURITY_CASES.length, 16);
 });
 
 const hasEmulatorHost = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 const requireEmulator = process.env.CI === 'true' || process.env.REQUIRE_EMULATOR === '1';
 
-test('Firestore Emulator live enforcement: all 16 adversarial cases + first-time registration flow', async (t) => {
+test('Firestore Emulator live enforcement: all 16 adversarial cases + first-time registration flow + driving bookings', async (t) => {
   if (!hasEmulatorHost) {
     if (requireEmulator) {
       assert.fail(
-        'FIRESTORE_EMULATOR_HOST is missing in CI/strict mode. Install Java 21 and run `npm run test:rules`.'
+        'FIRESTORE_EMULATOR_HOST is missing in CI/strict mode. Install Java 25+ and run `bun run test:rules`.'
       );
     }
-    t.skip('FIRESTORE_EMULATOR_HOST not set (Java 21 runtime unavailable in this container)');
+    t.skip('FIRESTORE_EMULATOR_HOST not set (Java 25 runtime unavailable in this container)');
     return;
   }
 
@@ -371,6 +376,45 @@ test('Firestore Emulator live enforcement: all 16 adversarial cases + first-time
     // V8.0 checks: Learning Wallet owner isolation
     await assertSucceeds(learner1.doc('learningWalletItems/wal-1').set({ ownerUid: 'learner-1', amountVnd: 5000000 }));
     await assertFails(learner2.doc('learningWalletItems/wal-1').get());
+
+    // V12.0 checks: drivingPracticeBookings immutable bookingKind, official delete block, cancel_requested, tenant school_manager
+    await assertSucceeds(learner1.doc('drivingPracticeBookings/dp-self-1').set({
+      ownerUid: 'learner-1', licenseCode: 'B', hours: 2, bookingKind: 'self_plan', status: 'scheduled',
+    }));
+    await assertSucceeds(learner1.doc('drivingPracticeBookings/dp-self-1').update({
+      ownerUid: 'learner-1', hours: 2, bookingKind: 'self_plan', status: 'completed',
+    }));
+    await assertSucceeds(learner1.doc('drivingPracticeBookings/dp-self-1').delete());
+
+    await assertSucceeds(learner1.doc('drivingPracticeBookings/dp-req-1').set({
+      ownerUid: 'learner-1', institutionId: 'ueh', licenseCode: 'B', hours: 2, bookingKind: 'booking_request', status: 'scheduled',
+    }));
+    // Learner CANNOT tamper bookingKind to bypass official rules
+    await assertFails(learner1.doc('drivingPracticeBookings/dp-req-1').update({
+      ownerUid: 'learner-1', institutionId: 'ueh', hours: 2, bookingKind: 'self_plan', status: 'completed',
+    }));
+    // Learner CANNOT directly complete or directly cancel or delete official booking
+    await assertFails(learner1.doc('drivingPracticeBookings/dp-req-1').update({
+      ownerUid: 'learner-1', institutionId: 'ueh', hours: 2, bookingKind: 'booking_request', status: 'completed',
+    }));
+    await assertFails(learner1.doc('drivingPracticeBookings/dp-req-1').update({
+      ownerUid: 'learner-1', institutionId: 'ueh', hours: 2, bookingKind: 'booking_request', status: 'cancelled',
+    }));
+    await assertFails(learner1.doc('drivingPracticeBookings/dp-req-1').delete());
+    // Learner CAN submit cancel_requested
+    await assertSucceeds(learner1.doc('drivingPracticeBookings/dp-req-1').update({
+      ownerUid: 'learner-1', institutionId: 'ueh', hours: 2, bookingKind: 'booking_request', status: 'cancel_requested',
+    }));
+    // Cross-tenant school_manager CANNOT read/update UEH booking
+    await assertFails(mgrOther.doc('drivingPracticeBookings/dp-req-1').get());
+    await assertFails(mgrOther.doc('drivingPracticeBookings/dp-req-1').update({
+      ownerUid: 'learner-1', institutionId: 'ueh', bookingKind: 'center_confirmed', status: 'cancelled',
+    }));
+    // Same-tenant school_manager CAN confirm/cancel/complete UEH booking
+    await assertSucceeds(mgrUeh.doc('drivingPracticeBookings/dp-req-1').get());
+    await assertSucceeds(mgrUeh.doc('drivingPracticeBookings/dp-req-1').update({
+      ownerUid: 'learner-1', institutionId: 'ueh', bookingKind: 'center_confirmed', status: 'cancelled',
+    }));
   } finally {
     await testEnv.cleanup();
   }
