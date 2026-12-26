@@ -2,6 +2,7 @@ import { AlertTriangle, ArrowLeft, Compass, Loader2, ShieldCheck, Sparkles } fro
 import { FormEvent, useState } from 'react';
 import { CourseWithDistance } from './CourseBoard';
 import { LearningNavigatorPlan } from '../types/education';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface AiLearningNavigatorHubProps {
   allCourses: CourseWithDistance[];
@@ -35,9 +36,13 @@ export default function AiLearningNavigatorHub({
   onBackToPortal,
   onSelectCourse,
 }: AiLearningNavigatorHubProps) {
+  const { lang } = useLanguage();
+  const isEn = lang === 'en';
   const [selectedMode, setSelectedMode] = useState<string>(CAREER_MODES[0].id);
   const [goal, setGoal] = useState(initialGoal);
-  const [currentLevel, setCurrentLevel] = useState('Mới bắt đầu / Đã đi làm');
+  const [currentLevel, setCurrentLevel] = useState(
+    isEn ? 'Beginner / Working professional' : 'Mới bắt đầu / Đã đi làm'
+  );
   const [budgetVnd, setBudgetVnd] = useState('15000000');
   const [timeAvailable, setTimeAvailable] = useState('6–8 giờ/tuần trong 3–6 tháng');
   const [location, setLocation] = useState('TP.HCM');
@@ -52,11 +57,19 @@ export default function AiLearningNavigatorHub({
     e.preventDefault();
     setErrorMsg('');
     if (!consentGiven) {
-      setErrorMsg('Vui lòng tick xác nhận đồng ý gửi thông tin mục tiêu học tập tới trợ lý AI phía máy chủ.');
+      setErrorMsg(
+        isEn
+          ? 'Please tick the consent box before sending your learning goal to the server-side AI advisor.'
+          : 'Vui lòng đánh dấu xác nhận đồng ý gửi thông tin mục tiêu học tập tới trợ lý AI phía máy chủ.'
+      );
       return;
     }
     if (goal.trim().length < 5) {
-      setErrorMsg('Vui lòng mô tả mục tiêu học tập ít nhất 5 ký tự.');
+      setErrorMsg(
+        isEn
+          ? 'Please describe your learning goal in at least 5 characters.'
+          : 'Vui lòng mô tả mục tiêu học tập ít nhất 5 ký tự.'
+      );
       return;
     }
     setLoading(true);
@@ -74,6 +87,7 @@ export default function AiLearningNavigatorHub({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          locale: lang,
           consentGiven: true,
           mode: CAREER_MODES.find((m) => m.id === selectedMode)?.label || selectedMode,
           goal: goal.trim(),
@@ -88,17 +102,28 @@ export default function AiLearningNavigatorHub({
       const data = await res.json();
       if (!res.ok) {
         if (data.fallbackPlan) {
-          setErrorMsg(`${data.error || 'AI tạm gián đoạn.'} Đang hiển thị kế hoạch khung theo quy tắc (không dùng AI).`);
+          setErrorMsg(
+            isEn
+              ? `${data.error || 'AI is temporarily unavailable.'} Showing a rule-based outline (without AI).`
+              : `${data.error || 'AI tạm gián đoạn.'} Đang hiển thị kế hoạch khung theo quy tắc (không dùng AI).`
+          );
           setPlan(data.fallbackPlan as LearningNavigatorPlan);
         } else {
-          setErrorMsg(data.error || 'Không thể tạo lộ trình lúc này. Vui lòng thử lại sau.');
+          setErrorMsg(
+            data.error ||
+              (isEn ? 'Unable to generate a learning roadmap right now.' : 'Không thể tạo lộ trình lúc này. Vui lòng thử lại sau.')
+          );
           setPlan(null);
         }
       } else {
         setPlan(data as LearningNavigatorPlan);
       }
     } catch {
-      setErrorMsg('Không kết nối được dịch vụ AI phía máy chủ. Vui lòng thử lại.');
+      setErrorMsg(
+        isEn
+          ? 'Could not reach the server-side AI service. Please try again.'
+          : 'Không kết nối được dịch vụ AI phía máy chủ. Vui lòng thử lại.'
+      );
       setPlan(null);
     } finally {
       setLoading(false);

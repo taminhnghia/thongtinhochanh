@@ -19,6 +19,7 @@ import {
 import { useMemo, useState } from 'react';
 import { PARTNER_JOB_OPPORTUNITIES } from '../data/learningSuiteData';
 import { ECOSYSTEM_INTEGRATION_ADAPTERS } from '../data/v6EcosystemData';
+import { useLanguage } from '../i18n/LanguageContext';
 import { CertificateRecord, LmsEnrollmentState } from '../types/education';
 import { SKILL_GRAPH_CATALOG } from '../utils/dataQuality';
 import LearningWalletPanel from './LearningWalletPanel';
@@ -60,6 +61,8 @@ export default function LearningPassportHub({
   onOpenRequests,
   onOpenCertifications,
 }: LearningPassportHubProps) {
+  const { lang } = useLanguage();
+  const isEn = lang === 'en';
   const [copiedPassport, setCopiedPassport] = useState(false);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('overview');
 
@@ -150,29 +153,35 @@ export default function LearningPassportHub({
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-3 border-b border-[#E2E8F0]">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-widest text-[#DC2626]">
-              Không gian Học tập 360 · Learning Workspace &amp; Passport
+              {isEn
+                ? 'Learning Workspace 360 · Learning Passport'
+                : 'Không gian học tập 360 · Hồ sơ học tập'}
             </p>
             <h3 className="font-serif text-lg sm:text-xl font-bold text-[#0F172A] mt-0.5 text-balance">
-              Quản lý toàn diện hành trình học tập, chứng chỉ QR &amp; cơ hội nghề nghiệp
+              {isEn
+                ? 'Manage your learning journey, QR certificates & career opportunities'
+                : 'Quản lý toàn diện hành trình học tập, chứng chỉ QR và cơ hội nghề nghiệp'}
             </h3>
           </div>
           <span className="text-xs text-[#64748B] tabular-nums">
-            Đã ứng tuyển: {appliedJobIds.length}/{PARTNER_JOB_OPPORTUNITIES.length} vị trí
+            {isEn
+              ? `Applied: ${appliedJobIds.length}/${PARTNER_JOB_OPPORTUNITIES.length} positions`
+              : `Đã ứng tuyển: ${appliedJobIds.length}/${PARTNER_JOB_OPPORTUNITIES.length} vị trí`}
           </span>
         </div>
 
         {/* Compact Workspace 360 Navigation */}
         <div
           role="tablist"
-          aria-label="Phân mục Không gian học tập 360"
+          aria-label={isEn ? 'Learning Workspace 360 sections' : 'Phân mục Không gian học tập 360'}
           className="flex items-center gap-4 border-b border-[#E2E8F0] overflow-x-auto no-scrollbar text-xs"
         >
           {(
             [
-              ['overview', 'Tổng quan & Passport'],
-              ['courses_schedule', 'Khóa học, Lịch học & Lái xe'],
-              ['docs_skills', 'Tài liệu, Chứng chỉ & Kỹ năng'],
-              ['career_ai', 'AI Cố vấn & Việc làm'],
+              ['overview', isEn ? 'Overview & Passport' : 'Tổng quan & Hồ sơ học tập'],
+              ['courses_schedule', isEn ? 'Courses, Schedule & Driving' : 'Khóa học, Lịch học & Lái xe'],
+              ['docs_skills', isEn ? 'Documents, Certificates & Skills' : 'Tài liệu, Chứng chỉ & Kỹ năng'],
+              ['career_ai', isEn ? 'AI Advisor & Jobs' : 'Trợ lý AI & Việc làm'],
             ] as Array<[WorkspaceTab, string]>
           ).map(([id, label]) => (
             <button
@@ -192,22 +201,28 @@ export default function LearningPassportHub({
           ))}
         </div>
 
-        {/* Quick 12-area status strip */}
+        {/* Quick status strip */}
         {workspaceTab === 'courses_schedule' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
             <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] space-y-1">
               <div className="font-bold text-[#0F172A] flex items-center gap-1.5">
                 <Bookmark className="w-3.5 h-3.5 text-[#0B3B8C]" />
-                Khóa học đã lưu ({savedCoursesCount})
+                {isEn ? `Saved courses (${savedCoursesCount})` : `Khóa học đã lưu (${savedCoursesCount})`}
               </div>
-              <p className="text-[#475569]">Được cô lập riêng theo tài khoản đang đăng nhập.</p>
+              <p className="text-[#475569]">
+                {isEn ? 'Isolated per signed-in account.' : 'Được cô lập riêng theo tài khoản đang đăng nhập.'}
+              </p>
             </div>
             <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] space-y-1">
               <div className="font-bold text-[#0F172A] flex items-center gap-1.5">
                 <FileText className="w-3.5 h-3.5 text-[#0B3B8C]" />
-                Hồ sơ đã đăng ký ({registrationsCount})
+                {isEn ? `Submitted enrollments (${registrationsCount})` : `Hồ sơ đã đăng ký (${registrationsCount})`}
               </div>
-              <p className="text-[#475569]">Theo dõi trạng thái tiếp nhận, hẹn tư vấn &amp; nhập học.</p>
+              <p className="text-[#475569]">
+                {isEn
+                  ? 'Track intake status, consultation appointments, and enrollment.'
+                  : 'Theo dõi trạng thái tiếp nhận, hẹn tư vấn và nhập học.'}
+              </p>
             </div>
             <button
               type="button"
@@ -216,9 +231,11 @@ export default function LearningPassportHub({
             >
               <div className="font-bold text-[#0F172A] flex items-center gap-1.5">
                 <MessageSquare className="w-3.5 h-3.5 text-[#0B3B8C]" />
-                Yêu cầu tư vấn &amp; RFQ
+                {isEn ? 'Consultation & Quote Requests' : 'Yêu cầu tư vấn và báo giá'}
               </div>
-              <p className="text-[#475569]">Xem đề xuất báo giá từ các đối tác đào tạo →</p>
+              <p className="text-[#475569]">
+                {isEn ? 'View proposals from training partners →' : 'Xem đề xuất báo giá từ các đối tác đào tạo →'}
+              </p>
             </button>
             <button
               type="button"
@@ -227,10 +244,14 @@ export default function LearningPassportHub({
             >
               <div className="font-bold text-[#0F172A] flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-[#0B3B8C]" />
-                Lịch học &amp; Điểm danh LMS ({lmsStats.completionPct}%)
+                {isEn
+                  ? `Schedule & Attendance (${lmsStats.completionPct}%)`
+                  : `Lịch học & Điểm danh (${lmsStats.completionPct}%)`}
               </div>
               <p className="text-[#475569]">
-                Đã tham dự {lmsStats.attendedSessions}/{lmsStats.totalSessions} buổi học.
+                {isEn
+                  ? `Attended ${lmsStats.attendedSessions}/${lmsStats.totalSessions} sessions.`
+                  : `Đã tham dự ${lmsStats.attendedSessions}/${lmsStats.totalSessions} buổi học.`}
               </p>
             </button>
             <button
@@ -240,9 +261,13 @@ export default function LearningPassportHub({
             >
               <div className="font-bold text-[#0F172A] flex items-center gap-1.5">
                 <Car className="w-3.5 h-3.5 text-[#DC2626]" />
-                Lịch tập lái xe (HH03)
+                {isEn ? 'Driving practice schedule (HH03)' : 'Lịch tập lái xe (HH03)'}
               </div>
-              <p className="text-[#475569]">Quản lý lịch tự lập &amp; đặt lịch chính thức tại trung tâm →</p>
+              <p className="text-[#475569]">
+                {isEn
+                  ? 'Manage personal plans & official center bookings →'
+                  : 'Quản lý lịch tự lập và đặt lịch chính thức tại trung tâm →'}
+              </p>
             </button>
             <button
               type="button"
@@ -251,9 +276,13 @@ export default function LearningPassportHub({
             >
               <div className="font-bold text-[#0F172A] flex items-center gap-1.5">
                 <Award className="w-3.5 h-3.5 text-emerald-700" />
-                Lịch thi &amp; Tra cứu chứng chỉ
+                {isEn ? 'Exam schedule & certificate lookup' : 'Lịch thi và tra cứu chứng chỉ'}
               </div>
-              <p className="text-[#475569]">Phân biệt rõ chứng chỉ đã xác minh và tự khai báo →</p>
+              <p className="text-[#475569]">
+                {isEn
+                  ? 'Distinguish verified records from self-declared items →'
+                  : 'Phân biệt rõ chứng chỉ đã xác minh và tự khai báo →'}
+              </p>
             </button>
           </div>
         )}
@@ -267,10 +296,12 @@ export default function LearningPassportHub({
             >
               <div className="font-bold text-[#0B3B8C] flex items-center gap-1.5">
                 <Compass className="w-4 h-4" />
-                Cố vấn Lộ trình AI (Learning Navigator)
+                {isEn ? 'AI Learning Navigator' : 'Cố vấn Lộ trình AI'}
               </div>
               <p className="text-[#334155]">
-                Gợi ý lộ trình 7 bước, phân tích khoảng trống kỹ năng &amp; có chế độ quy tắc minh bạch khi chưa bật AI.
+                {isEn
+                  ? '7-step pathway guidance, skill-gap analysis, and transparent rule-based fallback when AI is unavailable.'
+                  : 'Gợi ý lộ trình 7 bước, phân tích khoảng trống kỹ năng và chế độ quy tắc minh bạch khi chưa bật AI.'}
               </p>
             </button>
             <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-1">

@@ -9,6 +9,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { useLanguage } from '../i18n/LanguageContext';
 import { CourseWithDistance } from './CourseBoard';
 
 interface InterviewQuestion {
@@ -42,6 +43,8 @@ export default function AiMockInterviewHub({
   courses,
   onSelectCourse,
 }: AiMockInterviewHubProps) {
+  const { lang } = useLanguage();
+  const isEn = lang === 'en';
   const [selectedCourseId, setSelectedCourseId] = useState<string>(
     courses[0]?.id || ''
   );
@@ -66,9 +69,12 @@ export default function AiMockInterviewHub({
   );
 
   const effectiveRole =
-    customRole.trim() || selectedCourse?.title || 'Chuyên viên Phân tích Dữ liệu';
+    customRole.trim() ||
+    selectedCourse?.title ||
+    (isEn ? 'Data Analyst' : 'Chuyên viên Phân tích Dữ liệu');
   const effectiveCert =
-    selectedCourse?.certificateName || 'Chứng chỉ chuyên môn ngành';
+    selectedCourse?.certificateName ||
+    (isEn ? 'Industry Professional Certificate' : 'Chứng chỉ chuyên môn ngành');
 
   const handleGenerateQuestions = async () => {
     setGenerating(true);
@@ -84,6 +90,7 @@ export default function AiMockInterviewHub({
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
+          locale: lang,
           action: 'generate',
           roleOrCourse: effectiveRole,
           certificateName: effectiveCert,
@@ -93,13 +100,16 @@ export default function AiMockInterviewHub({
       const contentType = resp.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
         throw new Error(
-          'Máy chủ triển khai chưa phục vụ API backend (/api/ai/mock-interview).'
+          isEn
+            ? 'The backend API (/api/ai/mock-interview) is not responding on this host.'
+            : 'Máy chủ triển khai chưa phục vụ API backend (/api/ai/mock-interview).'
         );
       }
       const payload = await resp.json().catch(() => ({}));
       if (!resp.ok) {
         throw new Error(
-          payload.error || 'Không thể tạo bộ câu hỏi phỏng vấn lúc này.'
+          payload.error ||
+            (isEn ? 'Unable to generate interview questions right now.' : 'Không thể tạo bộ câu hỏi phỏng vấn lúc này.')
         );
       }
 
@@ -107,7 +117,9 @@ export default function AiMockInterviewHub({
         ? payload.questions
         : [];
       if (qs.length === 0) {
-        throw new Error('Không nhận được câu hỏi nào từ máy chủ AI.');
+        throw new Error(
+          isEn ? 'No questions were returned by the AI server.' : 'Không nhận được câu hỏi nào từ máy chủ AI.'
+        );
       }
 
       setSessionTitle(payload.interviewTitle || effectiveRole);
@@ -118,10 +130,10 @@ export default function AiMockInterviewHub({
     } catch (err) {
       setErrorMsg(
         err instanceof DOMException && err.name === 'AbortError'
-          ? 'Yêu cầu quá thời gian chờ. Vui lòng thử lại.'
+          ? isEn ? 'Request timed out. Please try again.' : 'Yêu cầu quá thời gian chờ. Vui lòng thử lại.'
           : err instanceof Error
           ? err.message
-          : 'Lỗi kết nối dịch vụ AI phỏng vấn thử.'
+          : isEn ? 'Failed to reach the AI mock interview service.' : 'Lỗi kết nối dịch vụ AI phỏng vấn thử.'
       );
     } finally {
       window.clearTimeout(timer);
@@ -132,7 +144,11 @@ export default function AiMockInterviewHub({
   const handleEvaluateAnswers = async () => {
     const answered = answers.filter((a) => a.trim().length >= 5).length;
     if (answered === 0) {
-      setErrorMsg('Vui lòng nhập câu trả lời cho ít nhất 1 câu hỏi trước khi nộp bài.');
+      setErrorMsg(
+        isEn
+          ? 'Please enter an answer for at least 1 question before submitting.'
+          : 'Vui lòng nhập câu trả lời cho ít nhất 1 câu hỏi trước khi nộp bài.'
+      );
       return;
     }
 
@@ -147,6 +163,7 @@ export default function AiMockInterviewHub({
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
+          locale: lang,
           action: 'evaluate',
           roleOrCourse: effectiveRole,
           certificateName: effectiveCert,
@@ -160,23 +177,26 @@ export default function AiMockInterviewHub({
       const contentType = resp.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
         throw new Error(
-          'Máy chủ triển khai chưa phục vụ API backend (/api/ai/mock-interview).'
+          isEn
+            ? 'The backend API (/api/ai/mock-interview) is not responding on this host.'
+            : 'Máy chủ triển khai chưa phục vụ API backend (/api/ai/mock-interview).'
         );
       }
       const payload = await resp.json().catch(() => ({}));
       if (!resp.ok) {
         throw new Error(
-          payload.error || 'Không thể chấm điểm bài phỏng vấn lúc này.'
+          payload.error ||
+            (isEn ? 'Unable to score the interview right now.' : 'Không thể chấm điểm bài phỏng vấn lúc này.')
         );
       }
       setEvaluation(payload as InterviewEvaluation);
     } catch (err) {
       setErrorMsg(
         err instanceof DOMException && err.name === 'AbortError'
-          ? 'Yêu cầu chấm điểm quá thời gian chờ. Vui lòng thử lại.'
+          ? isEn ? 'Scoring request timed out. Please try again.' : 'Yêu cầu chấm điểm quá thời gian chờ. Vui lòng thử lại.'
           : err instanceof Error
           ? err.message
-          : 'Lỗi kết nối dịch vụ AI khi chấm điểm.'
+          : isEn ? 'Failed to reach the AI scoring service.' : 'Lỗi kết nối dịch vụ AI khi chấm điểm.'
       );
     } finally {
       window.clearTimeout(timer);

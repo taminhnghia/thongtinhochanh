@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLanguage } from '../i18n/LanguageContext';
 import type { Institution, LearnerLocation } from '../types/education';
 import { calculateDistanceKm, formatDistanceKm, formatVnd } from '../utils/distance';
 import {
@@ -95,6 +96,7 @@ export default function EducationMap360({
   onSelectCourse,
   onClose,
 }: EducationMap360Props) {
+  const { lang, tn } = useLanguage();
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
@@ -228,9 +230,12 @@ export default function EducationMap360({
         const marker = L.marker([bucket.lat, bucket.lng], {
           icon: createPinIcon(bucket.items.length, false, false),
         });
-        marker.bindTooltip(`${bucket.items.length} cơ sở đào tạo — bấm để phóng to`, {
-          direction: 'top',
-        });
+        marker.bindTooltip(
+          lang === 'en'
+            ? `${bucket.items.length} institutions — click to zoom in`
+            : `${bucket.items.length} cơ sở đào tạo — bấm để phóng to`,
+          { direction: 'top' }
+        );
         marker.on('click', () => {
           map.setView([bucket.lat, bucket.lng], Math.min(16, map.getZoom() + 2));
         });
@@ -242,7 +247,7 @@ export default function EducationMap360({
           icon: createPinIcon(1, Boolean(inst.verified), isActive),
         });
         marker.bindTooltip(
-          `${inst.shortName || inst.name} (${formatDistanceKm(inst.distanceKm, false)})`,
+          `${inst.shortName || inst.name} (${formatDistanceKm(inst.distanceKm, false, lang)})`,
           { direction: 'top' }
         );
         marker.on('click', () => {
@@ -252,7 +257,7 @@ export default function EducationMap360({
         marker.addTo(layer);
       }
     }
-  }, [filteredInstitutions, zoom, selectedInstId, learnerLocation, radiusKm, onSelectInstitution]);
+  }, [filteredInstitutions, zoom, selectedInstId, learnerLocation, radiusKm, onSelectInstitution, lang]);
 
   const handleFocusInstitution = (inst: MappableInstitution) => {
     setSelectedInstId(inst.id);
@@ -269,18 +274,20 @@ export default function EducationMap360({
         <div>
           <h3 className="font-serif text-base sm:text-lg font-bold text-[#0F172A] flex items-center gap-2">
             <Layers className="w-4 h-4 text-[#0B3B8C]" />
-            Bản đồ Giáo dục 360 (Leaflet + OpenStreetMap)
+            {tn('map.title')}
           </h3>
           <p className="text-[11px] text-[#64748B]">
-            Hiển thị <strong className="text-[#0F172A] tabular-nums">{filteredInstitutions.length}</strong> cơ sở có tọa độ thực hợp lệ
-            {skippedNoCoordCount > 0 ? ` · Đã ẩn ${skippedNoCoordCount} bản ghi thiếu tọa độ` : ''} · {providerStatus.label}
+            <strong className="text-[#0F172A] tabular-nums">{filteredInstitutions.length}</strong>{' '}
+            {tn('map.subtitle')}
+            {skippedNoCoordCount > 0 ? ` · ${tn('map.skippedCoordsNote', { count: skippedNoCoordCount })}` : ''} ·{' '}
+            {providerStatus.provider === 'google_maps_configured' ? tn('map.providerGoogle') : tn('map.providerOsm')}
           </p>
         </div>
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng bản đồ"
+            aria-label={tn('courses.closeMap360')}
             className="p-1.5 rounded-lg text-[#475569] hover:text-[#DC2626] hover:bg-white cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -296,17 +303,18 @@ export default function EducationMap360({
             type="search"
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
-            placeholder="Tìm cơ sở, quận/huyện, địa chỉ..."
+            placeholder={tn('map.searchPlaceholder')}
+            aria-label={tn('map.searchPlaceholder')}
             className="w-full h-9 pl-8 pr-3 border border-[#CBD5E1] rounded-lg bg-white text-xs"
           />
         </div>
         <select
-          aria-label="Lọc tỉnh thành trên bản đồ"
+          aria-label={tn('map.allCities')}
           value={selectedCity}
           onChange={(e) => setSelectedCity(e.target.value)}
           className="h-9 px-2.5 border border-[#CBD5E1] rounded-lg bg-white text-xs"
         >
-          <option value="all">Mọi tỉnh / thành</option>
+          <option value="all">{tn('map.allCities')}</option>
           {cityOptions.map((c) => (
             <option key={c} value={c}>
               {c}
@@ -314,16 +322,16 @@ export default function EducationMap360({
           ))}
         </select>
         <select
-          aria-label="Lọc bán kính quanh bạn"
+          aria-label={tn('map.allRadii')}
           value={radiusKm}
           onChange={(e) => setRadiusKm(e.target.value as 'all' | '2' | '5' | '10' | '20')}
           className="h-9 px-2.5 border border-[#CBD5E1] rounded-lg bg-white text-xs"
         >
-          <option value="all">Mọi khoảng cách</option>
-          <option value="2">Trong 2 km</option>
-          <option value="5">Trong 5 km</option>
-          <option value="10">Trong 10 km</option>
-          <option value="20">Trong 20 km</option>
+          <option value="all">{tn('map.allRadii')}</option>
+          <option value="2">{tn('map.radiusOption', { km: 2 })}</option>
+          <option value="5">{tn('map.radiusOption', { km: 5 })}</option>
+          <option value="10">{tn('map.radiusOption', { km: 10 })}</option>
+          <option value="20">{tn('map.radiusOption', { km: 20 })}</option>
         </select>
       </div>
 
@@ -339,18 +347,18 @@ export default function EducationMap360({
                     {selectedInstitution.verified ? (
                       <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        Đã xác minh
+                        {tn('map.verifiedPin')}
                       </span>
                     ) : (
-                      <span className="text-amber-800 font-semibold">Tham khảo</span>
+                      <span className="text-amber-800 font-semibold">{tn('map.referencePin')}</span>
                     )}
                     <span className="text-[#94A3B8]">·</span>
                     <span className="font-mono text-[#0B3B8C] tabular-nums">
-                      {formatDistanceKm(selectedInstitution.distanceKm, false)}
+                      {formatDistanceKm(selectedInstitution.distanceKm, false, lang)}
                     </span>
                     <span className="text-[#94A3B8]">·</span>
                     <span className="text-[#475569] tabular-nums">
-                      {selectedInstitution.courseCount} khóa học
+                      {tn('map.coursesAtCampus', { count: selectedInstitution.courseCount })}
                     </span>
                   </div>
                   <h4 className="font-serif text-sm sm:text-base font-bold text-[#0F172A] mt-0.5">
@@ -363,7 +371,7 @@ export default function EducationMap360({
                 <button
                   type="button"
                   onClick={() => setSelectedInstId(null)}
-                  aria-label="Đóng chi tiết cơ sở"
+                  aria-label={tn('common.close')}
                   className="p-1 text-[#64748B] hover:text-[#DC2626] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -390,7 +398,7 @@ export default function EducationMap360({
                     onClick={() => onOpenSchoolSubpage(selectedInstitution.id)}
                     className="px-3 py-1.5 text-xs font-semibold bg-[#0B3B8C] hover:bg-[#092C6B] text-white rounded-md cursor-pointer"
                   >
-                    Xem hồ sơ trường
+                    {tn('map.openSchoolCta')}
                   </button>
                 )}
                 {buildExternalDirectionsUrl(selectedInstitution, providerStatus.provider) && (
@@ -401,7 +409,7 @@ export default function EducationMap360({
                     className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold border border-[#CBD5E1] text-[#334155] hover:bg-[#F8FAFC] rounded-md"
                   >
                     <Compass className="w-3.5 h-3.5" />
-                    Chỉ đường ngoài
+                    {tn('map.directionsCta')}
                     <ExternalLink className="w-3 h-3" />
                   </a>
                 )}
@@ -412,9 +420,12 @@ export default function EducationMap360({
 
         {/* Synchronized Institution List */}
         <aside className="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-[#E2E8F0] max-h-[380px] sm:max-h-[460px] overflow-y-auto divide-y divide-[#F1F5F9]">
+          <div className="px-3.5 py-2 bg-[#F8FAFC] text-[11px] font-semibold text-[#475569] border-b border-[#E2E8F0]">
+            {tn('map.listTitle', { count: filteredInstitutions.length })}
+          </div>
           {filteredInstitutions.length === 0 ? (
             <div className="p-6 text-center text-xs text-[#64748B]">
-              Không có cơ sở đào tạo nào trong bán kính hoặc từ khóa đang chọn.
+              {tn('map.noResults')}
             </div>
           ) : (
             filteredInstitutions.slice(0, 60).map((inst) => {
@@ -433,7 +444,7 @@ export default function EducationMap360({
                       {inst.shortName || inst.name}
                     </span>
                     <span className="font-mono text-[11px] font-semibold text-[#0B3B8C] tabular-nums shrink-0">
-                      {formatDistanceKm(inst.distanceKm, false)}
+                      {formatDistanceKm(inst.distanceKm, false, lang)}
                     </span>
                   </div>
                   <div className="text-[11px] text-[#64748B] flex items-center gap-1 mt-0.5 truncate">
@@ -444,11 +455,12 @@ export default function EducationMap360({
                   </div>
                   <div className="flex items-center justify-between text-[11px] mt-1 tabular-nums">
                     <span className={inst.verified ? 'text-emerald-700 font-semibold' : 'text-[#64748B]'}>
-                      {inst.verified ? 'Đã xác minh' : 'Tham khảo'} · {inst.courseCount} khóa
+                      {inst.verified ? tn('map.verifiedPin') : tn('map.referencePin')} ·{' '}
+                      {tn('map.coursesAtCampus', { count: inst.courseCount })}
                     </span>
                     {inst.minTuitionVnd > 0 && (
                       <span className="font-mono text-[#DC2626] font-semibold">
-                        từ {formatVnd(inst.minTuitionVnd)}
+                        {tn('map.tuitionFrom', { amount: formatVnd(inst.minTuitionVnd, lang) })}
                       </span>
                     )}
                   </div>

@@ -1,3 +1,6 @@
+import { LOCALE_DICTIONARIES } from '../i18n/LanguageContext';
+import type { AppLanguage } from '../i18n/types';
+import { localizeBusinessStatus } from '../i18n/localizedText';
 import { CourseProgram, CourseRegistration } from '../types/education';
 
 function escapeIcsText(text: string): string {
@@ -10,8 +13,10 @@ function escapeIcsText(text: string): string {
 
 export function downloadCourseIcs(
   course: CourseProgram,
-  institutionName: string
+  institutionName: string,
+  lang: AppLanguage = 'vi'
 ): void {
+  const r = LOCALE_DICTIONARIES[lang].reports;
   const dateCompact = (course.startDate || '2027-01-10').replace(/-/g, '');
   const startTime =
     course.timeSlot === 'Sáng'
@@ -26,20 +31,20 @@ export function downloadCourseIcs(
       ? '163000'
       : '210000';
 
-  const uid = `${course.id}-${dateCompact}@thongtinhochanh.vn`;
+  const uid = `${course.id}-${dateCompact}@hochanh.asia`;
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//ThongTinHocHanh//Lich Khai Giang//VI',
+    `PRODID:-//HocHanhAsia//Course Schedule//${lang.toUpperCase()}`,
     'CALSCALE:GREGORIAN',
     'BEGIN:VEVENT',
     `UID:${uid}`,
     `DTSTART:${dateCompact}T${startTime}`,
     `DTEND:${dateCompact}T${endTime}`,
-    `SUMMARY:${escapeIcsText(`Khai giảng: ${course.title}`)}`,
+    `SUMMARY:${escapeIcsText(`${r.icsOpeningPrefix}: ${course.title}`)}`,
     `LOCATION:${escapeIcsText(`${institutionName} - ${course.address}, ${course.city}`)}`,
     `DESCRIPTION:${escapeIcsText(
-      `Mã lớp: ${course.code}\\nLịch học: ${course.scheduleText} (${course.duration})\\nChứng chỉ: ${course.certificateName}`
+      `${r.icsClassCode}: ${course.code}\\n${r.icsSchedule}: ${course.scheduleText} (${course.duration})\\n${r.icsCertificate}: ${course.certificateName}`
     )}`,
     'END:VEVENT',
     'END:VCALENDAR',
@@ -51,7 +56,7 @@ export function downloadCourseIcs(
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `khai-giang-${course.code.toLowerCase()}.ics`;
+  a.download = `${r.icsFilenamePrefix}-${course.code.toLowerCase()}.ics`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -68,9 +73,13 @@ export interface CustomIcsEvent {
   filenameSlug?: string;
 }
 
-export function downloadCustomIcs(event: CustomIcsEvent): void {
+export function downloadCustomIcs(
+  event: CustomIcsEvent,
+  lang: AppLanguage = 'vi'
+): void {
   const dateCompact = (event.startDate || '2027-01-10').replace(/-/g, '').slice(0, 8);
-  const safeSlug = (event.filenameSlug || event.title || 'nhac-lich')
+  const fallbackSlug = lang === 'en' ? 'study-reminder' : 'nhac-lich';
+  const safeSlug = (event.filenameSlug || event.title || fallbackSlug)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
@@ -79,14 +88,14 @@ export function downloadCustomIcs(event: CustomIcsEvent): void {
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//HocHanhAsia//Lich Nhac Hoc Tap//VI',
+    `PRODID:-//HocHanhAsia//Study Reminder//${lang.toUpperCase()}`,
     'CALSCALE:GREGORIAN',
     'BEGIN:VEVENT',
     `UID:${uid}`,
     `DTSTART:${dateCompact}T083000`,
     `DTEND:${dateCompact}T103000`,
     `SUMMARY:${escapeIcsText(event.title)}`,
-    `LOCATION:${escapeIcsText([event.institutionName, event.address].filter(Boolean).join(' - ') || 'Học Hành Asia')}`,
+    `LOCATION:${escapeIcsText([event.institutionName, event.address].filter(Boolean).join(' - ') || (lang === 'en' ? 'Hoc Hanh Asia' : 'Học Hành Asia'))}`,
     `DESCRIPTION:${escapeIcsText([event.scheduleText, event.description].filter(Boolean).join('\\n'))}`,
     'END:VEVENT',
     'END:VCALENDAR',
@@ -98,7 +107,7 @@ export function downloadCustomIcs(event: CustomIcsEvent): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${safeSlug || 'nhac-lich'}.ics`;
+  a.download = `${safeSlug || fallbackSlug}.ics`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -110,33 +119,37 @@ function escapeCsvCell(value: string): string {
   return `"${s}"`;
 }
 
-export function exportRegistrationsCsv(registrations: CourseRegistration[]): void {
+export function exportRegistrationsCsv(
+  registrations: CourseRegistration[],
+  lang: AppLanguage = 'vi'
+): void {
+  const r = LOCALE_DICTIONARIES[lang].reports;
   const headers = [
-    'Mã hồ sơ',
-    'Họ tên học viên',
-    'Số điện thoại',
-    'Email',
-    'Khóa học',
-    'Trường / Trung tâm',
-    'Lịch học dự kiến',
-    'Trạng thái',
-    'Ghi chú học viên',
-    'Ghi chú tư vấn viên',
-    'Thời gian gửi',
+    r.csvHeaderId,
+    r.csvHeaderName,
+    r.csvHeaderPhone,
+    r.csvHeaderEmail,
+    r.csvHeaderCourse,
+    r.csvHeaderInstitution,
+    r.csvHeaderSlot,
+    r.csvHeaderStatus,
+    r.csvHeaderLearnerNote,
+    r.csvHeaderStaffNote,
+    r.csvHeaderCreatedAt,
   ];
 
-  const rows = registrations.map((r) => [
-    r.id,
-    r.learnerName,
-    r.phone,
-    r.email,
-    r.courseTitle,
-    r.institutionName,
-    r.preferredSlot,
-    r.status,
-    r.note,
-    r.staffNote,
-    r.createdAt,
+  const rows = registrations.map((reg) => [
+    reg.id,
+    reg.learnerName,
+    reg.phone,
+    reg.email,
+    reg.courseTitle,
+    reg.institutionName,
+    reg.preferredSlot,
+    localizeBusinessStatus(reg.status, lang),
+    reg.note,
+    reg.staffNote,
+    reg.createdAt,
   ]);
 
   const csvBody = [
@@ -144,14 +157,15 @@ export function exportRegistrationsCsv(registrations: CourseRegistration[]): voi
     ...rows.map((row) => row.map(escapeCsvCell).join(',')),
   ].join('\r\n');
 
-  // UTF-8 BOM for clean Vietnamese display in Microsoft Excel
+  // UTF-8 BOM for clean Unicode display in Microsoft Excel
   const blob = new Blob(['\uFEFF' + csvBody], {
     type: 'text/csv;charset=utf-8;',
   });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `ho-so-tuyen-sinh-${new Date().toISOString().slice(0, 10)}.csv`;
+  const prefix = lang === 'en' ? 'admissions-registrations' : 'ho-so-tuyen-sinh';
+  a.download = `${prefix}-${new Date().toISOString().slice(0, 10)}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

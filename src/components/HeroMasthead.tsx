@@ -142,7 +142,7 @@ export default function HeroMasthead({
   isSearchMode,
   onResetFilters,
 }: HeroMastheadProps) {
-  const { lang, setLang, t } = useLanguage();
+  const { lang, setLang, t, tn, formatDate, formatNumber } = useLanguage();
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
@@ -175,17 +175,17 @@ export default function HeroMasthead({
           </span>
           <span className="hidden sm:inline tabular-nums">
             {catalogLoadState === 'loading' ? (
-              <span>{lang === 'en' ? 'Loading catalog counts…' : 'Đang tải số liệu thật…'}</span>
+              <span>{tn('home.loadingCounts')}</span>
             ) : catalogLoadState === 'error' ? (
               <span className="inline-flex items-center gap-1.5 text-[#DC2626] font-medium">
-                {lang === 'en' ? 'Unable to load live counts' : 'Không tải được số liệu'}
+                {tn('home.loadCountError')}
                 {onRetryCatalog && (
                   <button
                     type="button"
                     onClick={onRetryCatalog}
                     className="underline font-semibold cursor-pointer"
                   >
-                    {lang === 'en' ? 'Retry' : 'Thử lại'}
+                    {tn('common.retry')}
                   </button>
                 )}
               </span>
@@ -193,30 +193,28 @@ export default function HeroMasthead({
               <>
                 {showReferenceCatalog ? (
                   <span className="text-[#B45309] font-medium">
-                    {lang === 'en'
-                      ? `Preview mode — all reference courses open (not live): ${loadedCoursesCount ?? 0} entries`
-                      : `Đang mở xem tạm tất cả khóa học tham khảo (không cộng số tuyển thật): ${loadedCoursesCount ?? 0} mục`}
+                    {tn('home.previewBanner', { count: loadedCoursesCount ?? 0 })}
                   </span>
                 ) : !isCompleteCatalog ? (
                   <>
                     <strong className="font-semibold text-[#0F172A]">
-                      {lang === 'en'
-                        ? `Loaded ${(loadedCoursesCount ?? totalCoursesCount).toLocaleString('en-US')}`
-                        : `Đã tải ${(loadedCoursesCount ?? totalCoursesCount).toLocaleString('vi-VN')}`}
+                      {tn('home.loadedPrefix', {
+                        count: formatNumber(loadedCoursesCount ?? totalCoursesCount),
+                      })}
                     </strong>{' '}
-                    · {lang === 'en' ? 'Total pending pagination' : 'Chưa thể chốt tổng toàn hệ thống'}
+                    · {tn('home.pendingPagination')}
                   </>
                 ) : (
                   <>
                     <strong className="font-semibold text-[#0F172A]">
-                      {totalCoursesCount.toLocaleString(lang === 'en' ? 'en-US' : 'vi-VN')}
+                      {formatNumber(totalCoursesCount)}
                     </strong>{' '}
                     {t.coursesAcrossPrefix}{' '}
-                    {totalInstitutionsCount.toLocaleString(lang === 'en' ? 'en-US' : 'vi-VN')}{' '}
+                    {formatNumber(totalInstitutionsCount)}{' '}
                     {t.coursesAcrossSuffix}
                     {typeof loadedCoursesCount === 'number' && loadedCoursesCount !== totalCoursesCount ? (
                       <span className="text-[#64748B]">
-                        {' '}({lang === 'en' ? `Loaded ${loadedCoursesCount}` : `Đã tải ${loadedCoursesCount}`})
+                        {' '}({tn('home.loadedPrefix', { count: loadedCoursesCount })})
                       </span>
                     ) : null}
                   </>
@@ -227,7 +225,7 @@ export default function HeroMasthead({
                     onClick={onToggleReferenceCatalog}
                     className="ml-2 underline text-[#0B3B8C] font-medium cursor-pointer"
                   >
-                    {lang === 'en' ? 'Open reference catalog' : 'Xem danh mục tham khảo'}
+                    {tn('home.openReferenceCatalog')}
                   </button>
                 ) : showReferenceCatalog && onToggleReferenceCatalog ? (
                   <button
@@ -235,7 +233,7 @@ export default function HeroMasthead({
                     onClick={onToggleReferenceCatalog}
                     className="ml-2 underline text-[#0B3B8C] font-medium cursor-pointer"
                   >
-                    {lang === 'en' ? 'Back to live data' : 'Quay lại số liệu live'}
+                    {tn('home.backToLiveData')}
                   </button>
                 ) : totalCoursesCount === 0 && !isSeedCatalog && onToggleReferenceCatalog ? (
                   <button
@@ -243,7 +241,7 @@ export default function HeroMasthead({
                     onClick={onToggleReferenceCatalog}
                     className="ml-2 underline text-[#64748B] hover:text-[#0B3B8C] font-medium cursor-pointer"
                   >
-                    {lang === 'en' ? 'View reference list' : 'Xem danh mục biên tập tham khảo'}
+                    {tn('home.viewEditorialList')}
                   </button>
                 ) : null}
               </>
@@ -255,7 +253,7 @@ export default function HeroMasthead({
           {/* Clean VI / EN Language Switcher */}
           <div
             role="group"
-            aria-label="Language switcher VI / EN"
+            aria-label={tn('common.languageSwitcherLabel')}
             className="inline-flex items-center p-0.5 bg-[#F1F5F9] border border-[#E2E8F0] rounded-md text-[11px] font-semibold"
           >
             <button
@@ -311,7 +309,7 @@ export default function HeroMasthead({
             >
               <img
                 src={user.photoURL || '/brand-avatar.jpg'}
-                alt="Avatar tài khoản"
+                alt={tn('home.avatarAlt')}
                 referrerPolicy="no-referrer"
                 onError={(e) => {
                   e.currentTarget.src = '/brand-avatar.jpg';
@@ -323,12 +321,12 @@ export default function HeroMasthead({
                 <span className="max-w-[155px] sm:max-w-none truncate">
                   {user.displayName || user.email?.split('@')[0]} (
                   {effectiveRole.role === 'super_admin'
-                    ? 'Super Admin'
+                    ? tn('common.roleSuperAdmin')
                     : effectiveRole.role === 'editor'
-                    ? 'Biên tập'
+                    ? tn('common.roleEditor')
                     : effectiveRole.role === 'school_manager'
-                    ? 'QL Trường'
-                    : 'Học viên'}
+                    ? tn('common.roleSchoolManager')
+                    : tn('common.roleLearner')}
                   )
                 </span>
                 <span className="font-mono text-[10px] font-normal text-[#64748B] tabular-nums">
@@ -344,7 +342,7 @@ export default function HeroMasthead({
             >
               <LogIn className="w-3.5 h-3.5" />
               <span className="sm:hidden">{t.signIn}</span>
-              <span className="hidden sm:inline">{lang === 'en' ? 'Sign in with Google' : 'Đăng nhập Google'}</span>
+              <span className="hidden sm:inline">{tn('home.signInGoogle')}</span>
             </button>
           )}
         </div>
@@ -359,12 +357,8 @@ export default function HeroMasthead({
           <h1 className="font-serif text-lg sm:text-[22px] font-bold text-[#0F172A] leading-snug text-balance">
             {isSearchMode
               ? searchQuery.trim()
-                ? lang === 'en'
-                  ? `Results for “${searchQuery.trim()}”`
-                  : `Kết quả cho “${searchQuery.trim()}”`
-                : lang === 'en'
-                ? 'Filtered course results'
-                : 'Kết quả lọc khóa học phù hợp'
+                ? tn('home.resultsFor', { query: searchQuery.trim() })
+                : tn('home.filteredResults')
               : t.heroTitle}
           </h1>
 
@@ -374,7 +368,7 @@ export default function HeroMasthead({
                 <strong className="font-semibold text-[#0B3B8C]">
                   {matchingCount}
                 </strong>{' '}
-                {lang === 'en' ? 'online courses' : 'khóa trực tuyến'}
+                {tn('home.onlineCoursesCount')}
               </span>
             ) : hasUserSelectedLocation && radiusFilter !== 'all' ? (
               <>
@@ -382,9 +376,7 @@ export default function HeroMasthead({
                   <strong className="font-semibold text-[#0B3B8C]">
                     {matchingCount}
                   </strong>{' '}
-                  {lang === 'en'
-                    ? `courses within ${radiusFilter} km`
-                    : `khóa trong ${radiusFilter} km`}
+                  {tn('home.coursesWithinKm', { km: radiusFilter })}
                 </span>
                 <span aria-hidden="true" className="text-[#CBD5E1]">
                   ·
@@ -399,15 +391,13 @@ export default function HeroMasthead({
                   <strong className="font-semibold text-[#0B3B8C]">
                     {matchingCount}
                   </strong>{' '}
-                  {lang === 'en' ? 'courses (all areas)' : 'khóa (mọi khu vực)'}
+                  {tn('home.coursesAllAreas')}
                 </span>
                 <span aria-hidden="true" className="text-[#CBD5E1]">
                   ·
                 </span>
                 <span className="font-medium text-[#0F172A]">
-                  {lang === 'en'
-                    ? `nearest ${learnerLocation.district}`
-                    : `xếp gần ${learnerLocation.district}`}
+                  {tn('home.nearestPrefix', { district: learnerLocation.district })}
                 </span>
               </>
             ) : (
@@ -422,7 +412,7 @@ export default function HeroMasthead({
                   ·
                 </span>
                 <span className="font-medium text-[#0F172A]">
-                  {lang === 'en' ? 'All areas' : 'Chưa chọn vị trí'}
+                  {tn('home.noLocationSelected')}
                 </span>
               </>
             )}
@@ -456,7 +446,7 @@ export default function HeroMasthead({
               <button
                 type="button"
                 onClick={() => onSearchChange('')}
-                aria-label="Xóa từ khóa tìm kiếm"
+                aria-label={tn('home.clearSearchAria')}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#94A3B8] hover:text-[#0F172A] cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
@@ -469,7 +459,7 @@ export default function HeroMasthead({
             <div className="relative flex-1 min-w-0">
               <MapPin className="w-4 h-4 text-[#DC2626] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <select
-                aria-label="Chọn vị trí hiện tại của học viên"
+                aria-label={tn('home.locationSelectAria')}
                 value={learnerLocation.id}
                 onChange={(e) => {
                   const found = LEARNER_LOCATIONS.find(
@@ -494,8 +484,8 @@ export default function HeroMasthead({
               type="button"
               onClick={onRequestGps}
               disabled={gpsStatus === 'locating'}
-              title="Định vị GPS hiện tại"
-              aria-label="Định vị GPS hiện tại"
+              title={tn('home.gpsTitle')}
+              aria-label={tn('home.gpsTitle')}
               className={`min-h-[34px] min-w-[34px] px-2 rounded-md inline-flex items-center justify-center gap-1 text-xs font-semibold transition-colors shrink-0 cursor-pointer disabled:opacity-50 ${
                 gpsStatus === 'active'
                   ? 'text-[#DC2626] bg-[#FEF2F2]'
@@ -519,7 +509,7 @@ export default function HeroMasthead({
               }`}
             >
               <Filter className="w-3.5 h-3.5" />
-              Lọc{extraFilterCount > 0 ? ` (${extraFilterCount})` : ''}
+              {tn('common.filter')}{extraFilterCount > 0 ? ` (${extraFilterCount})` : ''}
             </button>
           </div>
 
@@ -530,17 +520,17 @@ export default function HeroMasthead({
             } lg:block lg:w-[155px] shrink-0`}
           >
             <select
-              aria-label="Lọc theo bán kính khoảng cách"
+              aria-label={tn('home.radiusAria')}
               value={radiusFilter}
               onChange={(e) => onRadiusChange(e.target.value)}
               className="w-full h-11 px-3 text-[13px] bg-transparent text-[#334155] focus:outline-none cursor-pointer"
             >
               <option value="all">{t.allDistances}</option>
-              <option value="2">{lang === 'en' ? 'Within 2 km' : 'Trong vòng 2 km'}</option>
-              <option value="5">{lang === 'en' ? 'Within 5 km' : 'Trong vòng 5 km'}</option>
-              <option value="10">{lang === 'en' ? 'Within 10 km' : 'Trong vòng 10 km'}</option>
-              <option value="20">{lang === 'en' ? 'Within 20 km' : 'Trong vòng 20 km'}</option>
-              <option value="online">{lang === 'en' ? 'Online classes only' : 'Chỉ lớp trực tuyến'}</option>
+              <option value="2">{tn('home.withinKm', { km: 2 })}</option>
+              <option value="5">{tn('home.withinKm', { km: 5 })}</option>
+              <option value="10">{tn('home.withinKm', { km: 10 })}</option>
+              <option value="20">{tn('home.withinKm', { km: 20 })}</option>
+              <option value="online">{tn('home.onlineOnly')}</option>
             </select>
           </div>
 
@@ -551,7 +541,7 @@ export default function HeroMasthead({
             } lg:block lg:w-[195px] shrink-0`}
           >
             <select
-              aria-label="Lọc theo trường hoặc trung tâm đào tạo"
+              aria-label={tn('home.institutionAria')}
               value={selectedInstitutionId}
               onChange={(e) => onSelectInstitutionId(e.target.value)}
               className="w-full h-11 px-3 text-[13px] bg-transparent text-[#334155] focus:outline-none cursor-pointer truncate"
@@ -593,7 +583,7 @@ export default function HeroMasthead({
           {/* Program Underline Tabs */}
           <div
             role="tablist"
-            aria-label="Phân loại chương trình đào tạo"
+            aria-label={tn('home.programTabsAria')}
             className="flex items-center gap-4 sm:gap-5 overflow-x-auto no-scrollbar"
           >
             {programTabs.map((tab) => {
@@ -630,13 +620,7 @@ export default function HeroMasthead({
                 }`}
               >
                 <Compass className="w-3.5 h-3.5" />
-                {showRadar
-                  ? lang === 'en'
-                    ? 'Hide Map'
-                    : 'Ẩn bản đồ'
-                  : lang === 'en'
-                  ? 'Map'
-                  : 'Bản đồ'}
+                {showRadar ? tn('home.mapHide') : tn('home.mapShow')}
               </button>
 
               <span aria-hidden="true" className="text-[#E2E8F0]">
@@ -688,7 +672,7 @@ export default function HeroMasthead({
         {/* Quiet Inline Quick Keywords (Desktop only, subtle single line) */}
         {!isSearchMode && (
           <div className="hidden lg:flex items-center gap-2 mt-2 pt-2 border-t border-[#F8FAFC] text-[11.5px] text-[#94A3B8]">
-            <span>Tìm nhanh:</span>
+            <span>{tn('home.quickSearchLabel')}</span>
             {QUICK_SEARCH_KEYWORDS.map((kw, i) => (
               <span key={kw} className="inline-flex items-center gap-2">
                 {i > 0 && <span aria-hidden="true">·</span>}
@@ -716,7 +700,7 @@ export default function HeroMasthead({
               {!heroImgFailed ? (
                 <img
                   src={GENERATED_IMAGES.heroCampus}
-                  alt="Học viên và sinh viên tại khuôn viên trường đại học Việt Nam vào buổi sáng"
+                  alt={tn('home.spotlightImgAlt')}
                   referrerPolicy="no-referrer"
                   onError={() => setHeroImgFailed(true)}
                   className="w-full h-full object-cover"
@@ -724,7 +708,7 @@ export default function HeroMasthead({
               ) : (
                 <div className="w-full h-full flex items-center justify-center bg-[#EEF2F7] p-4 text-center">
                   <span className="font-serif text-base font-semibold text-[#0F172A]">
-                    Chuyên trang Thông Tin Học Hành
+                    {tn('home.spotlightFallback')}
                   </span>
                 </div>
               )}
@@ -732,10 +716,10 @@ export default function HeroMasthead({
               <div className="absolute bottom-0 left-0 right-0 px-4 py-3 text-white flex flex-col sm:flex-row sm:items-end justify-between gap-2">
                 <div>
                   <p className="text-[10px] font-semibold uppercase tracking-widest text-white/80">
-                    Ấn phẩm Tuyển sinh 2027
+                    {tn('home.spotlightEdition')}
                   </p>
                   <h2 className="font-serif text-sm sm:text-base font-semibold leading-snug text-white max-w-lg text-balance">
-                    Lịch khai giảng minh bạch, cơ sở gần nhà &amp; lộ trình tăng thu nhập thực tế
+                    {tn('home.spotlightTitle')}
                   </h2>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 shrink-0 text-xs font-semibold">
@@ -745,7 +729,7 @@ export default function HeroMasthead({
                       onClick={onJumpToLibrary}
                       className="text-white hover:text-amber-300 transition-colors whitespace-nowrap cursor-pointer"
                     >
-                      {lang === 'en' ? 'Book & PDF Library →' : 'Thư viện Sách & PDF →'}
+                      {tn('home.spotlightLibraryCta')}
                     </button>
                   )}
                   {onJumpToFlashSeats && (
@@ -754,7 +738,7 @@ export default function HeroMasthead({
                       onClick={onJumpToFlashSeats}
                       className="text-amber-300 hover:text-white transition-colors whitespace-nowrap cursor-pointer"
                     >
-                      Học bổng Flash-Seat &rarr;
+                      {tn('home.spotlightFlashCta')}
                     </button>
                   )}
                   <button
@@ -762,7 +746,7 @@ export default function HeroMasthead({
                     onClick={onJumpToCareer}
                     className="text-white/90 hover:text-white transition-colors whitespace-nowrap cursor-pointer"
                   >
-                    Lộ trình nghề &rarr;
+                    {tn('home.spotlightCareerCta')}
                   </button>
                 </div>
               </div>
@@ -773,7 +757,7 @@ export default function HeroMasthead({
           <aside className="lg:col-span-5 editorial-panel rounded-xl px-4 py-3 flex flex-col justify-center">
             <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#E5E7EB]">
               <h2 className="font-serif text-sm sm:text-[15px] font-bold text-[#0F172A]">
-                {lang === 'en' ? 'Admissions News Desk' : 'Điểm tin Tuyển sinh'}
+                {tn('home.newsDeskTitle')}
               </h2>
               <div className="flex items-center gap-2.5 shrink-0">
                 {onListenAllNews && (
@@ -783,11 +767,11 @@ export default function HeroMasthead({
                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B3B8C] hover:text-[#DC2626] transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <Volume2 className="w-3.5 h-3.5" />
-                    {lang === 'en' ? 'Listen' : 'Nghe điểm tin'}
+                    {tn('home.newsListen')}
                   </button>
                 )}
                 <span className="text-[11px] text-[#94A3B8] tabular-nums">
-                  18/12/2026
+                  {formatDate('2026-12-18')}
                 </span>
               </div>
             </div>

@@ -22,6 +22,7 @@ import {
 } from '../data/v6EcosystemData';
 import { CourseWithDistance } from './CourseBoard';
 import { DrivingPracticeBooking, Institution } from '../types/education';
+import { useLanguage } from '../i18n/LanguageContext';
 import { formatVnd } from '../utils/distance';
 import { downloadCustomIcs } from '../utils/exportTools';
 import { readScopedStorage, writeScopedStorage } from '../utils/accountStorage';
@@ -55,6 +56,8 @@ export default function DrivingAcademyHub({
   onSelectCourse,
   onOpenAiNavigator,
 }: DrivingAcademyHubProps) {
+  const { lang } = useLanguage();
+  const isEn = lang === 'en';
   const [activeTab, setActiveTab] = useState<DrivingTab>('licenses');
   const [selectedCode, setSelectedCode] = useState<string>('B');
   const [vehicleFilter, setVehicleFilter] = useState<'all' | 'Xe máy' | 'Ô tô' | 'Nâng hạng / Xe tải'>('all');
@@ -503,23 +506,37 @@ export default function DrivingAcademyHub({
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B8C] hover:text-[#DC2626] mb-4 cursor-pointer"
       >
         <ArrowLeft className="w-3.5 h-3.5" />
-        Quay lại trang chủ
+        {isEn ? 'Back to homepage' : 'Quay lại trang chủ'}
       </button>
 
       <header className="pb-5 border-b border-[#E2E8F0]">
         <p className="text-xs font-semibold text-[#DC2626]">
-          HH03 · Phân hệ Đào tạo Lái xe · Tham khảo biên tập
+          {isEn
+            ? 'HH03 · Driving Academy · Editorial reference'
+            : 'HH03 · Phân hệ Đào tạo Lái xe · Tham khảo biên tập'}
         </p>
         <h1 className="font-serif text-2xl sm:text-4xl font-bold text-[#0F172A] mt-1 text-balance">
-          Học viện Lái xe — Học Hành Asia
+          {isEn ? 'Driving Academy — Hoc Hanh Asia' : 'Học viện Lái xe — Học Hành Asia'}
         </h1>
         <p className="text-sm text-[#475569] mt-2 max-w-3xl leading-relaxed">
-          So sánh hạng giấy phép lái xe máy &amp; ô tô, dự toán tổng chi phí thực tế, luyện tập câu hỏi lý thuyết, mô phỏng phản xạ tình huống và quản lý lịch học thực hành cá nhân.
+          {isEn
+            ? 'Compare motorcycle and car license classes, estimate total costs, practice reference theory questions, test hazard reaction timing, and manage practice schedules.'
+            : 'So sánh hạng giấy phép lái xe máy và ô tô, dự toán tổng chi phí thực tế, luyện tập câu hỏi lý thuyết, mô phỏng phản xạ tình huống và quản lý lịch học thực hành cá nhân.'}
         </p>
         <p className="mt-3 text-xs text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-3.5 py-2 flex items-start gap-2 max-w-3xl">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#B45309]" />
           <span>
-            Nội dung hạng bằng, học phí dự kiến, ngân hàng câu hỏi và tình huống mô phỏng ở đây là <strong>tài liệu tham khảo biên tập (phiên bản v2026.1-ref)</strong> — chưa phải đề thi chính thức và chưa có xác nhận pháp lý từ cơ quan sát hạch. Vui lòng đối chiếu trực tiếp quy định mới nhất tại cơ sở đào tạo được cấp phép.
+            {isEn ? (
+              <>
+                License classes, fee estimates, question banks, and hazard simulations here are{' '}
+                <strong>editorial reference material (v2026.1-ref)</strong> — not official exams and not legally verified by licensing authorities. Verify the latest rules directly at an authorized training center.
+              </>
+            ) : (
+              <>
+                Nội dung hạng bằng, học phí dự kiến, ngân hàng câu hỏi và tình huống mô phỏng ở đây là{' '}
+                <strong>tài liệu tham khảo biên tập (phiên bản v2026.1-ref)</strong> — chưa phải đề thi chính thức và chưa có xác nhận pháp lý từ cơ quan sát hạch. Vui lòng đối chiếu trực tiếp quy định mới nhất tại cơ sở đào tạo được cấp phép.
+              </>
+            )}
           </span>
         </p>
         {practiceSyncNotice && (
@@ -531,16 +548,16 @@ export default function DrivingAcademyHub({
 
       <div
         role="tablist"
-        aria-label="Mục lục học lái xe"
+        aria-label={isEn ? 'Driving academy sections' : 'Mục lục học lái xe'}
         className="flex items-center gap-5 border-b border-[#E2E8F0] overflow-x-auto no-scrollbar mt-4"
       >
         {(
           [
-            ['licenses', 'Hạng bằng & Chi phí'],
-            ['theory', 'Luyện lý thuyết (tham khảo)'],
-            ['simulation', 'Mô phỏng phản xạ'],
-            ['practice', `Lịch thực hành (${bookings.length})`],
-            ['centers', `Trung tâm liên quan (${drivingRelatedCourses.length})`],
+            ['licenses', isEn ? 'Licenses & Costs' : 'Hạng bằng & Chi phí'],
+            ['theory', isEn ? 'Theory Practice (ref)' : 'Luyện lý thuyết (tham khảo)'],
+            ['simulation', isEn ? 'Hazard Simulation' : 'Mô phỏng phản xạ'],
+            ['practice', isEn ? `Practice Schedule (${bookings.length})` : `Lịch thực hành (${bookings.length})`],
+            ['centers', isEn ? `Related Centers (${drivingRelatedCourses.length})` : `Trung tâm liên quan (${drivingRelatedCourses.length})`],
           ] as Array<[DrivingTab, string]>
         ).map(([id, label]) => (
           <button
@@ -1081,7 +1098,7 @@ export default function DrivingAcademyHub({
                       <div>
                         <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] tabular-nums">
                           <span>
-                            Hạng {b.licenseCode} · {formatVnDisplayDate(b.date)} · {b.timeSlot} · {b.hours} giờ
+                            {isEn ? 'Class' : 'Hạng'} {b.licenseCode} · {formatVnDisplayDate(b.date, lang)} · {b.timeSlot} · {b.hours} {isEn ? 'hrs' : 'giờ'}
                           </span>
                           <span
                             className={`px-2 py-0.5 rounded font-medium ${
@@ -1093,31 +1110,34 @@ export default function DrivingAcademyHub({
                             }`}
                           >
                             {b.bookingKind === 'center_confirmed'
-                              ? 'Trung tâm đã xác nhận'
+                              ? isEn ? 'Center confirmed' : 'Trung tâm đã xác nhận'
                               : b.bookingKind === 'booking_request'
-                              ? 'Yêu cầu đặt lịch'
-                              : 'Lịch tự lập'}
+                              ? isEn ? 'Booking request' : 'Yêu cầu đặt lịch'
+                              : isEn ? 'Personal plan' : 'Lịch tự lập'}
                           </span>
                           {b.status === 'cancel_requested' && (
                             <span className="px-2 py-0.5 rounded font-medium bg-orange-50 text-orange-800 border border-orange-200">
-                              Chờ trung tâm duyệt hủy
+                              {isEn ? 'Cancellation pending review' : 'Chờ trung tâm duyệt hủy'}
                             </span>
                           )}
                           {b.status === 'cancelled' && (
                             <span className="px-2 py-0.5 rounded font-medium bg-red-50 text-red-700 border border-red-200">
-                              Đã hủy
+                              {isEn ? 'Cancelled' : 'Đã hủy'}
                             </span>
                           )}
                           {b.status === 'completed' && (
                             <span className="px-2 py-0.5 rounded font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
-                              Đã hoàn thành
+                              {isEn ? 'Completed' : 'Đã hoàn thành'}
                             </span>
                           )}
                         </div>
                         <div className="text-sm font-semibold text-[#0F172A] mt-0.5">{b.centerName}</div>
                         {(b.instructorName || b.vehicleLabel) && (
                           <div className="text-[11px] text-[#64748B] mt-0.5">
-                            {[b.instructorName && `GV: ${b.instructorName}`, b.vehicleLabel && `Xe: ${b.vehicleLabel}`]
+                            {[
+                              b.instructorName && `${isEn ? 'Instructor' : 'Giảng viên'}: ${b.instructorName}`,
+                              b.vehicleLabel && `${isEn ? 'Vehicle' : 'Xe'}: ${b.vehicleLabel}`,
+                            ]
                               .filter(Boolean)
                               .join(' · ')}
                           </div>
@@ -1129,13 +1149,20 @@ export default function DrivingAcademyHub({
                           <div className="text-[11px] text-[#64748B] mt-1">
                             {b.cancelRequestedAtIso && (
                               <span>
-                                Yêu cầu hủy lúc {new Date(b.cancelRequestedAtIso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
+                                {isEn ? 'Cancellation requested at ' : 'Yêu cầu hủy lúc '}
+                                {new Date(b.cancelRequestedAtIso).toLocaleString(isEn ? 'en-GB' : 'vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
                                 {b.handledByUid ? ' · ' : ''}
                               </span>
                             )}
-                            {b.handledByUid && <span>Người xử lý: {b.handledByUid}</span>}
+                            {b.handledByUid && (
+                              <span>{isEn ? 'Handled by:' : 'Người xử lý:'} {b.handledByUid}</span>
+                            )}
                             {!b.cancelRequestedAtIso && !b.handledByUid && b.statusHistory && b.statusHistory.length > 0 && (
-                              <span>Lịch sử: {b.statusHistory.length} mốc cập nhật</span>
+                              <span>
+                                {isEn
+                                  ? `History: ${b.statusHistory.length} updates`
+                                  : `Lịch sử: ${b.statusHistory.length} mốc cập nhật`}
+                              </span>
                             )}
                           </div>
                         )}
@@ -1152,14 +1179,22 @@ export default function DrivingAcademyHub({
                                 : 'border-[#CBD5E1] text-[#334155] hover:bg-[#F8FAFC]'
                             }`}
                           >
-                            {b.status === 'completed' ? 'Mở lại' : 'Đánh dấu xong'}
+                            {b.status === 'completed'
+                              ? isEn ? 'Reopen' : 'Mở lại'
+                              : isEn ? 'Mark completed' : 'Đánh dấu xong'}
                           </button>
                         ) : (
                           <span
-                            title="Chỉ trung tâm đào tạo hoặc quản trị viên mới có thể xác nhận hoàn thành buổi tập chính thức."
+                            title={
+                              isEn
+                                ? 'Only the training center or an administrator can confirm completion of an official session.'
+                                : 'Chỉ trung tâm đào tạo hoặc quản trị viên mới có thể xác nhận hoàn thành buổi tập chính thức.'
+                            }
                             className="px-2.5 py-1.5 text-[11px] font-medium rounded-md border border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]"
                           >
-                            {b.status === 'completed' ? 'Trung tâm đã chốt xong' : 'Chờ trung tâm xác nhận'}
+                            {b.status === 'completed'
+                              ? isEn ? 'Completed by center' : 'Trung tâm đã chốt xong'
+                              : isEn ? 'Awaiting center confirmation' : 'Chờ trung tâm xác nhận'}
                           </span>
                         )}
                         {b.status === 'scheduled' && (
@@ -1167,7 +1202,7 @@ export default function DrivingAcademyHub({
                             <button
                               type="button"
                               onClick={() => handleStartEditBooking(b)}
-                              aria-label="Sửa lịch thực hành"
+                              aria-label={isEn ? 'Edit practice schedule' : 'Sửa lịch thực hành'}
                               className="p-2 text-[#475569] hover:text-[#0B3B8C] hover:bg-[#EEF4FF] rounded-md cursor-pointer"
                             >
                               <Pencil className="w-3.5 h-3.5" />
@@ -1175,8 +1210,16 @@ export default function DrivingAcademyHub({
                             <button
                               type="button"
                               onClick={() => void handleCancelBooking(b)}
-                              aria-label={isSelfPlan ? 'Hủy buổi tập' : 'Yêu cầu hủy buổi tập chính thức'}
-                              title={isSelfPlan ? 'Hủy lịch tự lập' : 'Gửi yêu cầu hủy (giữ lịch sử cho trung tâm)'}
+                              aria-label={
+                                isSelfPlan
+                                  ? isEn ? 'Cancel practice session' : 'Hủy buổi tập'
+                                  : isEn ? 'Request official cancellation' : 'Yêu cầu hủy buổi tập chính thức'
+                              }
+                              title={
+                                isSelfPlan
+                                  ? isEn ? 'Cancel personal plan' : 'Hủy lịch tự lập'
+                                  : isEn ? 'Submit cancellation request (keeps center history)' : 'Gửi yêu cầu hủy (giữ lịch sử cho trung tâm)'
+                              }
                               className={`inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium rounded-md cursor-pointer ${
                                 isSelfPlan
                                   ? 'text-[#B45309] hover:bg-amber-50'
@@ -1184,24 +1227,33 @@ export default function DrivingAcademyHub({
                               }`}
                             >
                               <XCircle className="w-3.5 h-3.5" />
-                              {!isSelfPlan && <span>Yêu cầu hủy</span>}
+                              {!isSelfPlan && <span>{isEn ? 'Request cancellation' : 'Yêu cầu hủy'}</span>}
                             </button>
                           </>
                         )}
                         <button
                           type="button"
                           onClick={() =>
-                            downloadCustomIcs({
-                              title: `Thực hành lái xe hạng ${b.licenseCode}`,
-                              institutionName: b.centerName,
-                              startDate: b.date,
-                              scheduleText: b.timeSlot,
-                              address: b.centerName,
-                              description: b.instructorNote || 'Buổi tập lái xe cá nhân (Học Hành Asia)',
-                              filenameSlug: `thuc-hanh-lai-xe-${b.licenseCode}`,
-                            })
+                            downloadCustomIcs(
+                              {
+                                title: isEn
+                                  ? `Driving practice class ${b.licenseCode}`
+                                  : `Thực hành lái xe hạng ${b.licenseCode}`,
+                                institutionName: b.centerName,
+                                startDate: b.date,
+                                scheduleText: b.timeSlot,
+                                address: b.centerName,
+                                description:
+                                  b.instructorNote ||
+                                  (isEn ? 'Personal driving practice (Hoc Hanh Asia)' : 'Buổi tập lái xe cá nhân (Học Hành Asia)'),
+                                filenameSlug: isEn
+                                  ? `driving-practice-${b.licenseCode}`
+                                  : `thuc-hanh-lai-xe-${b.licenseCode}`,
+                              },
+                              lang
+                            )
                           }
-                          aria-label="Tải nhắc lịch .ics"
+                          aria-label={isEn ? 'Download .ics reminder' : 'Tải nhắc lịch .ics'}
                           className="p-2 text-[#0B3B8C] hover:bg-[#EEF4FF] rounded-md cursor-pointer"
                         >
                           <Calendar className="w-4 h-4" />
@@ -1210,8 +1262,12 @@ export default function DrivingAcademyHub({
                           <button
                             type="button"
                             onClick={() => void handleDeleteBooking(b)}
-                            aria-label="Xóa lịch tự lập"
-                            title="Chỉ xóa trực tiếp được lịch tự lập cá nhân"
+                            aria-label={isEn ? 'Delete personal plan' : 'Xóa lịch tự lập'}
+                            title={
+                              isEn
+                                ? 'Only personal plans can be deleted directly'
+                                : 'Chỉ xóa trực tiếp được lịch tự lập cá nhân'
+                            }
                             className="p-2 text-[#64748B] hover:text-[#DC2626] rounded-md cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />

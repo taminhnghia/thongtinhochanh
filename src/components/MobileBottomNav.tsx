@@ -1,4 +1,5 @@
 import { Calendar, Compass, Home, Sparkles, User } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 import { ActiveSection, AppView } from '../types/education';
 
 interface MobileBottomNavProps {
@@ -18,9 +19,11 @@ export default function MobileBottomNav({
   onOpenAi,
   onOpenProfile,
 }: MobileBottomNavProps) {
+  const { tn } = useLanguage();
+
   return (
     <nav
-      aria-label="Thanh điều hướng di động"
+      aria-label={tn('navigation.bottomAria')}
       className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E2E8F0] h-14 px-1"
     >
       <div className="grid grid-cols-5 h-full items-center">
@@ -35,7 +38,7 @@ export default function MobileBottomNav({
           }`}
         >
           <Home className="w-5 h-5" aria-hidden="true" />
-          <span className="text-[10px] leading-none">Trang chủ</span>
+          <span className="text-[10px] leading-none">{tn('navigation.bottomHome')}</span>
         </button>
 
         <button
@@ -49,7 +52,7 @@ export default function MobileBottomNav({
           }`}
         >
           <Compass className="w-5 h-5" aria-hidden="true" />
-          <span className="text-[10px] leading-none">Khám phá</span>
+          <span className="text-[10px] leading-none">{tn('navigation.bottomExplore')}</span>
         </button>
 
         <button
@@ -61,7 +64,7 @@ export default function MobileBottomNav({
           }`}
         >
           <Sparkles className="w-5 h-5" aria-hidden="true" />
-          <span className="text-[10px] leading-none">AI</span>
+          <span className="text-[10px] leading-none">{tn('navigation.bottomAi')}</span>
         </button>
 
         <button
@@ -75,7 +78,7 @@ export default function MobileBottomNav({
           }`}
         >
           <Calendar className="w-5 h-5" aria-hidden="true" />
-          <span className="text-[10px] leading-none">Lịch học</span>
+          <span className="text-[10px] leading-none">{tn('navigation.bottomSchedule')}</span>
         </button>
 
         <button
@@ -88,7 +91,7 @@ export default function MobileBottomNav({
         >
           <User className="w-5 h-5" aria-hidden="true" />
           <span className="text-[10px] leading-none tabular-nums">
-            Cá nhân{savedTotalCount > 0 ? ` (${savedTotalCount})` : ''}
+            {tn('navigation.bottomProfile')}{savedTotalCount > 0 ? ` (${savedTotalCount})` : ''}
           </span>
         </button>
       </div>

@@ -17,12 +17,17 @@ interface EcosystemIntentStripProps {
   }) => void;
 }
 
-const GROUP_LABELS: Record<EducationCategoryRecord['group'], string> = {
-  academic: 'Học thuật & Phổ thông',
-  practical: 'Thực hành & Nghề',
-  career: 'Nghiệp vụ & Chứng chỉ',
-  lifelong: 'Kỹ năng & Đời sống',
-  global: 'Quốc tế & Doanh nghiệp',
+const INTENT_SUBLABEL_EN: Record<string, string> = {
+  'int-driving': 'A1, B, C1, theory & booking',
+  'int-vocational': '12 practical trades & workshops',
+  'int-professional': 'Accounting, tax, HR & bidding',
+  'int-cert': 'Validity, issuer & trust review',
+  'int-language': 'IELTS, TOEIC, HSK, JLPT & TOPIK',
+  'int-digital': 'AI, Data Analytics & coding',
+  'int-university': 'Degrees, second majors & postgrad',
+  'int-school': 'K-12, preschool & exam prep',
+  'int-corporate': 'In-house training & team quotes',
+  'int-career': 'Roadmaps, salary & AI advisor',
 };
 
 export default function EcosystemIntentStrip({
@@ -30,8 +35,16 @@ export default function EcosystemIntentStrip({
   onNavigateView,
   onApplyPortalFilter,
 }: EcosystemIntentStripProps) {
-  const { lang } = useLanguage();
+  const { lang, tn } = useLanguage();
   const [showAll16, setShowAll16] = useState(false);
+
+  const groupLabels: Record<EducationCategoryRecord['group'], string> = {
+    academic: tn('home.groupAcademic'),
+    practical: tn('home.groupPractical'),
+    career: tn('home.groupCareer'),
+    lifelong: tn('home.groupLifelong'),
+    global: tn('home.groupGlobal'),
+  };
 
   const categories =
     customCategories && customCategories.length > 0
@@ -52,17 +65,17 @@ export default function EcosystemIntentStrip({
 
   return (
     <section
-      aria-label="Hệ sinh thái học tập theo nhu cầu"
+      aria-label={tn('home.intentSectionAria')}
       className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 pt-2 pb-3"
     >
       <div className="bg-white border border-[#E2E8F0] rounded-xl px-4 py-4 sm:px-6 sm:py-5">
         <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-3 border-b border-[#F1F5F9]">
           <div>
             <p className="text-[11px] font-semibold text-[#DC2626]">
-              {V6_BRAND_META.brandName} · {lang === 'en' ? V6_BRAND_META.taglineEn : V6_BRAND_META.tagline}
+              {lang === 'en' ? 'HOC HANH ASIA' : V6_BRAND_META.brandName} · {tn('common.tagline')}
             </p>
             <h2 className="font-serif text-lg sm:text-xl font-bold text-[#0F172A] mt-0.5">
-              {lang === 'en' ? 'What would you like to learn today?' : 'Bạn muốn bắt đầu từ nhu cầu nào?'}
+              {tn('home.intentHeading')}
             </h2>
           </div>
 
@@ -72,12 +85,8 @@ export default function EcosystemIntentStrip({
             className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B3B8C] hover:text-[#DC2626] whitespace-nowrap cursor-pointer self-start sm:self-auto"
           >
             {showAll16
-              ? lang === 'en'
-                ? 'Hide 16 sectors'
-                : 'Thu gọn 16 nhóm ngành'
-              : lang === 'en'
-              ? `Browse all ${categories.length} sectors`
-              : `Xem đủ ${categories.length} nhóm ngành`}
+              ? tn('home.intentHideAll', { count: categories.length })
+              : tn('home.intentShowAll', { count: categories.length })}
             {showAll16 ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
         </div>
@@ -97,7 +106,9 @@ export default function EcosystemIntentStrip({
                 <ArrowRight className="w-3 h-3 shrink-0 mt-0.5 text-[#94A3B8] group-hover:text-[#0B3B8C]" />
               </span>
               <span className="text-[11px] text-[#64748B] mt-1 leading-tight">
-                {intent.sublabel}
+                {lang === 'en'
+                  ? INTENT_SUBLABEL_EN[intent.id] || tn('common.viewDetails')
+                  : intent.sublabel}
               </span>
             </button>
           ))}
@@ -115,14 +126,16 @@ export default function EcosystemIntentStrip({
                 className="text-left pb-3 border-b border-[#F1F5F9] hover:border-[#0B3B8C] transition-colors cursor-pointer group"
               >
                 <div className="text-[11px] font-mono text-[#64748B] tabular-nums">
-                  {cat.id} · {GROUP_LABELS[cat.group]}
+                  {cat.id} · {groupLabels[cat.group]}
                 </div>
                 <div className="font-serif text-sm font-bold text-[#0F172A] group-hover:text-[#0B3B8C] mt-0.5">
-                  {lang === 'en' ? cat.nameEn : cat.name}
+                  {lang === 'en' ? cat.nameEn : cat.name.split('(')[0].trim()}
                 </div>
-                <div className="text-[11px] text-[#64748B] mt-1 line-clamp-2 leading-relaxed">
-                  {cat.subcategories.slice(0, 4).join(' · ')}
-                </div>
+                {lang === 'vi' && (
+                  <div className="text-[11px] text-[#64748B] mt-1 line-clamp-2 leading-relaxed">
+                    {cat.subcategories.slice(0, 4).join(' · ')}
+                  </div>
+                )}
               </button>
             ))}
           </div>

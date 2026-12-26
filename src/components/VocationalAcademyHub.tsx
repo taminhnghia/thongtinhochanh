@@ -1,9 +1,9 @@
 import { Calculator, Compass, Hammer, Scale, Wrench } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { VOCATIONAL_TRACKS } from '../data/v6EcosystemData';
+import { useLanguage } from '../i18n/LanguageContext';
 import type { CourseWithDistance } from './CourseBoard';
 import DynamicAcademyShell from './DynamicAcademyShell';
-import { formatVnd } from '../utils/distance';
 
 interface VocationalAcademyHubProps {
   allCourses?: CourseWithDistance[];
@@ -24,6 +24,8 @@ export default function VocationalAcademyHub({
   onToggleCompare,
   compareCourseIds,
 }: VocationalAcademyHubProps) {
+  const { lang, formatCurrency } = useLanguage();
+  const isEn = lang === 'en';
   const [query, setQuery] = useState('');
   const [cityFilter, setCityFilter] = useState('all');
   const [budgetCap, setBudgetCap] = useState<number>(35000000);
@@ -87,31 +89,45 @@ export default function VocationalAcademyHub({
 
   return (
     <DynamicAcademyShell
-      sectorCode="HH04 · VOCATIONAL PRO"
-      title="Học viện Nghề Thực hành"
-      subtitle="Hồ sơ kỹ năng đầu ra, thời lượng xưởng, thiết bị thực hành, dự toán ngân sách và so sánh nghề thực tế. Không cam kết mức lương hay tỷ lệ việc làm thiếu nguồn."
-      trustNotice="Biên độ học phí và mô tả thiết bị là dữ liệu tham khảo biên tập (chưa xác nhận cho từng cơ sở cụ thể). Kiểm tra trực tiếp hợp đồng đào tạo, học cụ và chứng chỉ đầu ra trước khi đăng ký."
+      sectorCode={isEn ? 'HH04 · VOCATIONAL HUB' : 'HH04 · ĐÀO TẠO NGHỀ THỰC HÀNH'}
+      title={isEn ? 'Vocational & Hands-On Trades Academy' : 'Học viện Nghề Thực hành'}
+      subtitle={
+        isEn
+          ? 'Core trade competencies, workshop hours, practice equipment, budget estimates, and side-by-side comparison. No unverified salary or job guarantees.'
+          : 'Hồ sơ kỹ năng đầu ra, thời lượng xưởng, thiết bị thực hành, dự toán ngân sách và so sánh nghề thực tế. Không cam kết mức lương hay tỷ lệ việc làm thiếu nguồn.'
+      }
+      trustNotice={
+        isEn
+          ? 'Tuition ranges and equipment notes are editorial reference data (not yet verified per provider). Confirm training contracts, toolkits, and output certificates directly before enrolling. Note: detailed trade descriptions below remain in original Vietnamese until editorial translation is completed.'
+          : 'Biên độ học phí và mô tả thiết bị là dữ liệu tham khảo biên tập (chưa xác nhận cho từng cơ sở cụ thể). Kiểm tra trực tiếp hợp đồng đào tạo, học cụ và chứng chỉ đầu ra trước khi đăng ký.'
+      }
       onBack={onBackToPortal}
       searchValue={query}
       onSearchChange={setQuery}
-      searchPlaceholder="Tìm nghề: điện lạnh, CNC, ô tô, barista, spa..."
+      searchPlaceholder={
+        isEn
+          ? 'Search trades: HVAC, CNC, automotive, barista, spa...'
+          : 'Tìm nghề: điện lạnh, CNC, ô tô, pha chế, chăm sóc da...'
+      }
       cityFilter={cityFilter}
       onCityFilterChange={setCityFilter}
       onAiTrigger={() =>
         onOpenAiNavigator(
-          `Tư vấn chọn nghề phù hợp với ngân sách dưới ${Math.round(budgetCap / 1_000_000)} triệu`
+          isEn
+            ? `Recommend a practical vocational trade with a budget under ${Math.round(budgetCap / 1_000_000)}M VND`
+            : `Tư vấn chọn nghề phù hợp với ngân sách dưới ${Math.round(budgetCap / 1_000_000)} triệu`
         )
       }
-      aiTriggerLabel="AI Career Navigator chọn nghề"
+      aiTriggerLabel={isEn ? 'AI Pathway trade advisor' : 'Trợ lý AI chọn nghề'}
       matchedCourses={matchedCourses}
       onSelectCourse={onSelectCourse}
       onToggleCompare={onToggleCompare}
       compareCourseIds={compareCourseIds}
-      headerBadge="12 nhóm nghề"
+      headerBadge={isEn ? '12 trade groups' : '12 nhóm nghề'}
     >
       <div className="flex flex-wrap items-center gap-3 text-xs text-[#334155]">
         <label htmlFor="voc-budget" className="font-medium">
-          Ngân sách tối đa:
+          {isEn ? 'Max budget:' : 'Ngân sách tối đa:'}
         </label>
         <select
           id="voc-budget"
@@ -119,14 +135,16 @@ export default function VocationalAcademyHub({
           onChange={(e) => setBudgetCap(Number(e.target.value))}
           className="h-9 px-3 border border-[#CBD5E1] rounded-lg text-xs font-semibold bg-white cursor-pointer"
         >
-          <option value={8000000}>Dưới 8 triệu</option>
-          <option value={15000000}>Dưới 15 triệu</option>
-          <option value={25000000}>Dưới 25 triệu</option>
-          <option value={35000000}>Mọi mức ngân sách</option>
+          <option value={8000000}>{isEn ? 'Under VND 8,000,000' : 'Dưới 8 triệu'}</option>
+          <option value={15000000}>{isEn ? 'Under VND 15,000,000' : 'Dưới 15 triệu'}</option>
+          <option value={25000000}>{isEn ? 'Under VND 25,000,000' : 'Dưới 25 triệu'}</option>
+          <option value={35000000}>{isEn ? 'All budget levels' : 'Mọi mức ngân sách'}</option>
         </select>
         {compareTradeIds.length > 0 && (
           <span className="text-[#0B3B8C] font-medium">
-            Đang chọn so sánh {compareTradeIds.length}/3 nghề
+            {isEn
+              ? `Comparing ${compareTradeIds.length}/3 trades`
+              : `Đang chọn so sánh ${compareTradeIds.length}/3 nghề`}
           </span>
         )}
       </div>
@@ -137,20 +155,22 @@ export default function VocationalAcademyHub({
           <div className="flex items-center justify-between gap-2 mb-3">
             <h2 className="font-serif text-lg font-bold text-[#0F172A] flex items-center gap-2">
               <Scale className="w-4 h-4 text-[#0B3B8C]" />
-              So sánh nghề đang chọn ({comparedTrades.length})
+              {isEn
+                ? `Selected trade comparison (${comparedTrades.length})`
+                : `So sánh nghề đang chọn (${comparedTrades.length})`}
             </h2>
             <button
               type="button"
               onClick={() => setCompareTradeIds([])}
               className="text-xs text-[#DC2626] hover:underline cursor-pointer"
             >
-              Xóa so sánh
+              {isEn ? 'Clear comparison' : 'Xóa so sánh'}
             </button>
           </div>
           <table className="w-full text-xs text-left border-collapse min-w-[560px]">
             <thead>
               <tr className="border-b border-[#E2E8F0] text-[#475569]">
-                <th className="py-2 pr-3 font-semibold w-36">Tiêu chí</th>
+                <th className="py-2 pr-3 font-semibold w-36">{isEn ? 'Criteria' : 'Tiêu chí'}</th>
                 {comparedTrades.map((t) => (
                   <th key={t.id} className="py-2 px-3 font-bold text-[#0F172A]">
                     {t.name}
@@ -160,27 +180,27 @@ export default function VocationalAcademyHub({
             </thead>
             <tbody className="divide-y divide-[#F1F5F9]">
               <tr>
-                <td className="py-2 pr-3 font-medium text-[#64748B]">Thời lượng</td>
+                <td className="py-2 pr-3 font-medium text-[#64748B]">{isEn ? 'Duration' : 'Thời lượng'}</td>
                 {comparedTrades.map((t) => (
                   <td key={t.id} className="py-2 px-3">{t.durationText} ({t.practiceDuration})</td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2 pr-3 font-medium text-[#64748B]">Học phí tham khảo</td>
+                <td className="py-2 pr-3 font-medium text-[#64748B]">{isEn ? 'Reference tuition' : 'Học phí tham khảo'}</td>
                 {comparedTrades.map((t) => (
                   <td key={t.id} className="py-2 px-3 font-mono text-[#DC2626] font-semibold">
-                    {formatVnd(t.tuitionRefMinVnd)} – {formatVnd(t.tuitionRefMaxVnd)}
+                    {formatCurrency(t.tuitionRefMinVnd)} – {formatCurrency(t.tuitionRefMaxVnd)}
                   </td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2 pr-3 font-medium text-[#64748B]">Chứng chỉ</td>
+                <td className="py-2 pr-3 font-medium text-[#64748B]">{isEn ? 'Certificate' : 'Chứng chỉ'}</td>
                 {comparedTrades.map((t) => (
                   <td key={t.id} className="py-2 px-3">{t.certificateType}</td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2 pr-3 font-medium text-[#64748B]">Yêu cầu đầu vào</td>
+                <td className="py-2 pr-3 font-medium text-[#64748B]">{isEn ? 'Entry requirements' : 'Yêu cầu đầu vào'}</td>
                 {comparedTrades.map((t) => (
                   <td key={t.id} className="py-2 px-3">{t.entryRequirements}</td>
                 ))}
@@ -194,7 +214,9 @@ export default function VocationalAcademyHub({
         <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {filteredTrades.length === 0 ? (
             <div className="sm:col-span-2 bg-white border border-[#E2E8F0] rounded-xl p-8 text-center text-sm text-[#64748B]">
-              Không có nhóm nghề khớp bộ lọc ngân sách/từ khóa hiện tại.
+              {isEn
+                ? 'No vocational tracks match the current budget or keyword filters.'
+                : 'Không có nhóm nghề khớp bộ lọc ngân sách hoặc từ khóa hiện tại.'}
             </div>
           ) : (
             filteredTrades.map((trade) => {
@@ -224,7 +246,7 @@ export default function VocationalAcademyHub({
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E2E8F0]/60">
                     <div className="text-[11px] text-[#475569] tabular-nums">
                       <strong className="text-[#0F172A] font-mono">
-                        {formatVnd(trade.tuitionRefMinVnd)} – {formatVnd(trade.tuitionRefMaxVnd)}
+                        {formatCurrency(trade.tuitionRefMinVnd)} – {formatCurrency(trade.tuitionRefMaxVnd)}
                       </strong>
                     </div>
                     <button
@@ -236,7 +258,7 @@ export default function VocationalAcademyHub({
                           : 'border-[#CBD5E1] text-[#334155] hover:bg-white'
                       }`}
                     >
-                      {isCompared ? 'Đang so sánh' : 'So sánh'}
+                      {isCompared ? (isEn ? 'Comparing' : 'Đang so sánh') : (isEn ? 'Compare' : 'So sánh')}
                     </button>
                   </div>
                 </div>
@@ -247,16 +269,19 @@ export default function VocationalAcademyHub({
 
         <aside className="lg:col-span-5 bg-white border border-[#E2E8F0] rounded-xl p-5 sm:p-6 space-y-4 h-fit lg:sticky lg:top-20">
           <div className="border-b border-[#E2E8F0] pb-3">
-            <div className="text-xs text-[#64748B]">Hồ sơ chi tiết nghề · Tham khảo biên tập</div>
+            <div className="text-xs text-[#64748B]">
+              {isEn ? 'Trade profile · Editorial reference' : 'Hồ sơ chi tiết nghề · Tham khảo biên tập'}
+            </div>
             <h2 className="font-serif text-2xl font-bold text-[#0F172A] mt-0.5">{activeTrade.name}</h2>
             <p className="text-xs font-medium text-[#0B3B8C] mt-1 tabular-nums">
-              Thời lượng: {activeTrade.durationText} · {activeTrade.practiceDuration}
+              {isEn ? 'Duration:' : 'Thời lượng:'} {activeTrade.durationText} · {activeTrade.practiceDuration}
             </p>
           </div>
 
           <div>
             <h3 className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5">
-              <Hammer className="w-3.5 h-3.5 text-[#0B3B8C]" /> Kỹ năng đầu ra cốt lõi
+              <Hammer className="w-3.5 h-3.5 text-[#0B3B8C]" />{' '}
+              {isEn ? 'Core outcome skills' : 'Kỹ năng đầu ra cốt lõi'}
             </h3>
             <ul className="mt-1.5 space-y-1 text-xs text-[#334155]">
               {activeTrade.outcomeSkills.map((sk) => (
@@ -266,21 +291,21 @@ export default function VocationalAcademyHub({
           </div>
 
           <div className="grid grid-cols-1 gap-2.5 text-xs border-y border-[#F1F5F9] py-3">
-            <div><strong className="text-[#0F172A]">Thiết bị xưởng:</strong> <span className="text-[#475569]">{activeTrade.equipment}</span></div>
-            <div><strong className="text-[#0F172A]">Chứng chỉ:</strong> <span className="text-[#475569]">{activeTrade.certificateType}</span></div>
-            <div><strong className="text-[#0F172A]">Vị trí / Hướng nghề:</strong> <span className="text-[#475569]">{activeTrade.careerOutlook}</span></div>
-            <div><strong className="text-[#0F172A]">Yêu cầu đầu vào:</strong> <span className="text-[#475569]">{activeTrade.entryRequirements}</span></div>
+            <div><strong className="text-[#0F172A]">{isEn ? 'Workshop equipment:' : 'Thiết bị xưởng:'}</strong> <span className="text-[#475569]">{activeTrade.equipment}</span></div>
+            <div><strong className="text-[#0F172A]">{isEn ? 'Certificate:' : 'Chứng chỉ:'}</strong> <span className="text-[#475569]">{activeTrade.certificateType}</span></div>
+            <div><strong className="text-[#0F172A]">{isEn ? 'Career direction:' : 'Vị trí / Hướng nghề:'}</strong> <span className="text-[#475569]">{activeTrade.careerOutlook}</span></div>
+            <div><strong className="text-[#0F172A]">{isEn ? 'Entry requirements:' : 'Yêu cầu đầu vào:'}</strong> <span className="text-[#475569]">{activeTrade.entryRequirements}</span></div>
           </div>
 
           {/* Tuition Budget Calculator */}
           <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-3.5 space-y-2.5">
             <div className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5">
               <Calculator className="w-3.5 h-3.5 text-[#0B3B8C]" />
-              Tính ngân sách học nghề dự kiến
+              {isEn ? 'Estimated training budget calculator' : 'Tính ngân sách học nghề dự kiến'}
             </div>
             <div className="grid grid-cols-2 gap-2 text-[11px]">
               <label className="block text-[#475569]">
-                Học cụ / đồ nghề (VNĐ)
+                {isEn ? 'Tools / practice kit (VND)' : 'Học cụ / đồ nghề (VNĐ)'}
                 <input
                   type="number"
                   min={0}
@@ -291,7 +316,7 @@ export default function VocationalAcademyHub({
                 />
               </label>
               <label className="block text-[#475569]">
-                Lệ phí thi / chứng chỉ
+                {isEn ? 'Exam / certificate fee (VND)' : 'Lệ phí thi / chứng chỉ'}
                 <input
                   type="number"
                   min={0}
@@ -303,7 +328,7 @@ export default function VocationalAcademyHub({
               </label>
             </div>
             <div className="text-xs font-mono font-bold text-[#DC2626] tabular-nums">
-              Tổng dự toán: {formatVnd(estTotalMin)} – {formatVnd(estTotalMax)}
+              {isEn ? 'Estimated total:' : 'Tổng dự toán:'} {formatCurrency(estTotalMin)} – {formatCurrency(estTotalMax)}
             </div>
           </div>
 
@@ -314,19 +339,21 @@ export default function VocationalAcademyHub({
               className="flex-1 min-w-[140px] py-2 px-3 text-xs font-semibold bg-[#0B3B8C] hover:bg-[#092C6B] text-white rounded-lg cursor-pointer inline-flex items-center justify-center gap-1.5"
             >
               <Wrench className="w-3.5 h-3.5" />
-              Tìm khóa mở tuyển
+              {isEn ? 'Find open classes' : 'Tìm khóa mở tuyển'}
             </button>
             <button
               type="button"
               onClick={() =>
                 onOpenAiNavigator(
-                  `Học nghề ${activeTrade.name} để đi làm trong ${activeTrade.durationText}`
+                  isEn
+                    ? `Learn ${activeTrade.name} to enter the workforce within ${activeTrade.durationText}`
+                    : `Học nghề ${activeTrade.name} để đi làm trong ${activeTrade.durationText}`
                 )
               }
               className="py-2 px-3 text-xs font-semibold border border-[#0B3B8C] text-[#0B3B8C] hover:bg-[#EEF4FF] rounded-lg cursor-pointer inline-flex items-center gap-1.5"
             >
               <Compass className="w-3.5 h-3.5" />
-              Lộ trình AI
+              {isEn ? 'AI Pathway' : 'Lộ trình AI'}
             </button>
           </div>
         </aside>

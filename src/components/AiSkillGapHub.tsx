@@ -9,6 +9,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { useState } from 'react';
+import { useLanguage } from '../i18n/LanguageContext';
 import { formatDistanceKm, formatVnd } from '../utils/distance';
 import { CourseWithDistance } from './CourseBoard';
 
@@ -65,6 +66,8 @@ export default function AiSkillGapHub({
   onSelectCourse,
   onJumpToExams,
 }: AiSkillGapHubProps) {
+  const { lang } = useLanguage();
+  const isEn = lang === 'en';
   const [targetRole, setTargetRole] = useState(PRESET_PROFILES[0].targetRole);
   const [budgetVnd, setBudgetVnd] = useState<number>(PRESET_PROFILES[0].budgetVnd);
   const [profileText, setProfileText] = useState(PRESET_PROFILES[0].text);
@@ -76,12 +79,18 @@ export default function AiSkillGapHub({
   const handleAnalyze = async (e: React.FormEvent) => {
     e.preventDefault();
     if (profileText.trim().length < 20) {
-      setErrorMsg('Vui lòng nhập mô tả CV hoặc JD ít nhất 20 ký tự để AI phân tích.');
+      setErrorMsg(
+        isEn
+          ? 'Please enter at least 20 characters describing your CV or job description for AI analysis.'
+          : 'Vui lòng nhập mô tả hồ sơ hoặc công việc ít nhất 20 ký tự để AI phân tích.'
+      );
       return;
     }
     if (!consentChecked) {
       setErrorMsg(
-        'Vui lòng tick xác nhận đồng ý trước khi gửi nội dung CV/JD lên máy chủ để AI phân tích (không nên dán CCCD, địa chỉ nhà riêng hay số tài khoản).'
+        isEn
+          ? 'Please confirm your consent before sending CV/JD content to the server for AI analysis (avoid sharing ID numbers, home addresses, or bank accounts).'
+          : 'Vui lòng đánh dấu xác nhận đồng ý trước khi gửi nội dung hồ sơ hoặc mô tả công việc lên máy chủ để AI phân tích (không nên dán CCCD, địa chỉ nhà riêng hay số tài khoản).'
       );
       return;
     }
@@ -108,6 +117,7 @@ export default function AiSkillGapHub({
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
+          locale: lang,
           consentGiven: true,
           profileText: profileText.trim(),
           targetRole: targetRole.trim(),
@@ -120,26 +130,31 @@ export default function AiSkillGapHub({
       const contentType = resp.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
         throw new Error(
-          'Máy chủ triển khai hiện chưa phục vụ API backend (/api/ai/skill-gap). Hãy kiểm tra cấu hình server.'
+          isEn
+            ? 'The backend API (/api/ai/skill-gap) is not responding on this host.'
+            : 'Máy chủ triển khai hiện chưa phục vụ API backend (/api/ai/skill-gap). Hãy kiểm tra cấu hình máy chủ.'
         );
       }
 
       const payload = await resp.json().catch(() => ({}));
       if (!resp.ok) {
         throw new Error(
-          payload.error || 'Không thể kết nối máy chủ phân tích AI lúc này.'
+          payload.error ||
+            (isEn ? 'Unable to connect to the AI analysis service right now.' : 'Không thể kết nối máy chủ phân tích AI lúc này.')
         );
       }
 
       setResult(payload as SkillGapAnalysisResult);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        setErrorMsg('Yêu cầu phân tích AI quá 30 giây. Vui lòng thử lại.');
+        setErrorMsg(
+          isEn ? 'The AI analysis request timed out after 30 seconds.' : 'Yêu cầu phân tích AI quá 30 giây. Vui lòng thử lại.'
+        );
       } else {
         setErrorMsg(
           err instanceof Error
             ? err.message
-            : 'Có lỗi xảy ra khi gọi dịch vụ AI phân tích kỹ năng.'
+            : isEn ? 'An error occurred while calling the AI skill analysis service.' : 'Có lỗi xảy ra khi gọi dịch vụ AI phân tích kỹ năng.'
         );
       }
     } finally {

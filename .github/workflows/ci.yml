@@ -46,6 +46,9 @@ jobs:
       - name: Validate Firestore rules syntax
         run: bunx eslint firestore.rules
 
+      - name: Run i18n parity & language quality audit
+        run: bun run audit:i18n
+
       - name: Run unit & integration tests
         run: bun run test
 

@@ -1,5 +1,27 @@
 # Changelog — Học Hành Asia
 
+## `v14.0.0-rc1` (2026-12-26) — V13.1–V14.0: Complete Language Purity & Bilingual Architecture (Bilingual Experience Candidate)
+
+### P0 — 25-Namespace Type-Safe I18N Core & No Cross-Language Fallback
+- **`src/i18n/` (`types.ts`, `locales/vi.ts`, `locales/en.ts`, `LanguageContext.tsx`, `formatters.ts`, `localizedText.ts`, `index.ts`):** kiến trúc **25 namespace** đối xứng 1:1 (**470 khóa**), **không fallback chéo VI ↔ EN**, nội suy tham số được kiểm tra chặt, bộ định dạng `Intl` cố định múi giờ `Asia/Ho_Chi_Minh` (không quy đổi tiền tệ VND), và `resolveLocalizedField()` báo trung thực trạng thái bản dịch (`isTranslated`).
+- **`index.html` & `GLOSSARY_VI_EN.md`:** script pre-hydration gán `<html lang>` trước khi React render; bảo toàn đúng 1 thẻ `google-site-verification`; ban hành bảng thuật ngữ chuẩn VI–EN.
+- **`src/utils/distance.ts`, `src/utils/vnDateTime.ts`, `src/utils/exportTools.ts`:** hỗ trợ tham số `lang: AppLanguage = 'vi'` (kể cả xuất lịch `.ics`).
+
+### P0 — UI Localization, Bilingual SEO & 4 AI Handlers
+- **Khung điều hướng & Học viện:** song ngữ hóa `Header.tsx` (`data-testid="header-lang-vi"` / `"header-lang-en"`), `MobileBottomNav.tsx`, `NotFoundView.tsx`, `ErrorBoundary.tsx`, `EcosystemIntentStrip.tsx`, `DynamicAcademyShell.tsx`, `HeroMasthead.tsx`, `EditorialBottomSection.tsx`, `CourseBoard.tsx`, `EducationMap360.tsx`; viết lại thuần VI/EN `LanguageAcademyHub.tsx`, `DigitalAcademyHub.tsx`, `CorporateAcademyHub.tsx`; song ngữ hóa UI + ghi chú dữ liệu tham chiếu gốc tại `VocationalAcademyHub.tsx`, `ProfessionalAcademyHub.tsx`, `CertificationCenterHub.tsx`; song ngữ hóa header/tabs/badges/RBAC/ICS tại `DrivingAcademyHub.tsx`, `LearningPassportHub.tsx`, `PartnerPortalHub.tsx`, `PilotOperationsPanel.tsx`.
+- **AI Language Intelligence (`src/server/sharedHandlers.ts`, `AiLearningNavigatorHub.tsx`, `AiSkillGapHub.tsx`, `AiMockInterviewHub.tsx`):** cả 4 AI handlers + `handlePartnerEntitlement` nhận `locale: 'vi' | 'en'`, system prompt/schema/fallback/error thuần VI hoặc EN và `errorCode` ổn định (`CONSENT_REQUIRED`, `RATE_LIMITED`, `VALIDATION_ERROR`, `AI_NOT_CONFIGURED`, `AI_EMPTY_RESPONSE`, `AI_TIMEOUT`, `AI_UPSTREAM_ERROR`).
+- **Bilingual SEO (`src/App.tsx`, `buildSitemapXml`):** đồng bộ `document.title`, meta description, `og:locale`, `canonical`, và `hreflang="vi"|"en"|"x-default"` trên cả DOM lẫn `/sitemap.xml` (`xmlns:xhtml`).
+
+### P0 — Language Quality Gate, CI & Tests
+- **`scripts/auditLanguage.ts` & `.github/workflows/ci.yml`:** thêm lệnh **`bun run audit:i18n`** chạy strict gate đối xứng 25/25 namespace + residual scan trung thực (**68 file / 3275 dòng** có literal VI gồm cả nhánh VI hợp lệ và module legacy chưa di trú hết).
+- **`tests/catalogAndGuards.test.ts` & `tests/e2e/app.spec.ts`:** nâng tổng unit test lên **`37/37 PASS`** và Playwright test list lên **`8 tests`** (bổ sung test chuyển đổi VI/EN giữ nguyên route và tìm kiếm).
+- **Tài liệu mới:** `I18N_ARCHITECTURE.md`, `LANGUAGE_AUDIT_REPORT.md`, `I18N_TEST_REPORT.md`, `GLOSSARY_VI_EN.md`.
+
+### Verification (`v14.0.0-rc1`)
+- `compile_applet` PASS, `tsc --noEmit` 0 lỗi, `bun run audit:i18n` PASS (**25/25 namespaces, 470 keys, 0 strict errors**), `bun run test` **37/37 PASS**, `bunx eslint firestore.rules` exit 0, `firestore.rules.test.ts` 1 static PASS / 1 live SKIP (`NO_JAVA`), `bun run build` **`2.18s`** (`1785` modules), `bunx playwright test --list` **8 tests** (`NO_SYSTEM_CHROMIUM`), Express live `curl` PASS (`/api/health`, `/api/v6/taxonomy`, `/sitemap.xml` có `hreflang`, `/robots.txt`, AI `CONSENT_REQUIRED` EN/VI, `google-site-verification` = `1`). Vẫn khóa **8 cờ thương mại hóa = `false`** và **chưa tuyên bố `Production Ready`**.
+
+---
+
 ## `v13.0.0-rc1` (2026-12-25) — V12.1–V13.0: Driving Booking Engine, Strict 6-Key Env Lock, Atomic Lua Redis, Real Leaflet Map 360 & Playwright E2E (Pilot Acceptance Candidate)
 
 ### P0 — Driving Academy Booking Engine & Firestore Rules

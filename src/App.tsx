@@ -314,7 +314,46 @@ export default function App() {
   const sessionEpochRef = useRef(new AsyncSessionEpoch());
 
   // Firebase Auth & RBAC state
-  const { lang, t } = useLanguage();
+  const { lang, t, tn } = useLanguage();
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const title = tn('seo.defaultTitle');
+    const description = tn('seo.defaultDescription');
+    document.title = title;
+    document.documentElement.lang = lang;
+
+    const setMeta = (selector: string, attr: 'name' | 'property', key: string, content: string) => {
+      let el = document.querySelector(selector) as HTMLMetaElement | null;
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+    };
+    setMeta('meta[name="description"]', 'name', 'description', description);
+    setMeta('meta[property="og:title"]', 'property', 'og:title', title);
+    setMeta('meta[property="og:description"]', 'property', 'og:description', description);
+    setMeta('meta[property="og:locale"]', 'property', 'og:locale', lang === 'en' ? 'en_US' : 'vi_VN');
+
+    const baseUrl = window.location.origin + window.location.pathname;
+    const setLink = (id: string, rel: string, href: string, hreflang?: string) => {
+      let el = document.getElementById(id) as HTMLLinkElement | null;
+      if (!el) {
+        el = document.createElement('link');
+        el.id = id;
+        el.rel = rel;
+        if (hreflang) el.hreflang = hreflang;
+        document.head.appendChild(el);
+      }
+      el.href = href;
+    };
+    setLink('hha-canonical', 'canonical', lang === 'en' ? `${baseUrl}?lang=en` : baseUrl);
+    setLink('hha-hreflang-vi', 'alternate', baseUrl, 'vi');
+    setLink('hha-hreflang-en', 'alternate', `${baseUrl}?lang=en`, 'en');
+    setLink('hha-hreflang-default', 'alternate', baseUrl, 'x-default');
+  }, [lang, tn, appView]);
   const [focusedRoadmapId, setFocusedRoadmapId] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -2724,70 +2763,70 @@ export default function App() {
                 onClick={() => handleJumpToDiscoveryTab('library')}
                 className="font-semibold text-[#DC2626] hover:text-[#0B3B8C] cursor-pointer"
               >
-                Thư viện Sách &amp; PDF
+                {lang === 'en' ? 'Books & PDF Library' : 'Thư viện sách và PDF'}
               </button>
               <button
                 type="button"
                 onClick={() => handleJumpToDiscoveryTab('data-journalism')}
                 className="font-semibold text-[#0B3B8C] hover:text-[#DC2626] cursor-pointer"
               >
-                Điểm chuẩn 5 năm &amp; Kiểm chứng
+                {lang === 'en' ? '5-Year Cutoffs & Fact Check' : 'Điểm chuẩn 5 năm & Kiểm chứng'}
               </button>
               <button
                 type="button"
                 onClick={() => handleJumpToDiscoveryTab('holland-calc')}
                 className="font-semibold text-[#0B3B8C] hover:text-[#DC2626] cursor-pointer"
               >
-                Holland &amp; Quy đổi
+                {lang === 'en' ? 'Holland & Converters' : 'Holland & Quy đổi'}
               </button>
               <button
                 type="button"
                 onClick={() => handleJumpToDiscoveryTab('ai-skill-gap')}
                 className="hover:text-[#0B3B8C] cursor-pointer"
               >
-                AI Đọc CV &amp; Kỹ năng
+                {lang === 'en' ? 'AI Skill Gap' : 'AI đọc hồ sơ & Kỹ năng'}
               </button>
               <button
                 type="button"
                 onClick={() => handleJumpToDiscoveryTab('exams')}
                 className="hover:text-[#0B3B8C] cursor-pointer"
               >
-                Lịch thi Chứng chỉ
+                {lang === 'en' ? 'Exam Schedule' : 'Lịch thi chứng chỉ'}
               </button>
               <button
                 type="button"
                 onClick={() => handleJumpToDiscoveryTab('mock-vault')}
                 className="hover:text-[#0B3B8C] cursor-pointer"
               >
-                Đề thi thử &amp; Tài liệu
+                {lang === 'en' ? 'Practice Tests & Vault' : 'Đề thi thử & Tài liệu'}
               </button>
               <button
                 type="button"
                 onClick={() => handleJumpToDiscoveryTab('passport')}
                 className="hover:text-[#0B3B8C] cursor-pointer"
               >
-                Hồ sơ &amp; Việc làm
+                {lang === 'en' ? 'Passport & Jobs' : 'Hồ sơ học tập & Việc làm'}
               </button>
               <button
                 type="button"
                 onClick={() => handleJumpToDiscoveryTab('flash')}
                 className="hover:text-[#DC2626] cursor-pointer"
               >
-                Học bổng Flash-Seat
+                {lang === 'en' ? 'Flash-Seat Grants' : 'Học bổng giữ chỗ nhanh'}
               </button>
               <button
                 type="button"
                 onClick={() => setBrandKitOpen(true)}
                 className="font-semibold text-[#0B3B8C] hover:text-[#DC2626] cursor-pointer"
               >
-                Bộ nhận diện
+                {lang === 'en' ? 'Brand Kit' : 'Bộ nhận diện'}
               </button>
               <button
                 type="button"
                 onClick={openCmsView}
                 className="hover:text-[#DC2626] cursor-pointer"
               >
-                Admin CMS
+                {lang === 'en' ? 'Admin CMS' : 'Quản trị hệ thống'}
               </button>
             </div>
           </div>

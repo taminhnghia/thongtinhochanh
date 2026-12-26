@@ -1,3 +1,11 @@
+import type { AppLanguage } from '../i18n/types';
+import {
+  formatCurrencyVnd,
+  formatLocaleCommute,
+  formatLocaleDate,
+  formatLocaleDistance,
+} from '../i18n/formatters';
+
 const EARTH_RADIUS_KM = 6371;
 
 function toRadians(degrees: number): number {
@@ -22,30 +30,30 @@ export function calculateDistanceKm(
   return Math.round(EARTH_RADIUS_KM * c * 10) / 10;
 }
 
-export function formatDistanceKm(km: number, isOnline?: boolean): string {
-  if (isOnline) return 'Trực tuyến toàn quốc';
-  if (km < 0.3) return '300 m';
-  if (km < 1) return `${Math.round(km * 1000)} m`;
-  if (km >= 100) return `${Math.round(km)} km`;
-  return `${km.toFixed(1)} km`;
+export function formatDistanceKm(
+  km: number,
+  isOnline?: boolean,
+  lang: AppLanguage = 'vi'
+): string {
+  return formatLocaleDistance(km, lang, isOnline);
 }
 
-export function estimateCommuteText(km: number, isOnline?: boolean): string {
-  if (isOnline) return 'Học qua lớp trực tuyến';
-  if (km <= 0.8) return '~5 phút đi bộ';
-  if (km <= 2.5) return '~8 phút đi xe';
-  if (km <= 5) return '~15 phút đi xe';
-  if (km <= 10) return '~25 phút đi xe';
-  if (km <= 25) return '~45 phút đi xe';
-  return 'Khác thành phố';
+export function estimateCommuteText(
+  km: number,
+  isOnline?: boolean,
+  lang: AppLanguage = 'vi'
+): string {
+  return formatLocaleCommute(km, lang, isOnline);
 }
 
-export function formatVnd(amount: number): string {
-  if (amount <= 0) return 'Miễn phí / Học bổng';
-  return `${new Intl.NumberFormat('vi-VN').format(amount)} đ`;
+export function formatVnd(amount: number, lang: AppLanguage = 'vi'): string {
+  return formatCurrencyVnd(amount, lang);
 }
 
-export function parseDateParts(isoDate: string): {
+export function parseDateParts(
+  isoDate: string,
+  lang: AppLanguage = 'vi'
+): {
   day: string;
   monthYear: string;
   fullDisplay: string;
@@ -53,6 +61,18 @@ export function parseDateParts(isoDate: string): {
   const [year, month, day] = isoDate.split('-');
   if (!year || !month || !day) {
     return { day: '--', monthYear: '--/----', fullDisplay: isoDate };
+  }
+  if (lang === 'en') {
+    const dt = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), 12, 0, 0));
+    const shortMonth = new Intl.DateTimeFormat('en-GB', {
+      month: 'short',
+      timeZone: 'Asia/Ho_Chi_Minh',
+    }).format(dt);
+    return {
+      day,
+      monthYear: `${shortMonth} ${year}`,
+      fullDisplay: formatLocaleDate(isoDate, 'en'),
+    };
   }
   return {
     day,

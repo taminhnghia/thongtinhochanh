@@ -1,5 +1,6 @@
 import { ArrowRight, Check } from 'lucide-react';
 import { useState } from 'react';
+import { useLanguage } from '../i18n/LanguageContext';
 import {
   CareerArticle,
   ClassifiedNotice,
@@ -25,6 +26,7 @@ export default function EditorialBottomSection({
   votedOptionId,
   onVotePoll,
 }: EditorialBottomSectionProps) {
+  const { tn, formatNumber } = useLanguage();
   const [selectedChoice, setSelectedChoice] = useState<string>(
     votedOptionId || poll.options[0]?.id || ''
   );
@@ -40,10 +42,10 @@ export default function EditorialBottomSection({
       <div>
         <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b-2 border-[#0B3B8C]">
           <h2 className="font-serif text-lg sm:text-xl font-bold text-[#0F172A]">
-            Thông báo Tuyển sinh &amp; Học bổng Đặc biệt
+            {tn('home.specialNoticesTitle')}
           </h2>
           <span className="text-xs text-[#64748B]">
-            Nhấn để xem chi tiết &amp; lọc khóa tương ứng
+            {tn('home.specialNoticesHint')}
           </span>
         </div>
 
@@ -75,7 +77,7 @@ export default function EditorialBottomSection({
                 <div className="mt-3 pt-2 border-t border-[#E2E8F0] flex items-center justify-between gap-2 text-[11px] text-[#64748B]">
                   <span className="truncate">{notice.organizer}</span>
                   <span className="inline-flex items-center gap-0.5 font-semibold text-[#0B3B8C] group-hover:text-[#DC2626] shrink-0">
-                    Xem <ArrowRight className="w-3 h-3" />
+                    {tn('home.noticeView')} <ArrowRight className="w-3 h-3" />
                   </span>
                 </div>
               </button>
@@ -84,15 +86,15 @@ export default function EditorialBottomSection({
         </div>
       </div>
 
-      {/* Compact 2-Column Cẩm nang + Khảo sát */}
+      {/* Compact 2-Column Guide + Poll */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         <div className="lg:col-span-7 editorial-panel rounded-xl p-4 sm:p-5 flex flex-col justify-between">
           <div>
             <div className="flex items-baseline justify-between pb-2 border-b border-[#E2E8F0]">
               <h2 className="font-serif text-base sm:text-lg font-bold text-[#0F172A]">
-                Cẩm nang chọn khóa &amp; Tư vấn ngành nghề
+                {tn('home.guideTitle')}
               </h2>
-              <span className="text-xs text-[#64748B]">Bài viết biên tập</span>
+              <span className="text-xs text-[#64748B]">{tn('home.guideTag')}</span>
             </div>
 
             <div className="divide-y divide-[#E2E8F0] mt-1">
@@ -124,10 +126,10 @@ export default function EditorialBottomSection({
           <div>
             <div className="flex items-baseline justify-between pb-2 border-b border-[#E2E8F0]">
               <h2 className="font-serif text-base sm:text-lg font-bold text-[#0F172A]">
-                Khảo sát nhanh bạn đọc
+                {tn('home.pollTitle')}
               </h2>
               <span className="text-xs text-[#64748B] tabular-nums">
-                {totalVotes.toLocaleString('vi-VN')} phiếu
+                {formatNumber(totalVotes)} {tn('home.pollVotesUnit')}
               </span>
             </div>
 
@@ -170,7 +172,7 @@ export default function EditorialBottomSection({
                 })}
                 <p className="pt-1 text-xs text-[#0B3B8C] inline-flex items-center gap-1 font-medium">
                   <Check className="w-3.5 h-3.5" />
-                  Cảm ơn bạn đã bình chọn.
+                  {tn('home.pollThanks')}
                 </p>
               </div>
             ) : (
@@ -199,7 +201,7 @@ export default function EditorialBottomSection({
                   onClick={() => selectedChoice && onVotePoll(selectedChoice)}
                   className="mt-2 w-full min-h-[36px] px-3 py-1.5 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#092C6B] rounded-lg transition-colors cursor-pointer"
                 >
-                  Gửi bình chọn
+                  {tn('home.pollSubmit')}
                 </button>
               </div>
             )}

@@ -1,6 +1,6 @@
-# ONE-TIME SETUP — Học Hành Asia (`v13.0.0-rc1`)
+# ONE-TIME SETUP — Học Hành Asia (`v14.0.0-rc1`)
 
-> Áp dụng nguyên tắc **Code First – Services Last – One-Time Setup – Go Live**. Toàn bộ mã nguồn, rule, schema, API handler, Bản đồ Giáo dục 360 (Leaflet), Playwright E2E, CI/CD (`bun.lock` + **JDK 25**) và bản dựng đã sẵn sàng ở mức **Pilot Acceptance Candidate (`v13.0.0-rc1`)**. Chủ dự án chỉ cần cấu hình **một lần** danh sách dịch vụ bên dưới trước khi mở Pilot/Production thật. **Không lưu secret thật vào repository.**
+> Áp dụng nguyên tắc **Code First – Services Last – One-Time Setup – Go Live**. Toàn bộ mã nguồn, kiến trúc song ngữ 25 namespace, rule, schema, API handler, Bản đồ Giáo dục 360 (Leaflet), Playwright E2E (8 tests), CI/CD (`bun.lock` + `audit:i18n` + **JDK 25**) và bản dựng đã sẵn sàng ở mức **Bilingual Experience Candidate (`v14.0.0-rc1`)**. Chủ dự án chỉ cần cấu hình **một lần** danh sách dịch vụ bên dưới trước khi mở Pilot/Production thật. **Không lưu secret thật vào repository.**
 
 ## 1. Tách 4 môi trường (`VITE_APP_ENV`) & Firebase Authentication
 - Đặt `VITE_APP_ENV` tương ứng trên từng environment: `demo`, `sandbox` (mặc định cục bộ), `staging` (Vercel Preview), `production` (Vercel Production).
@@ -20,10 +20,11 @@
   ```
 - Bật **Point-in-Time Recovery (PITR)** và lịch backup xuất định kỳ sang Cloud Storage bucket riêng trước khi có người dùng thật.
 
-## 3. Firebase Security Rules, CI Emulator (JDK 25+) & Playwright E2E
-- `.github/workflows/ci.yml` sử dụng **Bun `1.4.5 --frozen-lockfile` + Node.js `22.14.0` + Java 25** (`FIREBASE_EMULATOR_FAIL_ON_SKIP=true`) và bổ sung job **`e2e`** chạy Playwright Chromium (`bun run test:e2e`, xuất artifact report/trace khi lỗi).
+## 3. Firebase Security Rules, I18N Gate, CI Emulator (JDK 25+) & Playwright E2E
+- `.github/workflows/ci.yml` sử dụng **Bun `1.4.5 --frozen-lockfile` + Node.js `22.14.0` + Java 25** (`FIREBASE_EMULATOR_FAIL_ON_SKIP=true`), chạy **`bun run audit:i18n`** trước unit test và bổ sung job **`e2e`** chạy Playwright Chromium (`bun run test:e2e`, 8 tests).
 - Kiểm thử cục bộ:
   ```bash
+  bun run audit:i18n
   bun run test:rules
   bun run test:e2e
   ```
@@ -52,7 +53,7 @@
 - Cả 4 endpoint AI gọi `await checkDistributedRateLimit(...)` qua **Lua script `EVAL` nguyên tử** (`INCR` + `EXPIRE`), kiểm tra từng phần tử pipeline, và áp dụng trần an toàn `Math.max(1, Math.min(4, Math.floor(maxRequests / 2)))` ở `degraded_fallback` (trả `Retry-After`, `X-RateLimit-Mode`, `X-RateLimit-Limit` khi `429`).
 - `/api/health` tách rõ `rateLimiterMode` (`in_memory_instance` vs `upstash_redis_configured`) và `rateLimiterRuntimeStatus` (`not_configured` → `configured_unverified` → `connected` / `degraded_fallback`).
 
-## 8. Thanh toán PayOS (KHÓA CỨNG TẮT trong `v13.0.0-rc1`)
+## 8. Thanh toán PayOS (KHÓA CỨNG TẮT trong `v14.0.0-rc1`)
 - Toàn bộ 8 cờ thương mại hóa đang **khóa `false`** (`livePaymentsEnabled: false`).
 - Chỉ sau khi đạt đủ điều kiện tại `COMMERCIAL_ACTIVATION_CHECKLIST.md` mới cấu hình `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY` và webhook `https://hochanh.asia/api/payments/payos-webhook`.
 
@@ -65,6 +66,6 @@
 ## 10. Monitoring, Backup & Phục hồi sự cố
 - Log lỗi `handleFirestoreError` đã loại bỏ PII (`email`, `providerInfo`), chỉ giữ trạng thái xác thực và hậu tố UID đã che.
 - Khai báo `SENTRY_DSN` / `ALERT_WEBHOOK_URL` nếu cần cảnh báo lỗi thời gian thực.
-- Giám sát `/api/health` (`status: "ok"`, `version: "v13.0.0-rc1"`, `pilotStage: "pilot_acceptance_candidate"`, `rateLimiterMode`, `rateLimiterRuntimeStatus`, `livePaymentsEnabled: false`).
+- Giám sát `/api/health` (`status: "ok"`, `version: "v14.0.0-rc1"`, `pilotStage: "bilingual_experience_candidate"`, `rateLimiterMode`, `rateLimiterRuntimeStatus`, `livePaymentsEnabled: false`).
 - Khi sự cố release xảy ra: dùng **Vercel Instant Rollback** về bản deploy trước, và kiểm tra bản chụp dry-run `IMP-*` (đã cô lập theo `userUid + tenantId`) trước khi khôi phục dữ liệu.
 - Xem chi tiết biến môi trường mẫu tại **`.env.example`**.

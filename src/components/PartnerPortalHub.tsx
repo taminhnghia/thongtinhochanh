@@ -29,6 +29,7 @@ import type {
   StorageMode,
 } from '../types/v8Types';
 import { formatVnDisplayDate } from '../utils/vnDateTime';
+import { useLanguage } from '../i18n/LanguageContext';
 import EducationBookingEnginePanel from './EducationBookingEnginePanel';
 
 interface PartnerPortalHubProps {
@@ -141,6 +142,8 @@ export default function PartnerPortalHub({
   onOpenStorefront,
   onOpenCms,
 }: PartnerPortalHubProps) {
+  const { lang } = useLanguage();
+  const isEn = lang === 'en';
   const [applications, setApplications] = useState<ConnectedPartnerApplication[]>([]);
   const [mode, setMode] = useState<StorageMode>('sandbox');
   const [syncStatus, setSyncStatus] = useState<DataSyncStatus>('idle');
@@ -294,7 +297,7 @@ export default function PartnerPortalHub({
               onClick={onOpenCms}
               className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#0F172A] text-white hover:bg-[#1E293B] cursor-pointer"
             >
-              Vào CMS quản trị
+              {isEn ? 'Open Admin CMS' : 'Vào trang quản trị'}
             </button>
           )}
         </div>
@@ -303,13 +306,31 @@ export default function PartnerPortalHub({
       <header className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-3">
         <div className="flex flex-wrap items-center gap-2 text-xs text-[#0B3B8C] font-semibold">
           <Building2 className="w-4 h-4" />
-          <span>Cổng Đối tác Giáo dục · Onboarding &amp; Partner Workspace Pro</span>
+          <span>
+            {isEn
+              ? 'Education Partner Portal · Onboarding & Partner Workspace'
+              : 'Cổng Đối tác Giáo dục · Tiếp nhận và Không gian làm việc đối tác'}
+          </span>
         </div>
         <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#0F172A]">
-          Đăng ký &amp; Quản trị Đối tác Đào tạo
+          {isEn
+            ? 'Partner Registration & Administration'
+            : 'Đăng ký và Quản trị Đối tác Đào tạo'}
         </h1>
         <p className="text-sm text-[#475569] max-w-3xl leading-relaxed">
-          Quy trình kết nối thật: <strong>Đăng ký → Xét duyệt → Xác minh pháp lý → Phê duyệt → Tạo đơn vị → Cấp Workspace</strong>. Client không thể tự cấp quyền quản trị đối tác hay nhãn đã xác minh.
+          {isEn ? (
+            <>
+              Connected workflow:{' '}
+              <strong>Register → Review → Legal Verification → Approve → Provision Organization → Activate Workspace</strong>.
+              Clients cannot self-grant partner permissions or verified badges.
+            </>
+          ) : (
+            <>
+              Quy trình kết nối thật:{' '}
+              <strong>Đăng ký → Xét duyệt → Xác minh pháp lý → Phê duyệt → Tạo đơn vị → Cấp không gian làm việc</strong>.
+              Trình khách không thể tự cấp quyền quản trị đối tác hay nhãn đã xác minh.
+            </>
+          )}
         </p>
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div className="flex gap-2">
@@ -322,7 +343,7 @@ export default function PartnerPortalHub({
                   : 'border-[#CBD5E1] text-[#334155] hover:bg-[#F8FAFC]'
               }`}
             >
-              Đăng ký đối tác (12 loại hình)
+              {isEn ? 'Partner registration (12 types)' : 'Đăng ký đối tác (12 loại hình)'}
             </button>
             <button
               type="button"
@@ -334,7 +355,7 @@ export default function PartnerPortalHub({
               }`}
             >
               <LayoutDashboard className="w-3.5 h-3.5" />
-              Partner Workspace Pro
+              {isEn ? 'Partner Workspace' : 'Không gian làm việc đối tác'}
             </button>
           </div>
           <div className="flex items-center gap-2 text-xs text-[#475569]">
@@ -369,10 +390,24 @@ export default function PartnerPortalHub({
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-6 space-y-2 text-sm text-amber-950">
               <div className="font-bold flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-amber-700" />
-                Workspace chưa được kích hoạt cho tài khoản này
+                {isEn
+                  ? 'Workspace is not yet activated for this account'
+                  : 'Không gian làm việc chưa được kích hoạt cho tài khoản này'}
               </div>
               <p className="text-xs leading-relaxed">
-                Để bảo đảm phân quyền đa đối tác (Multi-Tenant RBAC) thực tế, chỉ tài khoản được quản trị viên phê duyệt và gắn <code>managedInstitutionId</code> trong <code>userRoles</code> mới mở được dữ liệu vận hành riêng của đơn vị. Hãy gửi hồ sơ ở tab <strong>Đăng ký đối tác</strong>.
+                {isEn ? (
+                  <>
+                    To enforce multi-tenant access control, only accounts approved by an administrator with{' '}
+                    <code>managedInstitutionId</code> assigned in <code>userRoles</code> can access organization data. Submit your application under{' '}
+                    <strong>Partner registration</strong>.
+                  </>
+                ) : (
+                  <>
+                    Để bảo đảm phân quyền đa đối tác thực tế, chỉ tài khoản được quản trị viên phê duyệt và gắn{' '}
+                    <code>managedInstitutionId</code> trong <code>userRoles</code> mới mở được dữ liệu vận hành riêng của đơn vị. Hãy gửi hồ sơ ở mục{' '}
+                    <strong>Đăng ký đối tác</strong>.
+                  </>
+                )}
               </p>
             </div>
           ) : (
@@ -381,10 +416,13 @@ export default function PartnerPortalHub({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="font-serif text-xl font-bold text-[#0F172A]">
-                      Workspace đơn vị: <span className="font-mono text-[#0B3B8C]">{managedInstitutionId}</span>
+                      {isEn ? 'Organization workspace:' : 'Không gian đơn vị:'}{' '}
+                      <span className="font-mono text-[#0B3B8C]">{managedInstitutionId}</span>
                     </h2>
                     <p className="text-xs text-[#64748B]">
-                      Mọi truy vấn khóa học, báo giá, lịch hẹn và CRM đều bị ràng buộc đúng <code>institutionId</code> bởi Firestore Security Rules.
+                      {isEn
+                        ? 'All course, quote, booking, and CRM queries are scoped strictly to this institutionId by Firestore Security Rules.'
+                        : 'Mọi truy vấn khóa học, báo giá, lịch hẹn và quản lý khách hàng đều bị ràng buộc đúng institutionId bởi quy tắc bảo mật Firestore.'}
                     </p>
                   </div>
                   <button
@@ -392,7 +430,7 @@ export default function PartnerPortalHub({
                     onClick={onOpenStorefront}
                     className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#0B3B8C] text-white cursor-pointer"
                   >
-                    Mở quản trị khóa học &amp; gian hàng
+                    {isEn ? 'Open course & storefront manager' : 'Mở quản trị khóa học và gian hàng'}
                   </button>
                 </div>
 
@@ -409,7 +447,7 @@ export default function PartnerPortalHub({
 
                 <div className="pt-2 space-y-2">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F172A]">
-                    Pipeline CRM tuyển sinh 9 giai đoạn
+                    {isEn ? '9-stage admissions CRM pipeline' : 'Quy trình quản lý tuyển sinh 9 giai đoạn'}
                   </h3>
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
                     {CRM_STAGES.map((st, idx) => (

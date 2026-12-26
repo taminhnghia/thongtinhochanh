@@ -12,7 +12,8 @@ import {
 } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 const EducationMap360 = lazy(() => import('./EducationMap360'));
-import { PROGRAM_TYPE_LABELS } from '../data/educationData';
+import { useLanguage } from '../i18n/LanguageContext';
+import { localizeProgramTypeLabel } from '../i18n/localizedText';
 import {
   CategoryGroup,
   CourseProgram,
@@ -78,6 +79,7 @@ export default function CourseBoard({
   hasActiveFilters,
   onResetFilters,
 }: CourseBoardProps) {
+  const { lang, tn } = useLanguage();
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [showAllCourses, setShowAllCourses] = useState(false);
   const [showAllInstitutions, setShowAllInstitutions] = useState(false);
@@ -131,17 +133,17 @@ export default function CourseBoard({
           <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2.5 border-b border-[#0B3B8C]">
             <div>
               <h2 className="font-serif text-lg sm:text-xl font-bold text-[#0F172A]">
-                Khóa học sắp khai giảng
+                {tn('courses.upcomingTitle')}
               </h2>
               <p className="text-xs text-[#64748B] mt-0.5">
-                Hiển thị{' '}
-                <strong className="font-semibold text-[#0F172A] tabular-nums">
-                  {visibleCourses.length}/{courses.length}
-                </strong>{' '}
-                khóa · tính từ {learnerLocation.label}
-                {activeCategoryName ? ` · Ngành: ${activeCategoryName}` : ''}
+                {tn('courses.showingCount', {
+                  shown: visibleCourses.length,
+                  total: courses.length,
+                })}{' '}
+                · {learnerLocation.label}
+                {activeCategoryName ? ` · ${tn('courses.filterCategory')}: ${activeCategoryName}` : ''}
                 {selectedSubcategory ? ` (${selectedSubcategory})` : ''}
-                {activeInstitutionName ? ` · Cơ sở: ${activeInstitutionName}` : ''}
+                {activeInstitutionName ? ` · ${tn('courses.filterSchool')}: ${activeInstitutionName}` : ''}
               </p>
             </div>
 
@@ -157,7 +159,7 @@ export default function CourseBoard({
                 }`}
               >
                 <MapIcon className="w-3.5 h-3.5" />
-                {showMap360 ? 'Ẩn Bản đồ 360' : 'Bản đồ Giáo dục 360'}
+                {showMap360 ? tn('courses.closeMap360') : tn('courses.openMap360')}
               </button>
               {hasActiveFilters && (
                 <button
@@ -166,7 +168,7 @@ export default function CourseBoard({
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#DC2626] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  Xóa bộ lọc
+                  {tn('common.resetFilters')}
                 </button>
               )}
             </div>
@@ -177,7 +179,7 @@ export default function CourseBoard({
               <Suspense
                 fallback={
                   <div className="bg-white border border-[#E2E8F0] rounded-xl p-8 text-center text-xs text-[#64748B]">
-                    Đang tải Bản đồ Giáo dục 360 (Leaflet + OpenStreetMap)…
+                    {tn('courses.mapLoading')}
                   </div>
                 }
               >
@@ -197,24 +199,24 @@ export default function CourseBoard({
           {courses.length === 0 ? (
             <div className="mt-3 editorial-panel rounded-xl p-7 text-center">
               <h3 className="font-serif text-lg font-bold text-[#0F172A]">
-                Chưa có khóa học phù hợp trong phạm vi lọc hiện tại
+                {tn('courses.emptyTitle')}
               </h3>
               <p className="text-xs sm:text-sm text-[#475569] mt-1.5 max-w-md mx-auto">
-                Thử mở rộng bán kính khoảng cách lên 10 km, chuyển sang khu vực khác hoặc đặt lại bộ lọc để xem toàn bộ lịch khai giảng.
+                {tn('courses.emptyHint')}
               </p>
               <button
                 type="button"
                 onClick={onResetFilters}
                 className="mt-4 px-4 py-2 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#092C6B] rounded-lg transition-colors cursor-pointer"
               >
-                Hiển thị tất cả khóa học
+                {tn('common.viewAll')}
               </button>
             </div>
           ) : (
             <div className="mt-3 editorial-panel rounded-xl overflow-hidden">
               <div className="divide-y divide-[#F1F5F9]">
                 {visibleCourses.map((course) => {
-                  const dateParts = parseDateParts(course.startDate);
+                  const dateParts = parseDateParts(course.startDate, lang);
                   const isSaved = savedCourseIds.includes(course.id);
                   const isNearby = !course.isOnline && course.distanceKm <= 3.5;
                   const coursePhoto = resolveCourseImage(course, course.institution);
@@ -244,10 +246,10 @@ export default function CourseBoard({
                           <div className="flex-1 sm:flex-none flex sm:flex-col items-center sm:items-stretch justify-between gap-2">
                             <div className="flex items-center justify-between gap-1.5 px-2 py-1 border border-[#E2E8F0] rounded-md bg-[#F8FAFC] text-xs tabular-nums">
                               <span className="text-[10px] font-semibold text-[#0B3B8C] uppercase">
-                                KG
+                                {lang === 'en' ? 'ST' : 'KG'}
                               </span>
                               <span className="font-mono font-bold text-[#0F172A]">
-                                {dateParts.day}/{dateParts.monthYear.slice(0, 2)}
+                                {lang === 'en' ? `${dateParts.day} ${dateParts.monthYear.slice(0, 3)}` : `${dateParts.day}/${dateParts.monthYear.slice(0, 2)}`}
                               </span>
                             </div>
 
@@ -261,10 +263,10 @@ export default function CourseBoard({
                                     : 'text-[#0F172A]'
                                 }`}
                               >
-                                {formatDistanceKm(course.distanceKm, course.isOnline)}
+                                {formatDistanceKm(course.distanceKm, course.isOnline, lang)}
                               </div>
                               <div className="text-[11px] text-[#64748B]">
-                                {estimateCommuteText(course.distanceKm, course.isOnline)}
+                                {estimateCommuteText(course.distanceKm, course.isOnline, lang)}
                               </div>
                             </div>
                           </div>
@@ -279,14 +281,14 @@ export default function CourseBoard({
                                   {course.trainingSystem}
                                 </span>
                                 <span aria-hidden="true"> · </span>
-                                <span>{PROGRAM_TYPE_LABELS[course.programType]}</span>
+                                <span>{localizeProgramTypeLabel(course.programType, lang)}</span>
                                 <span aria-hidden="true"> · </span>
                                 <span>{course.subcategory}</span>
                                 {isNearby && (
                                   <>
                                     <span aria-hidden="true"> · </span>
                                     <span className="font-semibold text-[#DC2626]">
-                                      Rất gần bạn
+                                      {lang === 'en' ? 'Very close' : 'Rất gần bạn'}
                                     </span>
                                   </>
                                 )}
@@ -309,8 +311,8 @@ export default function CourseBoard({
                                 onClick={() => onToggleCompare(course.id)}
                                 aria-label={
                                   compareCourseIds.includes(course.id)
-                                    ? `Bỏ so sánh ${course.title}`
-                                    : `So sánh ${course.title}`
+                                    ? `${tn('common.compared')} ${course.title}`
+                                    : `${tn('common.compare')} ${course.title}`
                                 }
                                 className={`min-h-[36px] min-w-[36px] inline-flex items-center justify-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
                                   compareCourseIds.includes(course.id)
@@ -321,8 +323,8 @@ export default function CourseBoard({
                                 <GitCompare className="w-3.5 h-3.5" />
                                 <span className="hidden sm:inline">
                                   {compareCourseIds.includes(course.id)
-                                    ? 'Đã chọn'
-                                    : 'So sánh'}
+                                    ? tn('common.compared')
+                                    : tn('common.compare')}
                                 </span>
                               </button>
 
@@ -331,8 +333,8 @@ export default function CourseBoard({
                                 onClick={() => onToggleSave(course.id)}
                                 aria-label={
                                   isSaved
-                                    ? `Bỏ lưu ${course.title}`
-                                    : `Lưu khóa học ${course.title}`
+                                    ? `${tn('courses.removeSaved')} ${course.title}`
+                                    : `${tn('courses.saveCourse')} ${course.title}`
                                 }
                                 className={`min-h-[36px] min-w-[36px] flex items-center justify-center p-2 rounded-lg transition-colors shrink-0 cursor-pointer ${
                                   isSaved
@@ -373,21 +375,23 @@ export default function CourseBoard({
                           {/* Structured Specification Row */}
                           <dl className="mt-3 pt-2.5 border-t border-[#E2E8F0] grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-2 text-xs">
                             <div>
-                              <dt className="text-[#64748B]">Lịch học &amp; Thời lượng</dt>
+                              <dt className="text-[#64748B]">
+                                {lang === 'en' ? 'Schedule & Duration' : 'Lịch học & Thời lượng'}
+                              </dt>
                               <dd className="font-medium text-[#0F172A] mt-0.5">
                                 {course.scheduleText} ({course.duration})
                               </dd>
                             </div>
                             <div>
-                              <dt className="text-[#64748B]">Văn bằng / Chứng chỉ</dt>
+                              <dt className="text-[#64748B]">{tn('courses.certificateLabel')}</dt>
                               <dd className="font-medium text-[#0F172A] mt-0.5 line-clamp-1">
                                 {course.certificateName}
                               </dd>
                             </div>
                             <div className="sm:text-right">
-                              <dt className="text-[#64748B]">Học phí niêm yết</dt>
+                              <dt className="text-[#64748B]">{tn('courses.tuitionLabel')}</dt>
                               <dd className="font-mono text-sm font-semibold text-[#DC2626] mt-0.5 tabular-nums">
-                                {formatVnd(course.tuitionVnd)}
+                                {formatVnd(course.tuitionVnd, lang)}
                               </dd>
                             </div>
                           </dl>
@@ -395,7 +399,7 @@ export default function CourseBoard({
                           {/* Quiet Footer Metadata + Action */}
                           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748B]">
                             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 tabular-nums">
-                              <span>Mã: {course.code}</span>
+                              <span>{lang === 'en' ? 'Code' : 'Mã'}: {course.code}</span>
                               <span aria-hidden="true">·</span>
                               <span>{getRemainingSeats(course).label}</span>
                               {(course.reviewCount || 0) > 0 && course.rating > 0 && (
@@ -414,7 +418,7 @@ export default function CourseBoard({
                               onClick={() => onSelectCourse(course)}
                               className="text-xs font-semibold text-[#0B3B8C] hover:text-[#DC2626] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                             >
-                              Xem chi tiết &amp; Đăng ký &rarr;
+                              {tn('courses.viewAndConsult')} &rarr;
                             </button>
                           </div>
                         </div>
@@ -435,12 +439,12 @@ export default function CourseBoard({
                     {showAllCourses ? (
                       <>
                         <ChevronUp className="w-4 h-4" />
-                        Thu gọn danh sách khóa học
+                        {tn('courses.collapseList')}
                       </>
                     ) : (
                       <>
                         <ChevronDown className="w-4 h-4" />
-                        Xem thêm {remainingCoursesCount} khóa học sắp khai giảng
+                        {tn('courses.showMoreCount', { count: remainingCoursesCount })}
                       </>
                     )}
                   </button>
@@ -456,9 +460,9 @@ export default function CourseBoard({
           <div className="editorial-panel rounded-xl p-3.5 sm:p-4">
             <div className="flex items-baseline justify-between pb-2 border-b border-[#0B3B8C]">
               <h3 className="font-serif text-[15px] font-bold text-[#0F172A]">
-                Khóa học tiêu điểm
+                {tn('courses.featuredBadge')}
               </h3>
-              <span className="text-[11px] text-[#94A3B8]">Nổi bật tuần</span>
+              <span className="text-[11px] text-[#94A3B8]">{lang === 'en' ? 'Weekly pick' : 'Nổi bật tuần'}</span>
             </div>
 
             <div className="divide-y divide-[#F1F5F9] mt-2">
@@ -490,7 +494,7 @@ export default function CourseBoard({
                     </button>
 
                     <p className="text-[11px] text-[#64748B] tabular-nums">
-                      Tiêu điểm · {formatDistanceKm(course.distanceKm, course.isOnline)}
+                      {tn('courses.featuredBadge')} · {formatDistanceKm(course.distanceKm, course.isOnline, lang)}
                     </p>
 
                     <h4 className="font-serif text-sm font-bold text-[#0F172A] mt-0.5 leading-snug">
@@ -506,7 +510,7 @@ export default function CourseBoard({
                     <div className="mt-1.5 flex items-center justify-between text-xs tabular-nums">
                       <span className="text-[#64748B]">{course.duration}</span>
                       <span className="font-mono font-semibold text-[#DC2626]">
-                        {formatVnd(course.tuitionVnd)}
+                        {formatVnd(course.tuitionVnd, lang)}
                       </span>
                     </div>
                   </div>
@@ -522,10 +526,10 @@ export default function CourseBoard({
           >
             <div className="flex items-baseline justify-between pb-2 border-b border-[#0B3B8C]">
               <h3 className="font-serif text-[15px] font-bold text-[#0F172A]">
-                Trường &amp; Trung tâm gần bạn
+                {tn('institutions.nearbyTitle')}
               </h3>
               <span className="text-[11px] text-[#94A3B8] tabular-nums">
-                {sortedInstitutions.length} đơn vị
+                {sortedInstitutions.length}
               </span>
             </div>
 
@@ -560,21 +564,21 @@ export default function CourseBoard({
                             {inst.shortName}
                           </div>
                           <div className="text-[11px] text-[#64748B] truncate">
-                            {inst.district} · {inst.courseCount} khóa
+                            {inst.district} · {tn('institutions.coursesCount', { count: inst.courseCount })}
                           </div>
                         </div>
                       </button>
 
                       <div className="text-right shrink-0 tabular-nums">
                         <div className="font-mono text-[11px] font-semibold text-[#0B3B8C]">
-                          {formatDistanceKm(inst.distanceKm)}
+                          {formatDistanceKm(inst.distanceKm, false, lang)}
                         </div>
                         <button
                           type="button"
                           onClick={() => onOpenSchoolSubpage(inst.id)}
                           className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#DC2626] hover:underline cursor-pointer"
                         >
-                          Trang trường <ExternalLink className="w-2.5 h-2.5" />
+                          {tn('institutions.viewProfile')} <ExternalLink className="w-2.5 h-2.5" />
                         </button>
                       </div>
                     </div>
@@ -590,8 +594,8 @@ export default function CourseBoard({
                 className="mt-2.5 w-full min-h-[34px] py-1 text-xs font-semibold text-[#0B3B8C] hover:text-[#DC2626] bg-[#F8FAFC] hover:bg-[#EEF4FF] border border-[#E5E7EB] rounded-lg transition-colors cursor-pointer"
               >
                 {showAllInstitutions
-                  ? 'Thu gọn danh sách trường'
-                  : `Xem tất cả ${sortedInstitutions.length} trường đối tác`}
+                  ? tn('institutions.collapseSchools')
+                  : tn('institutions.showAllSchools', { count: sortedInstitutions.length })}
               </button>
             )}
           </div>
@@ -600,7 +604,7 @@ export default function CourseBoard({
           <div className="editorial-panel rounded-xl p-3.5 sm:p-4">
             <div className="flex items-baseline justify-between pb-2 border-b border-[#0B3B8C]">
               <h3 className="font-serif text-[15px] font-bold text-[#0F172A]">
-                Ngành đào tạo nhanh
+                {tn('courses.filterCategory')}
               </h3>
             </div>
             <ul className="mt-1.5 divide-y divide-[#F1F5F9] text-xs">

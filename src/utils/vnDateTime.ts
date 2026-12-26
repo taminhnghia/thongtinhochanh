@@ -1,3 +1,6 @@
+import { formatLocaleDate } from '../i18n/formatters';
+import type { AppLanguage } from '../i18n/types';
+
 /**
  * Vietnam timezone (Asia/Ho_Chi_Minh) date utilities so practice bookings,
  * reminders, and renewal checks never rely on hardcoded past/stale dates.
@@ -25,8 +28,7 @@ export function isValidFutureOrTodayVnDate(isoDate: string, now = new Date()): b
   return isoDate >= getTodayVnIsoDate(now);
 }
 
-export function formatVnDisplayDate(isoDate: string): string {
+export function formatVnDisplayDate(isoDate: string, lang: AppLanguage = 'vi'): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate;
-  const [y, m, d] = isoDate.split('-');
-  return `${d}/${m}/${y}`;
+  return formatLocaleDate(isoDate, lang);
 }

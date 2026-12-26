@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test.describe('Học Hành Asia V13.0 — Browser E2E Acceptance Suite', () => {
+test.describe('Học Hành Asia V14.0 — Browser E2E Acceptance Suite', () => {
   test('homepage loads cleanly with zero console errors, search/filter & Education Map 360 sync', async ({ page }) => {
     const consoleErrors: string[] = [];
     const failedResponses: string[] = [];
@@ -37,11 +37,11 @@ test.describe('Học Hành Asia V13.0 — Browser E2E Acceptance Suite', () => {
     expect(failedResponses).toEqual([]);
   });
 
-  test('health check API reports v13.0.0-rc1 and commercial payments locked false', async ({ request }) => {
+  test('health check API reports v14.0.0-rc1 and commercial payments locked false', async ({ request }) => {
     const res = await request.get('/api/health');
     expect(res.ok()).toBeTruthy();
     const body = await res.json();
-    expect(body.version).toBe('v13.0.0-rc1');
+    expect(body.version).toBe('v14.0.0-rc1');
     expect(body.livePaymentsEnabled).toBe(false);
     expect(['not_configured', 'configured_unverified', 'connected', 'degraded_fallback']).toContain(
       body.rateLimiterRuntimeStatus
@@ -104,5 +104,29 @@ test.describe('Học Hành Asia V13.0 — Browser E2E Acceptance Suite', () => {
     await expect(page.getByRole('button', { name: /Bản đồ Giáo dục 360/i })).toBeVisible();
     const overflowPx = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflowPx).toBeLessThanOrEqual(4);
+  });
+
+  test('bilingual VI/EN switch updates html[lang], UI copy & preserves current route and search state', async ({ page }) => {
+    await page.goto('/ngoai-ngu');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
+    await expect(page.getByRole('heading', { name: /Trung tâm Ngoại ngữ/i })).toBeVisible();
+
+    const searchInput = page.locator('input[type="text"], input[type="search"]').first();
+    if (await searchInput.isVisible()) {
+      await searchInput.fill('IELTS');
+    }
+
+    await page.getByTestId('header-lang-en').click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page).toHaveURL(/\/ngoai-ngu/);
+    await expect(page.getByRole('heading', { name: /Language & Testing Center/i })).toBeVisible();
+    if (await searchInput.isVisible()) {
+      await expect(searchInput).toHaveValue('IELTS');
+    }
+
+    // Switch back to Vietnamese
+    await page.getByTestId('header-lang-vi').click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
+    await expect(page.getByRole('heading', { name: /Trung tâm Ngoại ngữ/i })).toBeVisible();
   });
 });

@@ -41,6 +41,15 @@ import {
 } from '../src/server/sharedHandlers';
 import { resolveAppEnvironment, validateEnvironmentConfig } from '../src/utils/envConfig';
 import {
+  formatCurrencyVnd,
+  formatLocaleDate,
+  formatLocaleTime24,
+  I18N_NAMESPACES,
+  LOCALE_DICTIONARIES,
+  resolveLocalizedField,
+  translateKey,
+} from '../src/i18n';
+import {
   buildExternalDirectionsUrl,
   hasValidCoordinates,
   resolveMapProviderStatus,
@@ -1119,8 +1128,8 @@ test('v8.6–v13.0 /api/health non-sensitive payload, zero-fake pilot KPIs & mod
   assert.equal(health.status, 200);
   const body = health.body as Record<string, unknown>;
   assert.equal(body.status, 'ok');
-  assert.equal(body.version, 'v13.0.0-rc1');
-  assert.equal(body.pilotStage, 'pilot_acceptance_candidate');
+  assert.equal(body.version, 'v14.0.0-rc1');
+  assert.equal(body.pilotStage, 'bilingual_experience_candidate');
   assert.equal(body.livePaymentsEnabled, false);
   assert.equal(body.requestId, 'HLTH-TEST-1');
   assert.equal('GEMINI_API_KEY' in body, false);
@@ -1527,3 +1536,122 @@ test('v13.0.0-rc1 all 4 AI API handlers: consent checks, honest unconfigured fal
     resetRateLimitsForTest();
   }
 });
+
+test('v14.0.0-rc1 25-namespace i18n parity, no cross-language fallback, Intl formatting & resolveLocalizedField', () => {
+  assert.equal(I18N_NAMESPACES.length, 25);
+  const viDict = LOCALE_DICTIONARIES.vi as unknown as Record<string, Record<string, string>>;
+  const enDict = LOCALE_DICTIONARIES.en as unknown as Record<string, Record<string, string>>;
+
+  for (const ns of I18N_NAMESPACES) {
+    assert.ok(viDict[ns], `Missing VI namespace ${ns}`);
+    assert.ok(enDict[ns], `Missing EN namespace ${ns}`);
+    const viKeys = Object.keys(viDict[ns]).sort();
+    const enKeys = Object.keys(enDict[ns]).sort();
+    assert.deepEqual(viKeys, enKeys, `Key mismatch in namespace ${ns}`);
+  }
+
+  // Strict NO cross-language fallback: missing keys return [missing:...]
+  assert.equal(
+    translateKey('en', 'common.nonExistentKey' as unknown as Parameters<typeof translateKey>[1]),
+    '[missing:common.nonExistentKey]'
+  );
+
+  // Interpolation works cleanly in both languages
+  const viCount = translateKey('vi', 'institutions.coursesCount', { count: 12 });
+  const enCount = translateKey('en', 'institutions.coursesCount', { count: 12 });
+  assert.ok(viCount.includes('12'));
+  assert.ok(enCount.includes('12'));
+  assert.notEqual(viCount, enCount);
+
+  // Intl formatting (Asia/Ho_Chi_Minh, NO currency conversion)
+  const viCur = formatCurrencyVnd(1500000, 'vi');
+  const enCur = formatCurrencyVnd(1500000, 'en');
+  assert.ok(viCur.includes('1.500.000') && viCur.includes('₫'), `Unexpected VI currency: ${viCur}`);
+  assert.ok(enCur.includes('VND') && enCur.includes('1,500,000'), `Unexpected EN currency: ${enCur}`);
+
+  const viDate = formatLocaleDate('2026-12-26T08:00:00Z', 'vi');
+  const enDate = formatLocaleDate('2026-12-26T08:00:00Z', 'en');
+  assert.ok(viDate.includes('26/12/2026'), `Unexpected VI date: ${viDate}`);
+  assert.ok(enDate.includes('26 Dec 2026'), `Unexpected EN date: ${enDate}`);
+
+  const time24 = formatLocaleTime24('2026-12-26T08:30:00Z', 'en');
+  assert.equal(time24, '15:30'); // Asia/Ho_Chi_Minh UTC+7
+
+  // No silent Vietnamese leakage in English for single-language editorial fields
+  const resolved = resolveLocalizedField(
+    { vi: 'Khóa học lập trình web cơ bản' },
+    'en'
+  );
+  assert.equal(resolved.isTranslated, false);
+  assert.equal(resolved.text, 'English translation is not yet available.');
+  assert.equal(
+    resolveLocalizedField({ vi: 'Xin chào', en: 'Hello' }, 'en').text,
+    'Hello'
+  );
+});
+
+test('v14.0.0-rc1 bilingual AI API handlers, rule-based fallback, partner entitlement & hreflang sitemap', async () => {
+  resetRateLimitsForTest();
+  const viDiacritic = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i;
+
+  // All 4 AI handlers return pure English errors when locale === 'en'
+  const sgEn = await handleAiSkillGap({ locale: 'en', consentGiven: false }, 'i18n-en-1', { aiClient: null });
+  assert.equal(sgEn.status, 400);
+  assert.equal((sgEn.body as { errorCode: string }).errorCode, 'CONSENT_REQUIRED');
+  assert.equal(viDiacritic.test(String((sgEn.body as { error: string }).error)), false);
+
+  const miEn = await handleAiMockInterview({ locale: 'en', roleOrCourse: 'x' }, 'i18n-en-2', { aiClient: null });
+  assert.equal(miEn.status, 400);
+  assert.equal(viDiacritic.test(String((miEn.body as { error: string }).error)), false);
+
+  const nsEn = await handleAiNaturalSearch({ locale: 'en', consentGiven: false }, 'i18n-en-3', { aiClient: null });
+  assert.equal(nsEn.status, 400);
+  assert.equal(viDiacritic.test(String((nsEn.body as { error: string }).error)), false);
+
+  const lnEnFallback = await handleAiLearningNavigator(
+    {
+      locale: 'en',
+      consentGiven: true,
+      goal: 'Learn applied AI and data analytics in 6 months',
+      budgetVnd: 15000000,
+      catalogSummary: [{ id: 'c1', title: 'Applied AI Fundamentals', city: 'Ho Chi Minh City', tuitionVnd: 8000000, verified: false }],
+    },
+    'i18n-en-4',
+    { aiClient: null }
+  );
+  assert.equal(lnEnFallback.status, 200);
+  const enPlan = lnEnFallback.body as { locale: string; mode: string; summary: string; dataBasisNote: string; steps: Array<{ stageLabel: string; detail: string }> };
+  assert.equal(enPlan.locale, 'en');
+  assert.equal(enPlan.mode, 'rule_based_fallback');
+  assert.equal(viDiacritic.test(enPlan.summary), false);
+  assert.equal(viDiacritic.test(enPlan.dataBasisNote), false);
+  assert.equal(enPlan.steps.length, 7);
+  for (const step of enPlan.steps) {
+    assert.equal(viDiacritic.test(step.stageLabel), false, `VI leaked into EN stageLabel: ${step.stageLabel}`);
+    assert.equal(viDiacritic.test(step.detail), false, `VI leaked into EN detail: ${step.detail}`);
+  }
+
+  // Vietnamese rule-based plan responds in Vietnamese
+  const lnVi = buildRuleBasedLearningPlan({
+    locale: 'vi',
+    goal: 'Học phân tích dữ liệu',
+    catalog: [],
+  });
+  assert.equal(lnVi.locale, 'vi');
+  assert.equal(viDiacritic.test(lnVi.summary), true);
+
+  // Partner entitlement error respects locale + errorCode
+  const entEn = handlePartnerEntitlement({ locale: 'en', tier: 'invalid', resource: 'program' });
+  assert.equal(entEn.status, 400);
+  assert.equal((entEn.body as { errorCode: string }).errorCode, 'INVALID_PARTNER_TIER');
+  assert.equal(viDiacritic.test(String((entEn.body as { error: string }).error)), false);
+
+  // Sitemap XML includes xhtml hreflang vi / en / x-default alternates
+  const xml = buildSitemapXml('https://hochanh.asia', [{ id: 'inst-1' }], [{ id: 'course-1', postedDate: '2026-12-26' }]);
+  assert.ok(xml.includes('xmlns:xhtml="http://www.w3.org/1999/xhtml"'));
+  assert.ok(xml.includes('hreflang="vi"'));
+  assert.ok(xml.includes('hreflang="en"'));
+  assert.ok(xml.includes('hreflang="x-default"'));
+  assert.ok(xml.includes('?lang=en'));
+});
+

@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v13.0.0-rc1';
-export const APP_RELEASE_DATE = '25/12/2026';
+export const APP_VERSION = 'v14.0.0-rc1';
+export const APP_RELEASE_DATE = '26/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v14.0.0-rc1',
+    date: '26/12/2026',
+    summary: 'Học Hành Asia V13.1–V14.0 (Bilingual Experience Candidate — chưa tuyên bố Production Ready): Chuẩn hóa kiến trúc đa ngôn ngữ 25 namespace (common, navigation, home, courses, institutions, driving, vocational, professional, languages, digital, corporate, map, booking, learner, passport, partner, admin, crm, payments, ai, errors, notifications, reports, legal, seo) với ánh xạ khóa 1:1 VI/EN và tuyệt đối không fallback chéo ngôn ngữ; thêm GLOSSARY_VI_EN.md, định dạng Intl chuẩn Asia/Ho_Chi_Minh (dd/mm/yyyy vs 26 Dec 2026, 1.500.000 ₫ vs VND 1,500,000, không quy đổi tiền tệ); script pre-hydration đồng bộ thẻ html[lang] tránh nháy ngôn ngữ; nâng cấp toàn bộ 4 AI API handlers (/api/ai/*) và /api/partner/check-entitlement hỗ trợ locale vi/en, system prompt/fallback/errorCode song ngữ; bổ sung xhtml:link hreflang="vi|en|x-default" trong sitemap.xml và đồng bộ SEO meta/canonical/hreflang trong App; việt/anh hóa điều hướng, Hero, Bản đồ 360, Bảng khóa học, 6 học viện (Ngoại ngữ, Công nghệ, Doanh nghiệp, Nghề, Nghiệp vụ, Chứng chỉ), các tiêu đề/tab chính của Lái xe, Hồ sơ học tập, Cổng đối tác và Trung tâm Vận hành; bổ sung công cụ kiểm toán scripts/auditLanguage.ts (bun run audit:i18n) báo cáo trung thực các chuỗi tiếng Việt cũ còn tồn đọng ở phân hệ legacy. Toàn bộ 8 cờ thương mại vẫn khóa false.',
+  },
   {
     version: 'v13.0.0-rc1',
     date: '25/12/2026',

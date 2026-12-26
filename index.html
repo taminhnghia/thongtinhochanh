@@ -22,6 +22,16 @@
       content="QmehEpRVrVxhfMzg8RODfAbrpuTrPwI1wDe1eXZJu0c"
     />
     <meta name="theme-color" content="#0B3B8C" />
+    <script>
+      (function () {
+        try {
+          var q = new URLSearchParams(window.location.search).get('lang');
+          var s = window.localStorage.getItem('tthh_app_language_v1');
+          var l = q === 'en' || q === 'vi' ? q : s === 'en' ? 'en' : 'vi';
+          document.documentElement.lang = l;
+        } catch (e) {}
+      })();
+    </script>
 
     <!-- Favicon & App Icons -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />

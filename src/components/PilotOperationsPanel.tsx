@@ -20,6 +20,7 @@ import {
   SIX_CORE_VERTICALS,
   type ModuleReadinessStatus,
 } from '../utils/pilotMetrics';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface PilotOperationsPanelProps {
   courses: CourseProgram[];
@@ -41,6 +42,8 @@ export default function PilotOperationsPanel({
   institutions,
   userUid,
 }: PilotOperationsPanelProps) {
+  const { lang } = useLanguage();
+  const isEn = lang === 'en';
   const [partnerApps, setPartnerApps] = useState<ConnectedPartnerApplication[]>([]);
   const [rfqs, setRfqs] = useState<EducationPublicRequest[]>([]);
   const [bookings, setBookings] = useState<EducationBookingRecord[]>([]);
@@ -94,7 +97,7 @@ export default function PilotOperationsPanel({
   const handleExportJson = () => {
     const payload = {
       exportedAtIso: new Date().toISOString(),
-      release: 'v13.0.0-rc1',
+      release: 'v14.0.0-rc1',
       livePaymentsEnabled: false,
       pilotPlanTargets: PILOT_PLAN_TARGETS,
       kpis,
@@ -151,10 +154,14 @@ export default function PilotOperationsPanel({
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#E4E1DA]">
         <div>
           <h2 className="font-serif text-xl font-bold text-[#18181B]">
-            Pilot Operations Center (V13.0-rc1 · Pilot Acceptance Candidate)
+            {isEn
+              ? 'Pilot Operations Center (v14.0.0-rc1 · Bilingual Experience Candidate)'
+              : 'Trung tâm Vận hành Thử nghiệm (v14.0.0-rc1 · Bản song ngữ hoàn chỉnh)'}
           </h2>
           <p className="text-xs text-[#64748B] mt-1">
-            Số liệu thật trực tiếp từ trạng thái hệ thống — trả 0 hoặc N/A khi chưa có dữ liệu. Toàn bộ 8 cờ thanh toán đang khóa false.
+            {isEn
+              ? 'Live metrics straight from system state — showing 0 or N/A when empty. All 8 commercial flags remain locked to false.'
+              : 'Số liệu thật trực tiếp từ trạng thái hệ thống — trả 0 hoặc N/A khi chưa có dữ liệu. Toàn bộ 8 cờ thanh toán đang khóa false.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -165,7 +172,7 @@ export default function PilotOperationsPanel({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#CBD5E1] text-[#0F172A] hover:bg-slate-50 cursor-pointer disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Làm mới
+            {isEn ? 'Refresh' : 'Làm mới'}
           </button>
           <button
             type="button"
@@ -173,7 +180,7 @@ export default function PilotOperationsPanel({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#0B3B8C] text-[#0B3B8C] hover:bg-blue-50 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            Xuất CSV
+            {isEn ? 'Export CSV' : 'Xuất CSV'}
           </button>
           <button
             type="button"
@@ -181,29 +188,36 @@ export default function PilotOperationsPanel({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#0B3B8C] text-white hover:bg-[#082C69] cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            Xuất JSON
+            {isEn ? 'Export JSON' : 'Xuất JSON'}
           </button>
         </div>
       </div>
 
       {lastSyncedAt && (
         <p className="text-[11px] text-[#64748B] tabular-nums">
-          Lần đồng bộ gần nhất: {new Date(lastSyncedAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })} (GMT+7)
+          {isEn ? 'Last synced:' : 'Lần đồng bộ gần nhất:'}{' '}
+          {new Date(lastSyncedAt).toLocaleString(isEn ? 'en-GB' : 'vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })} (GMT+7)
         </p>
       )}
 
       {/* Real Pilot KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
         <div className="border border-[#E2E8F0] p-3">
-          <div className="text-[11px] text-[#64748B]">Đối tác xác minh / chờ duyệt</div>
+          <div className="text-[11px] text-[#64748B]">
+            {isEn ? 'Verified / pending partners' : 'Đối tác xác minh / chờ duyệt'}
+          </div>
           <div className="text-xl font-bold text-[#0F172A] mt-1">{kpis.verifiedPartners} / {kpis.pendingPartners}</div>
         </div>
         <div className="border border-[#E2E8F0] p-3">
-          <div className="text-[11px] text-[#64748B]">Khóa học xác minh / tham khảo</div>
+          <div className="text-[11px] text-[#64748B]">
+            {isEn ? 'Verified / reference courses' : 'Khóa học xác minh / tham khảo'}
+          </div>
           <div className="text-xl font-bold text-[#0F172A] mt-1">{kpis.verifiedCourses} / {kpis.referenceCourses}</div>
         </div>
         <div className="border border-[#E2E8F0] p-3">
-          <div className="text-[11px] text-[#64748B]">RFQ phản hồi / tổng</div>
+          <div className="text-[11px] text-[#64748B]">
+            {isEn ? 'Responded / total quote requests' : 'Yêu cầu báo giá đã phản hồi / tổng'}
+          </div>
           <div className="text-xl font-bold text-[#0F172A] mt-1">
             {kpis.respondedRfqs} / {kpis.totalRfqs}{' '}
             <span className="text-xs font-normal text-[#64748B]">
@@ -212,7 +226,9 @@ export default function PilotOperationsPanel({
           </div>
         </div>
         <div className="border border-[#E2E8F0] p-3">
-          <div className="text-[11px] text-[#64748B]">Booking xác nhận / hoàn thành</div>
+          <div className="text-[11px] text-[#64748B]">
+            {isEn ? 'Confirmed / completed bookings' : 'Đặt lịch xác nhận / hoàn thành'}
+          </div>
           <div className="text-xl font-bold text-[#0F172A] mt-1">
             {kpis.confirmedBookings} / {kpis.completedBookings}
           </div>
@@ -257,9 +273,11 @@ export default function PilotOperationsPanel({
       {/* 8 Commercial Readiness Blueprint Items (all locked false) */}
       <div className="border border-[#E2E8F0] p-4 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-[#0F172A]">Cấu hình thương mại hóa (V13.0-rc1)</h3>
+          <h3 className="text-sm font-semibold text-[#0F172A]">
+            {isEn ? 'Commercial readiness flags (v14.0.0-rc1)' : 'Cấu hình thương mại hóa (v14.0.0-rc1)'}
+          </h3>
           <span className="text-[11px] font-semibold px-2 py-0.5 bg-red-50 border border-red-200 text-red-800">
-            Tất cả 8 mục khóa false
+            {isEn ? 'All 8 flags locked false' : 'Tất cả 8 mục khóa false'}
           </span>
         </div>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
