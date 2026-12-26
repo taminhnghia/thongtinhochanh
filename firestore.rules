@@ -828,12 +828,31 @@ service cloud.firestore {
         incoming().ownerUid == request.auth.uid &&
         incoming().licenseCode is string && incoming().licenseCode.size() <= 16 &&
         incoming().hours is number && incoming().hours >= 1 && incoming().hours <= 12 &&
-        incoming().status in ['scheduled', 'completed', 'cancelled'];
-      allow update: if isVerifiedUser() &&
-        isValidId(bookingId) &&
-        existing().ownerUid == request.auth.uid &&
-        incoming().ownerUid == existing().ownerUid &&
-        incoming().status in ['scheduled', 'completed', 'cancelled'];
+        incoming().get('bookingKind', 'self_plan') in ['self_plan', 'booking_request'] &&
+        incoming().status == 'scheduled';
+      allow update: if isValidId(bookingId) && (
+        (
+          isEditor() &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().status in ['scheduled', 'completed', 'cancelled'] &&
+          incoming().get('bookingKind', 'self_plan') in ['self_plan', 'booking_request', 'center_confirmed']
+        ) ||
+        (
+          isVerifiedUser() &&
+          existing().ownerUid == request.auth.uid &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().hours is number && incoming().hours >= 1 && incoming().hours <= 12 &&
+          incoming().get('bookingKind', 'self_plan') in ['self_plan', 'booking_request'] &&
+          (
+            existing().get('bookingKind', 'self_plan') != 'center_confirmed' ||
+            incoming().get('bookingKind', 'self_plan') == existing().get('bookingKind', 'self_plan')
+          ) &&
+          (
+            incoming().status in ['scheduled', 'cancelled'] ||
+            (incoming().status == 'completed' && existing().get('bookingKind', 'self_plan') == 'self_plan')
+          )
+        )
+      );
       allow delete: if isVerifiedUser() && isValidId(bookingId) &&
         (existing().ownerUid == request.auth.uid || isSuperAdmin());
     }

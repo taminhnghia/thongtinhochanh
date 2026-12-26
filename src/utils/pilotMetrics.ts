@@ -161,9 +161,9 @@ export const SIX_CORE_VERTICALS: CoreVerticalSummary[] = [
   { id: 'driving', title: 'Học Hành Driving', mappedCategories: ['HH03'], route: '/lai-xe', focusAreas: 'GPLX, lịch thực hành, xe/giáo viên, luyện thi & nhắc sát hạch' },
   { id: 'vocational', title: 'Học Hành Vocational', mappedCategories: ['HH04', 'HH06'], route: '/hoc-nghe', focusAreas: 'Điện lạnh, cơ khí/CNC, ô tô, xây dựng, nông nghiệp, làm đẹp, F&B/pha chế' },
   { id: 'professional', title: 'Học Hành Professional', mappedCategories: ['HH05', 'HH09', 'HH10'], route: '/nghiep-vu', focusAreas: 'Kế toán, nhân sự, logistics, XNK, procurement, supply chain, PM, marketing, QA' },
-  { id: 'language', title: 'Học Hành Language', mappedCategories: ['HH08'], route: '/', focusAreas: 'Tiếng Anh, Trung, Nhật, Hàn, giao tiếp, luyện thi & ngoại ngữ chuyên ngành' },
-  { id: 'digital', title: 'Học Hành Digital', mappedCategories: ['HH07'], route: '/', focusAreas: 'AI, lập trình, thiết kế, Data Analytics, E-commerce, ERP/CRM, tự động hóa' },
-  { id: 'corporate', title: 'Học Hành Corporate', mappedCategories: ['HH15', 'HH16'], route: '/doi-tac', focusAreas: 'Đào tạo doanh nghiệp, onboarding, ma trận năng lực, quản lý & lãnh đạo' },
+  { id: 'language', title: 'Học Hành Language', mappedCategories: ['HH08'], route: '/ngoai-ngu', focusAreas: 'Tiếng Anh, Trung, Nhật, Hàn, giao tiếp, luyện thi & ngoại ngữ chuyên ngành' },
+  { id: 'digital', title: 'Học Hành Digital', mappedCategories: ['HH07'], route: '/cong-nghe', focusAreas: 'AI, lập trình, thiết kế, Data Analytics, E-commerce, ERP/CRM, tự động hóa' },
+  { id: 'corporate', title: 'Học Hành Corporate', mappedCategories: ['HH15', 'HH16'], route: '/dao-tao-doanh-nghiep', focusAreas: 'Đào tạo doanh nghiệp, onboarding, ma trận năng lực, quản lý & lãnh đạo' },
 ];
 
 /**

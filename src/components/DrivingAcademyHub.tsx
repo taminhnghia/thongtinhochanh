@@ -6,12 +6,15 @@ import {
   CheckCircle2,
   Clock,
   FileText,
+  Pencil,
   Play,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Trash2,
+  XCircle,
 } from 'lucide-react';
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DRIVING_LICENSE_CLASSES,
   DRIVING_PRACTICE_QUESTIONS,
@@ -24,7 +27,13 @@ import { downloadCustomIcs } from '../utils/exportTools';
 import { readScopedStorage, writeScopedStorage } from '../utils/accountStorage';
 import { addDaysVnIsoDate, formatVnDisplayDate, getTodayVnIsoDate, isValidFutureOrTodayVnDate } from '../utils/vnDateTime';
 import type { BookingKind } from '../types/v7Types';
-import { saveDrivingPracticeConnectedRepo } from '../services/connectedMarketplaceService';
+import { AsyncSessionEpoch } from '../utils/submissionGuard';
+import {
+  deleteDrivingPracticeConnectedRepo,
+  loadDrivingPracticeConnectedRepo,
+  saveDrivingPracticeConnectedRepo,
+  updateDrivingPracticeConnectedRepo,
+} from '../services/connectedMarketplaceService';
 
 interface DrivingAcademyHubProps {
   allCourses: CourseWithDistance[];
@@ -59,8 +68,17 @@ export default function DrivingAcademyHub({
   const [simResult, setSimResult] = useState<{ score: number; label: string; timeSec: number } | null>(null);
   const simTimerRef = useRef<number | null>(null);
 
-  // Practice bookings (UID-scoped when signed in, transient otherwise)
-  const [bookings, setBookings] = useState<Array<DrivingPracticeBooking & { bookingKind?: BookingKind; instructorName?: string; vehicleLabel?: string }>>([]);
+  // Practice bookings (UID-scoped + Firestore cross-device reload with account-switch epoch guard)
+  type ExtendedBooking = DrivingPracticeBooking & {
+    bookingKind?: BookingKind;
+    instructorName?: string;
+    vehicleLabel?: string;
+  };
+  const [bookings, setBookings] = useState<ExtendedBooking[]>([]);
+  const [practiceLoading, setPracticeLoading] = useState(false);
+  const [practiceLoadError, setPracticeLoadError] = useState<string | null>(null);
+  const [practiceSubmitting, setPracticeSubmitting] = useState(false);
+  const [editingBookingId, setEditingBookingId] = useState<string | null>(null);
   const [practiceDate, setPracticeDate] = useState(() => addDaysVnIsoDate(3));
   const [practiceSlot, setPracticeSlot] = useState('07:30 – 09:30');
   const [practiceHours, setPracticeHours] = useState(2);
@@ -71,32 +89,68 @@ export default function DrivingAcademyHub({
   const [practiceNote, setPracticeNote] = useState('');
   const [practiceError, setPracticeError] = useState<string | null>(null);
   const [practiceSyncNotice, setPracticeSyncNotice] = useState<string | null>(null);
+  const inFlightPracticeRef = useRef(false);
+  const sessionEpochRef = useRef(new AsyncSessionEpoch());
 
-  useEffect(() => {
+  const persistBookings = useCallback(
+    (next: ExtendedBooking[]) => {
+      setBookings(next);
+      if (userUid) {
+        writeScopedStorage(
+          typeof window !== 'undefined' ? window.localStorage : null,
+          PRACTICE_KEY,
+          userUid,
+          next
+        );
+      }
+    },
+    [userUid]
+  );
+
+  const reloadPracticeBookings = useCallback(async () => {
+    const token = sessionEpochRef.current.advance();
     if (!userUid) {
       setBookings([]);
+      setPracticeLoadError(null);
+      setPracticeLoading(false);
       return;
     }
-    const stored = readScopedStorage<DrivingPracticeBooking[]>(
+    const localStored = readScopedStorage<ExtendedBooking[]>(
       typeof window !== 'undefined' ? window.localStorage : null,
       PRACTICE_KEY,
       userUid,
       []
     );
-    setBookings(Array.isArray(stored) ? stored : []);
-  }, [userUid]);
-
-  const persistBookings = (next: DrivingPracticeBooking[]) => {
-    setBookings(next);
-    if (userUid) {
-      writeScopedStorage(
-        typeof window !== 'undefined' ? window.localStorage : null,
-        PRACTICE_KEY,
-        userUid,
-        next
-      );
+    if (sessionEpochRef.current.isCurrent(token)) {
+      setBookings(Array.isArray(localStored) ? localStored : []);
     }
-  };
+    setPracticeLoading(true);
+    setPracticeLoadError(null);
+    const res = await loadDrivingPracticeConnectedRepo(userUid);
+    if (!sessionEpochRef.current.isCurrent(token)) return;
+    setPracticeLoading(false);
+    if (res.mode === 'sandbox') {
+      return;
+    }
+    if (!res.ok) {
+      setPracticeLoadError(`${res.message}${res.requestId ? ` (${res.requestId})` : ''}`);
+      return;
+    }
+    if (res.data.length > 0 || !Array.isArray(localStored) || localStored.length === 0) {
+      persistBookings(res.data);
+    } else {
+      // Merge server records while keeping local unsynced drafts visible without pushing silently
+      const serverIds = new Set(res.data.map((r) => r.id));
+      const localOnly = localStored.filter((item) => !serverIds.has(item.id));
+      setBookings([...res.data, ...localOnly]);
+    }
+    setPracticeSyncNotice(res.message);
+  }, [userUid, persistBookings]);
+
+  useEffect(() => {
+    setEditingBookingId(null);
+    void reloadPracticeBookings();
+  }, [reloadPracticeBookings]);
 
   useEffect(() => {
     return () => {
@@ -164,47 +218,183 @@ export default function DrivingAcademyHub({
     }
   };
 
+  const resetPracticeForm = () => {
+    setEditingBookingId(null);
+    setPracticeDate(addDaysVnIsoDate(3));
+    setPracticeSlot('07:30 – 09:30');
+    setPracticeHours(2);
+    setPracticeCenter('');
+    setPracticeInstructor('');
+    setPracticeVehicle('Xe tập lái số tự động / số sàn (xác nhận với trung tâm)');
+    setPracticeKind('self_plan');
+    setPracticeNote('');
+    setPracticeError(null);
+  };
+
+  const handleStartEditBooking = (b: ExtendedBooking) => {
+    setEditingBookingId(b.id);
+    setSelectedCode(b.licenseCode);
+    setPracticeDate(b.date);
+    setPracticeSlot(b.timeSlot);
+    setPracticeHours(b.hours);
+    setPracticeCenter(b.centerName === 'Chưa chọn cơ sở cụ thể' ? '' : b.centerName);
+    setPracticeInstructor(b.instructorName || '');
+    setPracticeVehicle(b.vehicleLabel || 'Xe tập lái số tự động / số sàn (xác nhận với trung tâm)');
+    setPracticeKind(b.bookingKind === 'booking_request' ? 'booking_request' : 'self_plan');
+    setPracticeNote(b.instructorNote || '');
+    setPracticeError(null);
+  };
+
   const handleAddBooking = async (e: FormEvent) => {
     e.preventDefault();
+    if (inFlightPracticeRef.current) return;
     if (!isValidFutureOrTodayVnDate(practiceDate)) {
       setPracticeError(`Vui lòng chọn ngày từ hôm nay trở đi (${formatVnDisplayDate(getTodayVnIsoDate())}, giờ Việt Nam).`);
       return;
     }
+    inFlightPracticeRef.current = true;
+    setPracticeSubmitting(true);
     setPracticeError(null);
-    const record: DrivingPracticeBooking & { bookingKind?: BookingKind; instructorName?: string; vehicleLabel?: string } = {
-      id: `dp-${Date.now()}`,
-      licenseCode: selectedLicense.code,
-      date: practiceDate,
-      timeSlot: practiceSlot,
-      hours: Math.max(1, Math.min(8, Number(practiceHours) || 1)),
-      centerName: practiceCenter.trim() || 'Chưa chọn cơ sở cụ thể',
-      instructorName: practiceInstructor.trim() || undefined,
-      vehicleLabel: practiceVehicle.trim() || undefined,
-      bookingKind: practiceKind,
-      instructorNote: practiceNote.trim() || undefined,
-      status: 'scheduled',
-      createdAtIso: new Date().toISOString(),
-    };
-    persistBookings([record, ...bookings]);
-    setPracticeNote('');
 
-    const syncRes = await saveDrivingPracticeConnectedRepo(userUid, {
-      id: record.id,
-      licenseCode: record.licenseCode,
-      date: record.date,
-      timeSlot: record.timeSlot,
-      hours: record.hours,
-      centerName: record.centerName,
-      instructorName: record.instructorName,
-      vehicleLabel: record.vehicleLabel,
-      bookingKind: practiceKind,
-      instructorNote: record.instructorNote,
-    });
-    setPracticeSyncNotice(
-      syncRes.ok
-        ? syncRes.message
-        : `Đã lưu cục bộ trên thiết bị (Sandbox). ${syncRes.message} CHƯA gửi tới trung tâm đào tạo.`
-    );
+    try {
+      const normalizedHours = Math.max(1, Math.min(8, Number(practiceHours) || 1));
+      const normalizedCenter = practiceCenter.trim() || 'Chưa chọn cơ sở cụ thể';
+      const normalizedInstructor = practiceInstructor.trim() || undefined;
+      const normalizedVehicle = practiceVehicle.trim() || undefined;
+      const normalizedNote = practiceNote.trim() || undefined;
+
+      if (editingBookingId) {
+        const target = bookings.find((b) => b.id === editingBookingId);
+        if (!target) {
+          resetPracticeForm();
+          return;
+        }
+        const nextList = bookings.map((item) =>
+          item.id === editingBookingId
+            ? {
+                ...item,
+                date: practiceDate,
+                timeSlot: practiceSlot,
+                hours: normalizedHours,
+                centerName: normalizedCenter,
+                instructorName: normalizedInstructor,
+                vehicleLabel: normalizedVehicle,
+                instructorNote: normalizedNote,
+              }
+            : item
+        );
+        persistBookings(nextList);
+        const updRes = await updateDrivingPracticeConnectedRepo(
+          userUid,
+          editingBookingId,
+          target.bookingKind || 'self_plan',
+          {
+            date: practiceDate,
+            timeSlot: practiceSlot,
+            hours: normalizedHours,
+            centerName: normalizedCenter,
+            instructorName: normalizedInstructor,
+            vehicleLabel: normalizedVehicle,
+            instructorNote: normalizedNote,
+          }
+        );
+        setPracticeSyncNotice(
+          updRes.ok
+            ? updRes.message
+            : `Đã cập nhật cục bộ trên thiết bị. ${updRes.message}`
+        );
+        resetPracticeForm();
+        return;
+      }
+
+      const record: ExtendedBooking = {
+        id: `dp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        licenseCode: selectedLicense.code,
+        date: practiceDate,
+        timeSlot: practiceSlot,
+        hours: normalizedHours,
+        centerName: normalizedCenter,
+        instructorName: normalizedInstructor,
+        vehicleLabel: normalizedVehicle,
+        bookingKind: practiceKind,
+        instructorNote: normalizedNote,
+        status: 'scheduled',
+        createdAtIso: new Date().toISOString(),
+      };
+      persistBookings([record, ...bookings]);
+      setPracticeNote('');
+
+      const syncRes = await saveDrivingPracticeConnectedRepo(userUid, {
+        id: record.id,
+        licenseCode: record.licenseCode,
+        date: record.date,
+        timeSlot: record.timeSlot,
+        hours: record.hours,
+        centerName: record.centerName,
+        instructorName: record.instructorName,
+        vehicleLabel: record.vehicleLabel,
+        bookingKind: practiceKind,
+        instructorNote: record.instructorNote,
+        createdAtIso: record.createdAtIso,
+      });
+      setPracticeSyncNotice(
+        syncRes.ok
+          ? syncRes.message
+          : `Đã lưu cục bộ trên thiết bị (Sandbox). ${syncRes.message} CHƯA gửi tới trung tâm đào tạo.`
+      );
+    } finally {
+      inFlightPracticeRef.current = false;
+      setPracticeSubmitting(false);
+    }
+  };
+
+  const handleToggleSelfComplete = async (b: ExtendedBooking) => {
+    if (inFlightPracticeRef.current) return;
+    if ((b.bookingKind || 'self_plan') !== 'self_plan') {
+      setPracticeSyncNotice('Học viên không thể tự xác nhận hoàn thành buổi tập chính thức hoặc yêu cầu đang chờ trung tâm.');
+      return;
+    }
+    inFlightPracticeRef.current = true;
+    const nextStatus = b.status === 'completed' ? 'scheduled' : 'completed';
+    try {
+      persistBookings(bookings.map((item) => (item.id === b.id ? { ...item, status: nextStatus } : item)));
+      const res = await updateDrivingPracticeConnectedRepo(userUid, b.id, b.bookingKind || 'self_plan', {
+        status: nextStatus,
+      });
+      if (res.mode === 'connected' && !res.ok) {
+        setPracticeSyncNotice(`Lỗi đồng bộ (${res.errorCode || 'ERR'}): ${res.message}`);
+      }
+    } finally {
+      inFlightPracticeRef.current = false;
+    }
+  };
+
+  const handleCancelBooking = async (b: ExtendedBooking) => {
+    if (inFlightPracticeRef.current) return;
+    inFlightPracticeRef.current = true;
+    try {
+      persistBookings(bookings.map((item) => (item.id === b.id ? { ...item, status: 'cancelled' } : item)));
+      const res = await updateDrivingPracticeConnectedRepo(userUid, b.id, b.bookingKind || 'self_plan', {
+        status: 'cancelled',
+      });
+      setPracticeSyncNotice(res.ok ? 'Đã hủy lịch thực hành trên Firestore.' : `Đã hủy cục bộ. ${res.message}`);
+    } finally {
+      inFlightPracticeRef.current = false;
+    }
+  };
+
+  const handleDeleteBooking = async (b: ExtendedBooking) => {
+    if (inFlightPracticeRef.current) return;
+    inFlightPracticeRef.current = true;
+    try {
+      persistBookings(bookings.filter((item) => item.id !== b.id));
+      const res = await deleteDrivingPracticeConnectedRepo(userUid, b.id);
+      if (res.mode === 'connected') {
+        setPracticeSyncNotice(res.message);
+      }
+    } finally {
+      inFlightPracticeRef.current = false;
+    }
   };
 
   const totalCompletedHours = bookings
@@ -585,9 +775,20 @@ export default function DrivingAcademyHub({
             onSubmit={handleAddBooking}
             className="lg:col-span-5 bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3.5 h-fit"
           >
-            <h2 className="font-serif text-lg font-bold text-[#0F172A]">
-              Đặt lịch thực hành cá nhân
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-serif text-lg font-bold text-[#0F172A]">
+                {editingBookingId ? 'Chỉnh sửa lịch thực hành' : 'Đặt lịch thực hành cá nhân'}
+              </h2>
+              {editingBookingId && (
+                <button
+                  type="button"
+                  onClick={resetPracticeForm}
+                  className="text-xs text-[#64748B] hover:text-[#DC2626] cursor-pointer"
+                >
+                  Hủy sửa
+                </button>
+              )}
+            </div>
             {!userUid && (
               <p className="text-xs text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-3 py-2">
                 Bạn đang chưa đăng nhập — lịch sẽ chỉ giữ tạm trong phiên này để bảo vệ riêng tư.
@@ -598,7 +799,8 @@ export default function DrivingAcademyHub({
               <select
                 value={selectedCode}
                 onChange={(e) => setSelectedCode(e.target.value)}
-                className="mt-1 w-full h-10 px-3 border border-[#CBD5E1] rounded-lg text-sm bg-white"
+                disabled={Boolean(editingBookingId)}
+                className="mt-1 w-full h-10 px-3 border border-[#CBD5E1] rounded-lg text-sm bg-white disabled:opacity-60"
               >
                 {DRIVING_LICENSE_CLASSES.map((c) => (
                   <option key={c.code} value={c.code}>
@@ -637,7 +839,8 @@ export default function DrivingAcademyHub({
               <select
                 value={practiceKind}
                 onChange={(e) => setPracticeKind(e.target.value as 'self_plan' | 'booking_request')}
-                className="mt-1 w-full h-10 px-3 border border-[#CBD5E1] rounded-lg text-sm bg-white"
+                disabled={Boolean(editingBookingId)}
+                className="mt-1 w-full h-10 px-3 border border-[#CBD5E1] rounded-lg text-sm bg-white disabled:opacity-60"
               >
                 <option value="self_plan">Lịch tự lập cá nhân</option>
                 <option value="booking_request">Yêu cầu đặt lịch (chờ trung tâm xác nhận)</option>
@@ -705,9 +908,14 @@ export default function DrivingAcademyHub({
             )}
             <button
               type="submit"
-              className="w-full py-2.5 text-sm font-semibold bg-[#0B3B8C] hover:bg-[#092C6B] text-white rounded-lg cursor-pointer"
+              disabled={practiceSubmitting}
+              className="w-full py-2.5 text-sm font-semibold bg-[#0B3B8C] hover:bg-[#092C6B] text-white rounded-lg cursor-pointer disabled:opacity-60"
             >
-              Lưu lịch thực hành
+              {practiceSubmitting
+                ? 'Đang lưu…'
+                : editingBookingId
+                ? 'Cập nhật lịch thực hành'
+                : 'Lưu lịch thực hành'}
             </button>
           </form>
 
@@ -715,13 +923,32 @@ export default function DrivingAcademyHub({
             <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-sm text-[#0F172A]">
                 <Clock className="w-4 h-4 text-[#0B3B8C]" />
-                <span>Tổng giờ thực hành đã hoàn thành:</span>
+                <span>Tổng giờ đã hoàn thành:</span>
                 <strong className="font-mono text-[#0B3B8C] tabular-nums">{totalCompletedHours} giờ</strong>
               </div>
-              <span className="text-xs text-[#64748B] tabular-nums">
-                Lưu riêng theo tài khoản
-              </span>
+              <button
+                type="button"
+                onClick={() => void reloadPracticeBookings()}
+                disabled={practiceLoading}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0B3B8C] hover:underline cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${practiceLoading ? 'animate-spin' : ''}`} />
+                {practiceLoading ? 'Đang đồng bộ…' : 'Tải lại từ Firestore'}
+              </button>
             </div>
+
+            {practiceLoadError && (
+              <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-xs text-red-700 flex items-center justify-between gap-2">
+                <span>Lỗi tải lịch từ Firestore: {practiceLoadError}</span>
+                <button
+                  type="button"
+                  onClick={() => void reloadPracticeBookings()}
+                  className="font-semibold underline cursor-pointer shrink-0"
+                >
+                  Thử lại
+                </button>
+              </div>
+            )}
 
             {bookings.length === 0 ? (
               <div className="bg-white border border-[#E2E8F0] rounded-xl p-8 text-center text-sm text-[#64748B]">
@@ -729,90 +956,125 @@ export default function DrivingAcademyHub({
               </div>
             ) : (
               <div className="divide-y divide-[#E2E8F0] border border-[#E2E8F0] bg-white rounded-xl overflow-hidden">
-                {bookings.map((b) => (
-                  <div key={b.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] tabular-nums">
-                        <span>
-                          Hạng {b.licenseCode} · {formatVnDisplayDate(b.date)} · {b.timeSlot} · {b.hours} giờ
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded font-medium ${
-                            b.bookingKind === 'center_confirmed'
-                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                {bookings.map((b) => {
+                  const isSelfPlan = (b.bookingKind || 'self_plan') === 'self_plan';
+                  return (
+                    <div key={b.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] tabular-nums">
+                          <span>
+                            Hạng {b.licenseCode} · {formatVnDisplayDate(b.date)} · {b.timeSlot} · {b.hours} giờ
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded font-medium ${
+                              b.bookingKind === 'center_confirmed'
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                : b.bookingKind === 'booking_request'
+                                ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                : 'bg-[#F1F5F9] text-[#334155] border border-[#CBD5E1]'
+                            }`}
+                          >
+                            {b.bookingKind === 'center_confirmed'
+                              ? 'Trung tâm đã xác nhận'
                               : b.bookingKind === 'booking_request'
-                              ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                              : 'bg-[#F1F5F9] text-[#334155] border border-[#CBD5E1]'
-                          }`}
-                        >
-                          {b.bookingKind === 'center_confirmed'
-                            ? 'Trung tâm đã xác nhận'
-                            : b.bookingKind === 'booking_request'
-                            ? 'Yêu cầu đặt lịch'
-                            : 'Lịch tự lập'}
-                        </span>
-                      </div>
-                      <div className="text-sm font-semibold text-[#0F172A] mt-0.5">{b.centerName}</div>
-                      {(b.instructorName || b.vehicleLabel) && (
-                        <div className="text-[11px] text-[#64748B] mt-0.5">
-                          {[b.instructorName && `GV: ${b.instructorName}`, b.vehicleLabel && `Xe: ${b.vehicleLabel}`]
-                            .filter(Boolean)
-                            .join(' · ')}
+                              ? 'Yêu cầu đặt lịch'
+                              : 'Lịch tự lập'}
+                          </span>
+                          {b.status === 'cancelled' && (
+                            <span className="px-2 py-0.5 rounded font-medium bg-red-50 text-red-700 border border-red-200">
+                              Đã hủy
+                            </span>
+                          )}
+                          {b.status === 'completed' && (
+                            <span className="px-2 py-0.5 rounded font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
+                              Đã hoàn thành
+                            </span>
+                          )}
                         </div>
-                      )}
-                      {b.instructorNote && (
-                        <div className="text-xs text-[#475569] mt-0.5">{b.instructorNote}</div>
-                      )}
+                        <div className="text-sm font-semibold text-[#0F172A] mt-0.5">{b.centerName}</div>
+                        {(b.instructorName || b.vehicleLabel) && (
+                          <div className="text-[11px] text-[#64748B] mt-0.5">
+                            {[b.instructorName && `GV: ${b.instructorName}`, b.vehicleLabel && `Xe: ${b.vehicleLabel}`]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </div>
+                        )}
+                        {b.instructorNote && (
+                          <div className="text-xs text-[#475569] mt-0.5">{b.instructorNote}</div>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {isSelfPlan ? (
+                          <button
+                            type="button"
+                            disabled={b.status === 'cancelled'}
+                            onClick={() => void handleToggleSelfComplete(b)}
+                            className={`px-2.5 py-1.5 text-xs font-semibold rounded-md border cursor-pointer disabled:opacity-40 ${
+                              b.status === 'completed'
+                                ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                                : 'border-[#CBD5E1] text-[#334155] hover:bg-[#F8FAFC]'
+                            }`}
+                          >
+                            {b.status === 'completed' ? 'Mở lại' : 'Đánh dấu xong'}
+                          </button>
+                        ) : (
+                          <span
+                            title="Chỉ trung tâm đào tạo hoặc quản trị viên mới có thể xác nhận hoàn thành buổi tập chính thức."
+                            className="px-2.5 py-1.5 text-[11px] font-medium rounded-md border border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]"
+                          >
+                            {b.status === 'completed' ? 'Trung tâm đã chốt xong' : 'Chờ trung tâm xác nhận'}
+                          </span>
+                        )}
+                        {b.status === 'scheduled' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditBooking(b)}
+                              aria-label="Sửa lịch thực hành"
+                              className="p-2 text-[#475569] hover:text-[#0B3B8C] hover:bg-[#EEF4FF] rounded-md cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleCancelBooking(b)}
+                              aria-label="Hủy buổi tập"
+                              className="p-2 text-[#B45309] hover:bg-amber-50 rounded-md cursor-pointer"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadCustomIcs({
+                              title: `Thực hành lái xe hạng ${b.licenseCode}`,
+                              institutionName: b.centerName,
+                              startDate: b.date,
+                              scheduleText: b.timeSlot,
+                              address: b.centerName,
+                              description: b.instructorNote || 'Buổi tập lái xe cá nhân (Học Hành Asia)',
+                              filenameSlug: `thuc-hanh-lai-xe-${b.licenseCode}`,
+                            })
+                          }
+                          aria-label="Tải nhắc lịch .ics"
+                          className="p-2 text-[#0B3B8C] hover:bg-[#EEF4FF] rounded-md cursor-pointer"
+                        >
+                          <Calendar className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteBooking(b)}
+                          aria-label="Xóa buổi tập"
+                          className="p-2 text-[#64748B] hover:text-[#DC2626] rounded-md cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          persistBookings(
-                            bookings.map((item) =>
-                              item.id === b.id
-                                ? { ...item, status: item.status === 'completed' ? 'scheduled' : 'completed' }
-                                : item
-                            )
-                          )
-                        }
-                        className={`px-3 py-1.5 text-xs font-semibold rounded-md border cursor-pointer ${
-                          b.status === 'completed'
-                            ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
-                            : 'border-[#CBD5E1] text-[#334155] hover:bg-[#F8FAFC]'
-                        }`}
-                      >
-                        {b.status === 'completed' ? 'Đã hoàn thành' : 'Đánh dấu xong'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          downloadCustomIcs({
-                            title: `Thực hành lái xe hạng ${b.licenseCode}`,
-                            institutionName: b.centerName,
-                            startDate: b.date,
-                            scheduleText: b.timeSlot,
-                            address: b.centerName,
-                            description: b.instructorNote || 'Buổi tập lái xe cá nhân (Học Hành Asia)',
-                            filenameSlug: `thuc-hanh-lai-xe-${b.licenseCode}`,
-                          })
-                        }
-                        aria-label="Tải nhắc lịch .ics"
-                        className="p-2 text-[#0B3B8C] hover:bg-[#EEF4FF] rounded-md cursor-pointer"
-                      >
-                        <Calendar className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => persistBookings(bookings.filter((item) => item.id !== b.id))}
-                        aria-label="Xóa buổi tập"
-                        className="p-2 text-[#64748B] hover:text-[#DC2626] rounded-md cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

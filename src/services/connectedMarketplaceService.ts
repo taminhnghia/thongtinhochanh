@@ -15,6 +15,7 @@
 
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -1184,6 +1185,95 @@ export async function updatePrivateContactConsentRepo(
   }
 }
 
+/** Load driving practice bookings from Firestore for cross-device sync (never silently falls back to Sandbox on read failure). */
+export async function loadDrivingPracticeConnectedRepo(
+  userUid: string | null
+): Promise<
+  RepositoryResult<
+    Array<{
+      id: string;
+      licenseCode: string;
+      date: string;
+      timeSlot: string;
+      hours: number;
+      centerName: string;
+      instructorName?: string;
+      vehicleLabel?: string;
+      bookingKind: 'self_plan' | 'booking_request' | 'center_confirmed';
+      instructorNote?: string;
+      status: 'scheduled' | 'completed' | 'cancelled';
+      createdAtIso: string;
+    }>
+  >
+> {
+  if (!userUid || !isSignedInVerified()) {
+    return {
+      ok: true,
+      mode: 'sandbox',
+      status: 'success',
+      data: [],
+      message: 'Đang dùng chế độ Sandbox cục bộ (chưa đồng bộ giữa các thiết bị).',
+    };
+  }
+  const trackingId = makeRequestId('DRV');
+  try {
+    const q = query(
+      collection(db, 'drivingPracticeBookings'),
+      where('ownerUid', '==', userUid),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    const rows = snap.docs
+      .map((d) => {
+        const raw = d.data() as Record<string, unknown>;
+        return {
+          id: d.id,
+          licenseCode: String(raw.licenseCode || 'B'),
+          date: String(raw.date || ''),
+          timeSlot: String(raw.timeSlot || ''),
+          hours: typeof raw.hours === 'number' ? raw.hours : 2,
+          centerName: String(raw.centerName || 'Chưa chọn cơ sở cụ thể'),
+          instructorName: typeof raw.instructorName === 'string' ? raw.instructorName : undefined,
+          vehicleLabel: typeof raw.vehicleLabel === 'string' ? raw.vehicleLabel : undefined,
+          bookingKind: (
+            raw.bookingKind === 'center_confirmed' || raw.bookingKind === 'booking_request'
+              ? raw.bookingKind
+              : 'self_plan'
+          ) as 'self_plan' | 'booking_request' | 'center_confirmed',
+          instructorNote: typeof raw.instructorNote === 'string' ? raw.instructorNote : undefined,
+          status: (
+            raw.status === 'completed' || raw.status === 'cancelled'
+              ? raw.status
+              : 'scheduled'
+          ) as 'scheduled' | 'completed' | 'cancelled',
+          createdAtIso:
+            typeof raw.createdAtIso === 'string' ? raw.createdAtIso : new Date().toISOString(),
+        };
+      })
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    return {
+      ok: true,
+      mode: 'connected',
+      status: 'success',
+      data: rows,
+      requestId: trackingId,
+      message: `Đã đồng bộ ${rows.length} lịch thực hành lái xe từ Firestore.`,
+    };
+  } catch (err) {
+    const info = describeFirestoreErr(err);
+    return {
+      ok: false,
+      mode: 'connected',
+      status: info.offline ? 'offline' : 'failed',
+      data: [],
+      errorCode: info.offline ? 'OFFLINE' : 'FIRESTORE_READ_ERROR',
+      requestId: trackingId,
+      message: info.message,
+      retryable: info.offline,
+    };
+  }
+}
+
 /** Optional opt-in cloud sync for driving practice bookings stored in Firestore */
 export async function saveDrivingPracticeConnectedRepo(
   userUid: string | null,
@@ -1198,6 +1288,7 @@ export async function saveDrivingPracticeConnectedRepo(
     vehicleLabel?: string;
     bookingKind: 'self_plan' | 'booking_request';
     instructorNote?: string;
+    createdAtIso?: string;
   }
 ): Promise<RepositoryResult<boolean>> {
   if (!userUid || !isSignedInVerified()) {
@@ -1209,9 +1300,11 @@ export async function saveDrivingPracticeConnectedRepo(
       message: 'Đang ở chế độ Sandbox cục bộ — lịch chỉ lưu trên thiết bị của bạn.',
     };
   }
+  const trackingId = makeRequestId('DRV');
   try {
     await setDoc(doc(db, 'drivingPracticeBookings', booking.id), {
       ...booking,
+      createdAtIso: booking.createdAtIso || new Date().toISOString(),
       ownerUid: userUid,
       status: 'scheduled',
       updatedAt: serverTimestamp(),
@@ -1222,6 +1315,7 @@ export async function saveDrivingPracticeConnectedRepo(
       mode: 'connected',
       status: 'success',
       data: true,
+      requestId: trackingId,
       message:
         booking.bookingKind === 'booking_request'
           ? 'Đã gửi yêu cầu lịch tập lên Firestore (chờ trung tâm xác nhận).'
@@ -1234,6 +1328,121 @@ export async function saveDrivingPracticeConnectedRepo(
       mode: 'connected',
       status: info.offline ? 'offline' : 'failed',
       data: false,
+      errorCode: info.offline ? 'OFFLINE' : 'FIRESTORE_WRITE_ERROR',
+      requestId: trackingId,
+      message: info.message,
+      retryable: info.offline,
+    };
+  }
+}
+
+/**
+ * Update or cancel a learner's driving practice booking in Firestore.
+ * Guard: learners CANNOT self-complete `booking_request` or `center_confirmed` sessions.
+ */
+export async function updateDrivingPracticeConnectedRepo(
+  userUid: string | null,
+  bookingId: string,
+  currentBookingKind: 'self_plan' | 'booking_request' | 'center_confirmed',
+  patch: {
+    date?: string;
+    timeSlot?: string;
+    hours?: number;
+    centerName?: string;
+    instructorName?: string;
+    vehicleLabel?: string;
+    instructorNote?: string;
+    status?: 'scheduled' | 'completed' | 'cancelled';
+  }
+): Promise<RepositoryResult<boolean>> {
+  if (patch.status === 'completed' && currentBookingKind !== 'self_plan') {
+    return {
+      ok: false,
+      mode: userUid && isSignedInVerified() ? 'connected' : 'sandbox',
+      status: 'failed',
+      data: false,
+      errorCode: 'SELF_COMPLETION_FORBIDDEN',
+      message: 'Học viên không thể tự xác nhận hoàn thành buổi tập chính thức hoặc yêu cầu đang chờ trung tâm.',
+    };
+  }
+  if (!userUid || !isSignedInVerified()) {
+    return {
+      ok: false,
+      mode: 'sandbox',
+      status: 'failed',
+      data: false,
+      message: 'Đang ở chế độ Sandbox cục bộ — thay đổi chỉ lưu trên thiết bị này.',
+    };
+  }
+  const trackingId = makeRequestId('DRV');
+  try {
+    const cleanPatch: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (patch.date !== undefined) cleanPatch.date = patch.date;
+    if (patch.timeSlot !== undefined) cleanPatch.timeSlot = patch.timeSlot;
+    if (patch.hours !== undefined) cleanPatch.hours = Math.max(1, Math.min(12, patch.hours));
+    if (patch.centerName !== undefined) cleanPatch.centerName = patch.centerName;
+    if (patch.instructorName !== undefined) cleanPatch.instructorName = patch.instructorName;
+    if (patch.vehicleLabel !== undefined) cleanPatch.vehicleLabel = patch.vehicleLabel;
+    if (patch.instructorNote !== undefined) cleanPatch.instructorNote = patch.instructorNote;
+    if (patch.status !== undefined) cleanPatch.status = patch.status;
+    await updateDoc(doc(db, 'drivingPracticeBookings', bookingId), cleanPatch);
+    return {
+      ok: true,
+      mode: 'connected',
+      status: 'success',
+      data: true,
+      requestId: trackingId,
+      message: 'Đã cập nhật lịch thực hành trên Firestore.',
+    };
+  } catch (err) {
+    const info = describeFirestoreErr(err);
+    return {
+      ok: false,
+      mode: 'connected',
+      status: info.offline ? 'offline' : 'failed',
+      data: false,
+      errorCode: info.offline ? 'OFFLINE' : 'FIRESTORE_WRITE_ERROR',
+      requestId: trackingId,
+      message: info.message,
+      retryable: info.offline,
+    };
+  }
+}
+
+/** Delete a learner's driving practice booking from Firestore. */
+export async function deleteDrivingPracticeConnectedRepo(
+  userUid: string | null,
+  bookingId: string
+): Promise<RepositoryResult<boolean>> {
+  if (!userUid || !isSignedInVerified()) {
+    return {
+      ok: false,
+      mode: 'sandbox',
+      status: 'failed',
+      data: false,
+      message: 'Đã xóa khỏi thiết bị (Sandbox).',
+    };
+  }
+  const trackingId = makeRequestId('DRV');
+  try {
+    await deleteDoc(doc(db, 'drivingPracticeBookings', bookingId));
+    return {
+      ok: true,
+      mode: 'connected',
+      status: 'success',
+      data: true,
+      requestId: trackingId,
+      message: 'Đã xóa lịch thực hành trên Firestore.',
+    };
+  } catch (err) {
+    const info = describeFirestoreErr(err);
+    return {
+      ok: false,
+      mode: 'connected',
+      status: info.offline ? 'offline' : 'failed',
+      data: false,
+      errorCode: info.offline ? 'OFFLINE' : 'FIRESTORE_WRITE_ERROR',
+      requestId: trackingId,
       message: info.message,
       retryable: info.offline,
     };

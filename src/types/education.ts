@@ -35,7 +35,11 @@ export type AppView =
   | 'ai-navigator'
   | 'passport'
   | 'partner-portal'
-  | 'requests';
+  | 'requests'
+  | 'language'
+  | 'digital'
+  | 'corporate'
+  | 'not-found';
 
 export type AppRole =
   | 'super_admin'

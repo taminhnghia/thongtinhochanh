@@ -1,36 +1,34 @@
 # Changelog — Học Hành Asia
 
-## `v10.0.0-rc1` (2026-12-25) — V9.1–V10.0: Real Data Engine, Six Verticals, Code Splitting & Commercial Readiness Candidate
+## `v11.0.0-rc1` (2026-12-25) — V10.1–V11.0: Bun CI/CD, P0 Business Fixes, 6 Dedicated Hubs, 404 & One-Time Setup
 
-### V9.2 — Real Data Engine & 3-Tier Eligibility
-- Bổ sung `parseJsonImportText`, `EnrollmentEligibilityBreakdown`, `classifyEnrollmentEligibility`, `ImportDryRunSnapshot`, và `createImportDryRunSnapshot` trong `src/utils/dataQuality.ts`.
-- Nâng cấp `src/components/DataQualityCenterPanel.tsx`: chuyển đổi định dạng **CSV/TSV & JSON dry-run**, đếm 3 tầng đủ điều kiện (**`Verified Provider ≠ Verified Course ≠ Open Enrollment`**), lưu bản chụp `IMP-*` và rollback cục bộ.
-- Siết fail-closed cho `isVerifiedProvider`: yêu cầu đồng thời `institution.verified && institution.verificationStatus === 'verified'` (không để `verified: false` lọt qua trạng thái cũ).
-- Khẳng định bất biến: có `officialSourceUrl` **KHÔNG bao giờ** tự gắn `verified`.
+### P0 — CI/CD & Package Manager Alignment
+- Sửa `.github/workflows/ci.yml`: thay `cache: 'npm'` và `npm ci` (gây lỗi do repo chỉ có `bun.lock`) bằng `oven-sh/setup-bun@v2` + `bun install --frozen-lockfile`, giữ Node.js 22 & Java 21 phục vụ `bun run test:rules` (không skip khi thiếu emulator).
+- Đồng bộ `vercel.json` sang `installCommand: "bun install --frozen-lockfile"` và `buildCommand: "bun run build"`.
 
-### V9.3–V10.0-rc1 — Six Core Verticals, Pilot Plan Targets & Locked Commercial Blueprint
-- Thêm `SIX_CORE_VERTICALS` (6 ngành trọng tâm trên `HH01–HH16`), `PILOT_PLAN_TARGETS` (`30` đơn vị, `150` khóa học, `500` học viên pilot, `100` RFQ thật — `isAchieved: false`) và `COMMERCIAL_TIER_BLUEPRINT` (8 hạng mục, tất cả `enabled: false`) trong `src/utils/pilotMetrics.ts`.
-- Cập nhật `src/components/PilotOperationsPanel.tsx` hiển thị mục tiêu kế hoạch vs số liệu thật, 6 ngành trọng tâm, 8 hạng mục thương mại bị khóa và xuất báo cáo gắn nhãn `v10.0.0-rc1`.
+### P0 — Business Logic & Security Fixes
+- **Unique Verified Provider Count (`DataQualityCenterPanel.tsx` & `countUniqueEligibilityStats`):** sửa lỗi đếm lặp Verified Provider theo số khóa học → đếm theo **`institutionId` duy nhất** của đơn vị đang hoạt động, chưa xóa, không demo.
+- **Exact Vietnam Timezone Open/Close Check (`src/utils/dataQuality.ts`):** nâng cấp `classifyCourseGovernanceStatus` và `classifyEnrollmentEligibility` kiểm tra khung nửa mở `[openAt, closeAt)` theo `Asia/Ho_Chi_Minh` (`parseToUtcMs`) thay vì chỉ cắt chuỗi ngày `YYYY-MM-DD`; dùng chung `isOfficialCourse` để đồng bộ định nghĩa `verified` / `reference` / `open enrollment`.
+- **Driving Practice Cross-Device Sync & Anti Self-Completion (`DrivingAcademyHub.tsx`, `connectedMarketplaceService.ts`, `firestore.rules`):**
+  - Thêm `loadDrivingPracticeConnectedRepo`, `updateDrivingPracticeConnectedRepo`, `deleteDrivingPracticeConnectedRepo` (có `requestId`/`errorCode`, không silent fallback).
+  - Thêm tải lại Firestore có `AsyncSessionEpoch`, khóa chống double-click, sửa/đổi lịch và hủy lịch.
+  - **Khóa chặn ở cả client lẫn `firestore.rules`**: học viên không được tạo `center_confirmed`, không được tạo `status: 'completed'`, và không được tự xác nhận hoàn thành buổi `booking_request` / `center_confirmed`.
+- **Distributed Rate Limiter Adapter (`src/server/sharedHandlers.ts`):** thêm `checkDistributedRateLimit` hỗ trợ Upstash Redis REST (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`), fallback an toàn về `in_memory_instance`, báo trung thực qua `getRateLimiterMode()` tại `/api/health`.
 
-### Performance & Build Optimization
-- Chuyển **15 sub-hub phụ** trong `src/App.tsx` sang `React.lazy` bọc `<Suspense>` (`AffiliatePortalHub`, `AiMockInterviewHub`, `AiSkillGapHub`, `B2BTrainingHub`, `ExamCalendarHub`, `FlashScholarshipHub`, `KnowledgeSkillHub`, `LearningPassportHub`, `MentorBookingHub`, `MiniLmsHub`, `MockTestVaultHub`, `OnlineEventsHub`, `StudyCommunityHub`, `TuitionBenchmarkHub`, `TuitionSponsorHub`).
-- Entry chunk giảm từ **`800.30 kB` / `169.73 kB` gzip → `535.65 kB` / `119.61 kB` gzip (`-264.65 kB` raw / `-50.12 kB` gzip, `-29.5%`)**, vượt mục tiêu `< 150 kB` gzip.
-- Thay `__dirname` bằng `import.meta.dirname` trong `vite.config.ts` (loại bỏ cảnh báo Vite configLoader).
+### P1 — 6 Dedicated Learning Hubs, 404 & Audit Persistence
+- Tạo 3 hub chuyên biệt tải lười trên `DynamicAcademyShell`: **`/ngoai-ngu` (`LanguageAcademyHub.tsx`)**, **`/cong-nghe` (`DigitalAcademyHub.tsx`)**, **`/dao-tao-doanh-nghiep` (`CorporateAcademyHub.tsx`)**.
+- Tạo trang **`404` (`NotFoundView.tsx`)** cho đường dẫn không hợp lệ (`robots: 'noindex, nofollow'`), thay vì tự điều hướng âm thầm về trang chủ.
+- Cập nhật `SIX_CORE_VERTICALS` (`pilotMetrics.ts`), `Header.tsx` Mega Menu, `appRouting.ts`, `App.tsx` SEO meta và `PUBLIC_STATIC_SITEMAP_PATHS` (`/sitemap.xml`).
+- Lưu bền vững lịch sử bản chụp Dry-Run import `IMP-*` trong `localStorage` (`DataQualityCenterPanel.tsx`).
 
-### Versioning, Tests & Documentation
-- Đồng bộ `APP_VERSION` (`src/data/appVersion.ts`), `APP_RELEASE_TAG` (`src/server/sharedHandlers.ts`) và `api/README.md` sang **`v10.0.0-rc1`**.
-- Mở rộng unit tests lên **30/30 PASS** (`tests/catalogAndGuards.test.ts`, gồm test 29 cho JSON dry-run/3-tier eligibility/rollback và test 30 cho 6 verticals/pilot plan targets/8 cờ thương mại khóa `false`).
-- Thêm 4 tài liệu mới: `DATA_SOURCE_REGISTRY.md`, `PARTNER_ONBOARDING_GUIDE.md`, `VERCEL_SMOKE_TEST_REPORT.md`, `COMMERCIAL_ACTIVATION_CHECKLIST.md`; cập nhật 10 báo cáo trọng yếu.
+### Setup & Docs
+- Tạo **`ONE_TIME_SETUP.md`** (10 dịch vụ cấu hình một lần) và mở rộng **`.env.example`** (không secret; 8 cờ thương mại hóa vẫn khóa `false`).
+- Đồng bộ `APP_VERSION`, `APP_RELEASE_TAG`, `api/README.md`, `PilotOperationsPanel.tsx` và mở rộng unit tests lên **32/32 PASS**.
 
 ---
 
+## `v10.0.0-rc1` (2026-12-25) — V9.1–V10.0: Real Data Engine, Six Verticals, Code Splitting & Commercial Readiness Candidate
+- Bổ sung JSON/CSV/TSV dry-run import + rollback snapshot `IMP-*`, tách cứng 3 tầng eligibility (fail-closed), `SIX_CORE_VERTICALS`, `PILOT_PLAN_TARGETS` (`isAchieved: false`), 8 hạng mục thương mại khóa `false`, lazy-load 15 sub-hub phụ giảm entry gzip xuống `119.61 kB`, 4 hướng dẫn mới và 30/30 tests PASS.
+
 ## `v9.0.0-rc1` (2026-12-23) — V8.1–V9.0: Operational Excellence, Security Hardening, Atomic Booking & Pilot Ops Center
-- Siết `firestore.rules` (`resourceLocks` bất biến, `requestPrivateContacts` ép boolean + hàm thu hồi quyền, `educationOpportunities` chặn tự gắn `verified`), cập nhật `.github/workflows/ci.yml` (Java 21 + Node 22 + `FIREBASE_EMULATOR_FAIL_ON_SKIP=true`).
-- Sửa lỗi đọc-sau-ghi trong `updateBookingStatusRepo`, khóa bucket 30 phút atomic đa tài nguyên, bỏ silent fallback Connected → Sandbox, thêm `PilotOperationsPanel`, `MobileBottomNav` học viên và `/api/health` + `X-Request-Id`.
-- Unit tests đạt 28/28 PASS, bổ sung 6 báo cáo `v9.0.0-rc1`.
-
-## `v8.0.0-rc1` (2026-12-23) — V7.1–V8.0: Connected Education Marketplace, Transactional Booking & Governance
-- Ra mắt `connectedMarketplaceService.ts`, Partner Portal 12 loại hình + Workspace Pro, RFQ hai chiều tách `requestPrivateContacts`, Booking Engine, Learning Wallet, Skill Graph, 4 tab Admin CMS, sửa `isStaffOrAbove()` và bộ 11 tài liệu chuẩn.
-
-## `v7.0.0-rc1` (2026-12-22) — V6.1–V7.0: Backend Parity & Dynamic Academy
-- Hợp nhất `src/server/sharedHandlers.ts` cho Express & 9 Vercel Serverless Functions, `DynamicAcademyShell`, Driving/Vocational/Professional/Certification hubs và adapter `ROAR Coffee`.
+- Siết `firestore.rules`, sửa lỗi đọc-trước-ghi transaction, khóa bucket 30 phút atomic, bỏ silent fallback, thêm `PilotOperationsPanel`, `MobileBottomNav` học viên và `/api/health`.

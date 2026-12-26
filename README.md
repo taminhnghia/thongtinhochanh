@@ -1,33 +1,32 @@
-# Học Hành Asia (`v10.0.0-rc1` — Commercial Readiness Candidate)
+# Học Hành Asia (`v11.0.0-rc1` — Unified Education Marketplace RC1)
 
 > **Tagline:** Học đúng hướng. Mở lối tương lai.  
 > **Website:** `https://hochanh.asia`  
 > **Repository tham chiếu:** `https://github.com/taminhnghia/thongtinhochanh.git`
 
-Học Hành Asia là nền tảng **Connected Education Marketplace & Unified Education Super Platform** phục vụ học tập suốt đời, học lái xe, đào tạo nghề, nghiệp vụ chuyên môn, chứng chỉ, kết nối đối tác đào tạo và phát triển nghề nghiệp suốt đời.
+Học Hành Asia là nền tảng **Unified Education Marketplace & Lifelong Learning Platform** phục vụ học tập suốt đời, học lái xe, đào tạo nghề, nghiệp vụ chuyên môn, ngoại ngữ, công nghệ, đào tạo doanh nghiệp, chứng chỉ và hướng nghiệp trên hệ sinh thái **`HH01–HH16`**.
 
-Phiên bản **`v10.0.0-rc1`** nâng cấp từ `v9.0.0-rc1` tập trung vào **Real Data Engine, 3-Tier Eligibility, Six Core Verticals, Pilot Plan Targets, Commercial Blueprint (khóa cứng `false`) và tối ưu bundle đầu vào**. **Chưa tuyên bố `V10.0 Production`** do Gates B/C/D/E còn hạng mục chưa kiểm chứng hoặc bị chặn bởi môi trường (xem `RELEASE_GATES.md`).
+Phiên bản **`v11.0.0-rc1`** nâng cấp từ `v10.0.0-rc1` theo nguyên tắc **Code First – Services Last – One-Time Setup – Go Live**. **Chưa tuyên bố `Production Ready`** do Gates B/C/D/E còn hạng mục chưa kiểm chứng trên GitHub Actions, trình duyệt đa phiên và Vercel staging thật (xem `RELEASE_GATES.md`).
 
-## Điểm mới chính trong V9.1–V10.0 (`v10.0.0-rc1`)
-- **Real Data Engine (`src/utils/dataQuality.ts` & `DataQualityCenterPanel.tsx`):** hỗ trợ nhập thử dry-run **CSV/TSV & JSON**, ánh xạ trường, validation, chống trùng lặp, bản chụp lịch sử phiên bản (`IMP-*`) & rollback cục bộ, tách cứng 3 tầng **`Verified Provider ≠ Verified Course ≠ Open Enrollment`** (fail-closed, **có `officialSourceUrl` KHÔNG bao giờ tự gắn `verified`**).
-- **Six Core Education Verticals (`src/utils/pilotMetrics.ts`):** ánh xạ 6 ngành trọng tâm (Driving, Vocational, Professional, Language, Digital, Corporate) trực tiếp trên hệ thống **`HH01–HH16`** (không tách 6 app riêng).
-- **Pilot Operations & Commercial Blueprint (`PilotOperationsPanel.tsx`):** hiển thị mục tiêu kế hoạch pilot đề xuất (`30` đơn vị xác minh, `150` khóa học xác minh, `500` người dùng pilot, `100` RFQ thật — gắn rõ **`isAchieved: false`**, không giả số liệu thật) và **8 hạng mục thương mại khóa cứng `enabled: false`**.
-- **Tối ưu hiệu năng & Build (`src/App.tsx` & `vite.config.ts`):** lazy-load **15 sub-hub phụ** (`React.lazy` + `<Suspense>`) giúp entry chunk giảm từ **`800.30 kB` / `169.73 kB` gzip → `535.65 kB` / `119.61 kB` gzip (`-29.5%`)**, vượt mục tiêu `< 150 kB` gzip; thay `__dirname` bằng `import.meta.dirname` để loại bỏ cảnh báo Vite.
-- **Bảo mật & Backend giữ nguyên nền tảng V9.0:** `firestore.rules` (25 collections), transaction đọc-trước-ghi, khóa bucket 30 phút atomic đa tài nguyên, không silent fallback, `/api/health` + `X-Request-Id` + structured JSON logging.
+## Điểm mới chính trong V10.1–V11.0 (`v11.0.0-rc1`)
+- **P0 — CI/CD đồng bộ Bun (`bun.lock`):** sửa `.github/workflows/ci.yml` (`oven-sh/setup-bun@v2`, `bun install --frozen-lockfile`, giữ Node.js 22 + Java 21 cho Firebase Emulator) và `vercel.json` (`installCommand` + `buildCommand` dùng Bun).
+- **P0 — Sửa lỗi nghiệp vụ cốt lõi:**
+  - `DataQualityCenterPanel.tsx`: sửa bộ đếm **Verified Provider** đếm theo **`institutionId` duy nhất** (`countUniqueEligibilityStats`), không đếm lặp theo khóa học.
+  - `src/utils/dataQuality.ts`: nâng cấp kiểm tra **`[openAt, closeAt)` chính xác theo giờ Việt Nam (`Asia/Ho_Chi_Minh`)** và loại bỏ đơn vị đã xóa/ngừng hoạt động/demo khỏi luồng đủ điều kiện tuyển sinh.
+  - `DrivingAcademyHub.tsx` + `connectedMarketplaceService.ts` + `firestore.rules`: đồng bộ tải lại/sửa/hủy/xóa lịch thực hành lái xe trên Firestore (có `AsyncSessionEpoch` & khóa double-click), và **chặn cứng học viên tự xác nhận hoàn thành lịch chính thức (`center_confirmed` / `booking_request`) ở cả client lẫn Security Rules**.
+- **P1 — Đủ 6 Learning Hubs chuyên biệt + 404:** bổ sung `/ngoai-ngu` (`LanguageAcademyHub`), `/cong-nghe` (`DigitalAcademyHub`), `/dao-tao-doanh-nghiep` (`CorporateAcademyHub`) và trang **`404` (`NotFoundView`)** cho đường dẫn không hợp lệ; cập nhật Mega Menu & `sitemap.xml`.
+- **Distributed Rate Limiter & Persistent Dry-Run History:** thêm adapter Upstash Redis REST (`checkDistributedRateLimit` trong `src/server/sharedHandlers.ts`, fallback an toàn `in_memory_instance` báo trung thực ở `/api/health`) và lưu bền vững lịch sử bản chụp Dry-Run import `IMP-*` trong `localStorage`.
+- **One-Time Setup:** tạo mới **`ONE_TIME_SETUP.md`** và hoàn thiện **`.env.example`** (không chứa secret; **8 cờ thương mại hóa tiếp tục khóa `false`**).
 
-## Trạng thái dữ liệu & thương mại hóa
-- **`showReferenceCatalog = true`** (xem tạm): `229/229` khóa học và `70/70` đơn vị hiện là **`reference`** (`verifiedCourses: 0`, `missingSourceUrlCourses: 229`).
-- **Thương mại hóa:** toàn bộ **8 hạng mục thương mại khóa cứng `false`** (`livePaymentsEnabled: false`).
-
-## Lệnh kiểm tra cục bộ
+## Lệnh kiểm tra cục bộ (Bun `1.4.5`)
 ```bash
-npm test                  # 30/30 unit tests PASS
-npm run lint              # tsc --noEmit (0 lỗi)
-npm run build             # vite build -> dist/ (entry 535.65 kB / gzip 119.61 kB)
-npx eslint firestore.rules
+bun run lint              # tsc --noEmit (0 lỗi)
+bun run test              # 32/32 unit tests PASS
+bun run build             # vite build -> dist/ (entry 540.44 kB / gzip 120.73 kB)
+bunx eslint firestore.rules
 ```
 
-## Bộ tài liệu `v10.0.0-rc1`
-- **Tài liệu mới V9.1–V10.0:** `DATA_SOURCE_REGISTRY.md` · `PARTNER_ONBOARDING_GUIDE.md` · `VERCEL_SMOKE_TEST_REPORT.md` · `COMMERCIAL_ACTIVATION_CHECKLIST.md`
-- **Báo cáo trọng yếu:** `RELEASE_GATES.md` · `PILOT_OPERATIONS.md` · `SECURITY_TEST_REPORT.md` · `E2E_TEST_REPORT.md` · `PERFORMANCE_REPORT.md` · `DATA_VERIFICATION_REPORT.md` · `CHANGELOG.md` · `UPGRADE_REPORT.md` · `PRODUCTION_READINESS.md`
-- **Tài liệu nền:** `VERCEL_DEPLOYMENT.md` · `DATA_DICTIONARY.md` · `TEST_PLAN.md` · `SECURITY_MODEL.md` · `MARKETPLACE_WORKFLOW.md` · `PARTNER_OPERATIONS.md` · `COMMERCIAL_ACTIVATION.md` · `api/README.md`
+## Bộ tài liệu `v11.0.0-rc1`
+- **Tài liệu mới V10.1–V11.0:** `ONE_TIME_SETUP.md` · `.env.example`
+- **Tài liệu vận hành & kiểm chứng:** `RELEASE_GATES.md` · `PRODUCTION_READINESS.md` · `CHANGELOG.md` · `UPGRADE_REPORT.md` · `SECURITY_TEST_REPORT.md` · `E2E_TEST_REPORT.md` · `PERFORMANCE_REPORT.md` · `DATA_VERIFICATION_REPORT.md` · `VERCEL_SMOKE_TEST_REPORT.md` · `PILOT_OPERATIONS.md`
+- **Tài liệu nền:** `DATA_SOURCE_REGISTRY.md` · `PARTNER_ONBOARDING_GUIDE.md` · `COMMERCIAL_ACTIVATION_CHECKLIST.md` · `api/README.md`

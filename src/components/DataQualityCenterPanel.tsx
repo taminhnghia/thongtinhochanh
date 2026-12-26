@@ -4,7 +4,7 @@ import type { CourseProgram, Institution } from '../types/education';
 import type { CsvImportPreviewRow, DataGovernanceStatus } from '../types/v8Types';
 import {
   buildDataQualityReport,
-  classifyEnrollmentEligibility,
+  countUniqueEligibilityStats,
   createImportDryRunSnapshot,
   parseDelimitedImportText,
   parseJsonImportText,
@@ -12,6 +12,8 @@ import {
   type ImportDryRunSnapshot,
 } from '../utils/dataQuality';
 import { getTodayVnIsoDate } from '../utils/vnDateTime';
+
+const DRY_RUN_HISTORY_STORAGE_KEY = 'hha_cms_import_dryrun_history_v1';
 
 interface DataQualityCenterPanelProps {
   courses: CourseProgram[];
@@ -55,20 +57,10 @@ export default function DataQualityCenterPanel({
     [courses, institutions, todayIso]
   );
 
-  const eligibilityStats = useMemo(() => {
-    const instMap = new Map(institutions.map((i) => [i.id, i]));
-    let verifiedProviderCount = 0;
-    let verifiedCourseCount = 0;
-    let openEnrollmentCount = 0;
-    for (const c of courses) {
-      if (c.isDeleted) continue;
-      const el = classifyEnrollmentEligibility(c, instMap.get(c.institutionId), todayIso);
-      if (el.isVerifiedProvider) verifiedProviderCount += 1;
-      if (el.isVerifiedCourse) verifiedCourseCount += 1;
-      if (el.isOpenEnrollment) openEnrollmentCount += 1;
-    }
-    return { verifiedProviderCount, verifiedCourseCount, openEnrollmentCount };
-  }, [courses, institutions, todayIso]);
+  const eligibilityStats = useMemo(
+    () => countUniqueEligibilityStats(courses, institutions, todayIso, Date.now()),
+    [courses, institutions, todayIso]
+  );
 
   const [importFormat, setImportFormat] = useState<'csv' | 'json'>('csv');
   const [importText, setImportText] = useState(DEFAULT_CSV_SAMPLE);
@@ -76,7 +68,17 @@ export default function DataQualityCenterPanel({
   const [institutionCol, setInstitutionCol] = useState('institutionId');
   const [tuitionCol, setTuitionCol] = useState('tuitionVnd');
   const [startDateCol, setStartDateCol] = useState('startDate');
-  const [snapshots, setSnapshots] = useState<ImportDryRunSnapshot[]>([]);
+  const [snapshots, setSnapshots] = useState<ImportDryRunSnapshot[]>(() => {
+    try {
+      if (typeof window === 'undefined') return [];
+      const raw = window.localStorage.getItem(DRY_RUN_HISTORY_STORAGE_KEY);
+      if (!raw) return [];
+      const parsedHist = JSON.parse(raw) as unknown;
+      return Array.isArray(parsedHist) ? (parsedHist.slice(0, 20) as ImportDryRunSnapshot[]) : [];
+    } catch {
+      return [];
+    }
+  });
 
   const parsed = useMemo(() => {
     if (importFormat === 'json') return parseJsonImportText(importText);
@@ -104,7 +106,15 @@ export default function DataQualityCenterPanel({
   const handleSaveSnapshot = () => {
     if (previewRows.length === 0) return;
     const snap = createImportDryRunSnapshot(importFormat, previewRows, importText);
-    setSnapshots((prev) => [snap, ...prev].slice(0, 10));
+    setSnapshots((prev) => {
+      const next = [snap, ...prev].slice(0, 20);
+      try {
+        window.localStorage.setItem(DRY_RUN_HISTORY_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore quota errors on local audit cache
+      }
+      return next;
+    });
   };
 
   const handleRollbackSnapshot = (snap: ImportDryRunSnapshot) => {
@@ -133,9 +143,9 @@ export default function DataQualityCenterPanel({
         {/* Strict 3-tier eligibility distinction */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
           <div className="p-3 rounded-lg border border-sky-200 bg-sky-50 text-sky-950">
-            <div className="font-semibold">1. Verified Provider</div>
+            <div className="font-semibold">1. Verified Provider (Đơn vị duy nhất)</div>
             <div className="font-mono text-lg font-bold mt-0.5">{eligibilityStats.verifiedProviderCount}</div>
-            <div className="text-[11px] opacity-80">Không đồng nghĩa Verified Course</div>
+            <div className="text-[11px] opacity-80">Đếm theo institutionId duy nhất · Không đồng nghĩa Verified Course</div>
           </div>
           <div className="p-3 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-950">
             <div className="font-semibold">2. Verified Course</div>

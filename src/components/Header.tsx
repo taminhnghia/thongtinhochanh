@@ -45,6 +45,9 @@ export default function Header({
     { view: 'certifications', label: '6. Học Hành Certify — Chứng chỉ', desc: 'Tra cứu điều kiện, hạn dùng & Trust Center' },
     { view: 'partner-portal', label: '7. Học Hành Partner — Đối tác', desc: 'Đăng ký 12 loại hình & Partner Workspace Pro' },
     { view: 'vocational', label: '8. Học Hành Career — Nghề nghiệp', desc: 'Khám phá nghề thực hành (/hoc-nghe) & chuyển nghề' },
+    { view: 'language', label: '9. Ngoại ngữ & Khảo thí', desc: 'Tiếng Anh, Trung, Nhật, Hàn (/ngoai-ngu)' },
+    { view: 'digital', label: '10. Công nghệ & Kỹ năng số', desc: 'AI, Data, lập trình, UI/UX (/cong-nghe)' },
+    { view: 'corporate', label: '11. Đào tạo Doanh nghiệp', desc: 'In-house, workshop & RFQ B2B (/dao-tao-doanh-nghiep)' },
   ];
 
   const handleNavClick = (target: ActiveSection | 'storefront' | 'cms') => {

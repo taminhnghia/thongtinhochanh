@@ -4,6 +4,10 @@ const AdminCms = lazy(() => import('./components/AdminCms'));
 const DrivingAcademyHub = lazy(() => import('./components/DrivingAcademyHub'));
 const VocationalAcademyHub = lazy(() => import('./components/VocationalAcademyHub'));
 const ProfessionalAcademyHub = lazy(() => import('./components/ProfessionalAcademyHub'));
+const LanguageAcademyHub = lazy(() => import('./components/LanguageAcademyHub'));
+const DigitalAcademyHub = lazy(() => import('./components/DigitalAcademyHub'));
+const CorporateAcademyHub = lazy(() => import('./components/CorporateAcademyHub'));
+const NotFoundView = lazy(() => import('./components/NotFoundView'));
 const CertificationCenterHub = lazy(() => import('./components/CertificationCenterHub'));
 const AiLearningNavigatorHub = lazy(() => import('./components/AiLearningNavigatorHub'));
 const PartnerPortalHub = lazy(() => import('./components/PartnerPortalHub'));
@@ -1614,14 +1618,30 @@ export default function App() {
         title: 'Sàn Đăng Nhu cầu Học tập — Nhận đề xuất | Học Hành Asia',
         description: 'Đăng nhu cầu học lái xe, học nghề, ngoại ngữ hoặc đào tạo doanh nghiệp và so sánh đề xuất từ đối tác.',
       },
+      language: {
+        title: 'Trung tâm Ngoại ngữ & Khảo thí — Tiếng Anh, Trung, Nhật, Hàn | Học Hành Asia',
+        description: 'Khám phá lộ trình tiếng Anh, IELTS, TOEIC, HSK, JLPT, TOPIK và ngoại ngữ chuyên ngành tại Học Hành Asia.',
+      },
+      digital: {
+        title: 'Học viện Công nghệ & Kỹ năng Số — AI, Data, Lập trình | Học Hành Asia',
+        description: 'Lộ trình AI ứng dụng, Data Analytics, lập trình, UI/UX, E-commerce và ERP/CRM kèm bộ lọc địa phương.',
+      },
+      corporate: {
+        title: 'Đào tạo Doanh nghiệp & Workshop — B2B | Học Hành Asia',
+        description: 'Thiết kế khung đào tạo nội bộ, onboarding, quản lý cấp trung, AI năng suất số và nhận báo giá đa đối tác.',
+      },
+      'not-found': {
+        title: '404 — Không tìm thấy trang | Học Hành Asia',
+        description: 'Đường dẫn không tồn tại trên Học Hành Asia.',
+      },
     };
     const v6Meta = v6MetaMap[appView];
     if (v6Meta) {
       updateDocumentMeta({
         title: v6Meta.title,
         description: v6Meta.description,
-        canonicalPath: buildShareablePath(appView),
-        robots: appView === 'passport' ? 'noindex, nofollow' : undefined,
+        canonicalPath: appView === 'not-found' ? undefined : buildShareablePath(appView),
+        robots: appView === 'passport' || appView === 'not-found' ? 'noindex, nofollow' : undefined,
         jsonLd: null,
       });
       return;
@@ -1980,6 +2000,52 @@ export default function App() {
               onSelectCourse={(c) => setSelectedCourseId(c.id)}
               onToggleCompare={(c) => handleToggleCompare(c.id)}
               compareCourseIds={compareCourseIds}
+            />
+          </Suspense>
+        ) : appView === 'language' ? (
+          <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">Đang tải Trung tâm Ngoại ngữ…</div>}>
+            <LanguageAcademyHub
+              allCourses={allCoursesWithDistance}
+              onBackToPortal={() => returnToPortal()}
+              onOpenAiNavigator={(goal) => openV6View('ai-navigator', goal)}
+              onFilterPortalKeyword={(kw) => applyPortalIntentFilter({ searchKeyword: kw })}
+              onSelectCourse={(c) => setSelectedCourseId(c.id)}
+              onToggleCompare={(c) => handleToggleCompare(c.id)}
+              compareCourseIds={compareCourseIds}
+            />
+          </Suspense>
+        ) : appView === 'digital' ? (
+          <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">Đang tải Học viện Công nghệ…</div>}>
+            <DigitalAcademyHub
+              allCourses={allCoursesWithDistance}
+              onBackToPortal={() => returnToPortal()}
+              onOpenAiNavigator={(goal) => openV6View('ai-navigator', goal)}
+              onFilterPortalKeyword={(kw) => applyPortalIntentFilter({ searchKeyword: kw })}
+              onSelectCourse={(c) => setSelectedCourseId(c.id)}
+              onToggleCompare={(c) => handleToggleCompare(c.id)}
+              compareCourseIds={compareCourseIds}
+            />
+          </Suspense>
+        ) : appView === 'corporate' ? (
+          <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">Đang tải Đào tạo Doanh nghiệp…</div>}>
+            <CorporateAcademyHub
+              allCourses={allCoursesWithDistance}
+              onBackToPortal={() => returnToPortal()}
+              onOpenAiNavigator={(goal) => openV6View('ai-navigator', goal)}
+              onOpenRequests={() => openV6View('requests')}
+              onOpenPartnerPortal={() => openV6View('partner-portal')}
+              onFilterPortalKeyword={(kw) => applyPortalIntentFilter({ searchKeyword: kw })}
+              onSelectCourse={(c) => setSelectedCourseId(c.id)}
+              onToggleCompare={(c) => handleToggleCompare(c.id)}
+              compareCourseIds={compareCourseIds}
+            />
+          </Suspense>
+        ) : appView === 'not-found' ? (
+          <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-12 text-sm text-[#64748B]">Đang tải…</div>}>
+            <NotFoundView
+              attemptedPath={typeof window !== 'undefined' ? window.location.pathname : '/'}
+              onGoHome={() => returnToPortal()}
+              onNavigateView={(v) => openV6View(v)}
             />
           </Suspense>
         ) : appView === 'certifications' ? (

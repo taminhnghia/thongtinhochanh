@@ -24,7 +24,9 @@ import {
   buildRobotsTxt,
   buildRuleBasedLearningPlan,
   buildSitemapXml,
+  checkDistributedRateLimit,
   checkRateLimit,
+  getRateLimiterMode,
   handleCatalogTime,
   handleHealthCheck,
   handlePartnerEntitlement,
@@ -43,6 +45,7 @@ import {
   buildDataQualityReport,
   buildResourceLockId,
   classifyEnrollmentEligibility,
+  countUniqueEligibilityStats,
   createImportDryRunSnapshot,
   DEFAULT_COMMERCIAL_FLAGS,
   doTimeSlotsOverlap,
@@ -1104,7 +1107,7 @@ test('v8.6–v8.7 /api/health non-sensitive payload, zero-fake pilot KPIs & modu
   assert.equal(health.status, 200);
   const body = health.body as Record<string, unknown>;
   assert.equal(body.status, 'ok');
-  assert.equal(body.version, 'v10.0.0-rc1');
+  assert.equal(body.version, 'v11.0.0-rc1');
   assert.equal(body.livePaymentsEnabled, false);
   assert.equal(body.requestId, 'HLTH-TEST-1');
   assert.equal('GEMINI_API_KEY' in body, false);
@@ -1221,4 +1224,87 @@ test('v9.3–v10.0-rc1 six core verticals, pilot plan targets unachieved & 8 com
   assert.equal(COMMERCIAL_TIER_BLUEPRINT.length, 8);
   assert.ok(COMMERCIAL_TIER_BLUEPRINT.every((item) => item.enabled === false));
 });
+
+test('v11.0.0-rc1 unique Verified Provider counting, VN timestamp [openAt, closeAt), 3 new hubs & 404 handling', () => {
+  const instA = makeInstitution({ id: 'inst-a', verified: true, verificationStatus: 'verified', isActive: true, isDeleted: false, isDemo: false });
+  const instDeleted = makeInstitution({ id: 'inst-del', verified: true, verificationStatus: 'verified', isDeleted: true });
+  const instDemo = makeInstitution({ id: 'inst-demo', verified: true, verificationStatus: 'verified', isDemo: true });
+  const c1 = makeCourse({
+    id: 'c1',
+    institutionId: 'inst-a',
+    dataSource: 'firestore',
+    approvalStatus: 'approved',
+    verificationStatus: 'verified',
+    windowConfirmed: true,
+    openAt: '2026-12-25T10:00:00+07:00',
+    closeAt: '2026-12-25T18:00:00+07:00',
+  });
+  const c2 = makeCourse({
+    id: 'c2',
+    institutionId: 'inst-a',
+    dataSource: 'firestore',
+    approvalStatus: 'approved',
+    verificationStatus: 'verified',
+    windowConfirmed: true,
+    openAt: '2026-12-25T10:00:00+07:00',
+    closeAt: '2026-12-25T18:00:00+07:00',
+  });
+  const cHidden = makeCourse({ ...c1, id: 'c-hidden', isHidden: true });
+  const cDelInst = makeCourse({ ...c1, id: 'c-del-inst', institutionId: 'inst-del' });
+
+  // Before 10:00 VN -> NOT open enrollment
+  const beforeOpenMs = Date.parse('2026-12-25T09:59:00+07:00');
+  const statsBefore = countUniqueEligibilityStats([c1, c2, cHidden, cDelInst], [instA, instDeleted, instDemo], '2026-12-25', beforeOpenMs);
+  assert.equal(statsBefore.verifiedProviderCount, 1); // unique institutionId, NOT 2!
+  assert.equal(statsBefore.openEnrollmentCount, 0);
+
+  // Inside [10:00, 18:00) VN -> c1 & c2 open; hidden & deleted-institution excluded
+  const insideMs = Date.parse('2026-12-25T12:00:00+07:00');
+  const statsInside = countUniqueEligibilityStats([c1, c2, cHidden, cDelInst], [instA, instDeleted, instDemo], '2026-12-25', insideMs);
+  assert.equal(statsInside.verifiedProviderCount, 1);
+  assert.equal(statsInside.openEnrollmentCount, 2);
+
+  // At 18:00 VN exact boundary -> expired (half-open interval)
+  const atCloseMs = Date.parse('2026-12-25T18:00:00+07:00');
+  const statsClosed = countUniqueEligibilityStats([c1, c2], [instA], '2026-12-25', atCloseMs);
+  assert.equal(statsClosed.openEnrollmentCount, 0);
+
+  // Dedicated 3 new hub routes + 404 fallback
+  assert.equal(parseAppRoute('/ngoai-ngu', '').view, 'language');
+  assert.equal(parseAppRoute('/cong-nghe', '').view, 'digital');
+  assert.equal(parseAppRoute('/dao-tao-doanh-nghiep', '').view, 'corporate');
+  assert.equal(buildShareablePath('language'), '/ngoai-ngu');
+  assert.equal(buildShareablePath('digital'), '/cong-nghe');
+  assert.equal(buildShareablePath('corporate'), '/dao-tao-doanh-nghiep');
+  assert.equal(parseAppRoute('/duong-dan-khong-ton-tai', '').view, 'not-found');
+  assert.equal(parseAppRoute('/', '').view, 'portal');
+
+  // SIX_CORE_VERTICALS point to dedicated routes
+  const routeMap = new Map(SIX_CORE_VERTICALS.map((v) => [v.id, v.route]));
+  assert.equal(routeMap.get('language'), '/ngoai-ngu');
+  assert.equal(routeMap.get('digital'), '/cong-nghe');
+  assert.equal(routeMap.get('corporate'), '/dao-tao-doanh-nghiep');
+});
+
+test('v11.0.0-rc1 distributed rate limiter adapter reports honest mode & falls back cleanly', async () => {
+  resetRateLimitsForTest();
+  const prevUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const prevToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  delete process.env.UPSTASH_REDIS_REST_URL;
+  delete process.env.UPSTASH_REDIS_REST_TOKEN;
+
+  try {
+    assert.equal(getRateLimiterMode(), 'in_memory_instance');
+    const r1 = await checkDistributedRateLimit('test-v11-rl', 1, 10_000);
+    assert.equal(r1.allowed, true);
+    assert.equal(r1.mode, 'in_memory_instance');
+    const r2 = await checkDistributedRateLimit('test-v11-rl', 1, 10_000);
+    assert.equal(r2.allowed, false);
+  } finally {
+    if (prevUrl !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevUrl;
+    if (prevToken !== undefined) process.env.UPSTASH_REDIS_REST_TOKEN = prevToken;
+    resetRateLimitsForTest();
+  }
+});
+
 

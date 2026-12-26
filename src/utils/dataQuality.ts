@@ -4,6 +4,7 @@
  */
 
 import type { CourseProgram, Institution } from '../types/education';
+import { isOfficialCourse, parseToUtcMs } from './catalogCounting';
 import type {
   BookingResourceType,
   CommercialFeatureFlags,
@@ -142,19 +143,27 @@ export function isBookingExpiredInVn(
   return endUtcMs < nowMs;
 }
 
-/** Determine one of 7 explicit governance statuses for any course record. */
+/** Determine one of 7 explicit governance statuses for any course record using VN timezone timestamps. */
 export function classifyCourseGovernanceStatus(
   course: CourseProgram,
-  todayIso: string
+  todayIso: string,
+  nowMs?: number
 ): DataGovernanceStatus {
   if (course.isDeleted || course.isHidden) return 'archived';
   if (course.approvalStatus === 'draft') return 'draft';
   if (course.approvalStatus === 'expired') return 'expired';
-  if (course.closeAt && /^\d{4}-\d{2}-\d{2}/.test(course.closeAt)) {
-    const closeDate = course.closeAt.slice(0, 10);
-    if (closeDate < todayIso) return 'expired';
+  const refNowMs =
+    typeof nowMs === 'number' && Number.isFinite(nowMs)
+      ? nowMs
+      : (parseToUtcMs(todayIso, 'start') ?? Date.now());
+  const closeMs =
+    typeof course.closeAtMs === 'number' && Number.isFinite(course.closeAtMs)
+      ? course.closeAtMs
+      : parseToUtcMs(course.closeAt, 'end');
+  if (closeMs !== null && refNowMs >= closeMs) {
+    return 'expired';
   }
-  if (course.dataSource === 'editorial_seed' || course.dataSource === 'demo' || course.isDemo) {
+  if (!isOfficialCourse(course)) {
     return 'reference';
   }
   if (course.approvalStatus === 'pending') return 'pending_verification';
@@ -335,44 +344,83 @@ export interface EnrollmentEligibilityBreakdown {
 }
 
 /**
- * V9.2 Strict 3-tier eligibility distinction:
+ * V10.1–V11.0 Strict 3-tier eligibility distinction (VN timezone timestamp precision):
  * - Verified Provider != Verified Course
  * - Verified Course != Open Enrollment
  * - Having an officialSourceUrl NEVER auto-verifies a record.
+ * - Excludes deleted/inactive/demo institutions, hidden/paused/deleted/demo courses.
  */
 export function classifyEnrollmentEligibility(
   course: CourseProgram,
   institution: Institution | undefined,
-  todayIso: string
+  todayIso: string,
+  nowMs?: number
 ): EnrollmentEligibilityBreakdown {
   const reasons: string[] = [];
-  const isVerifiedProvider = Boolean(
-    institution?.verified && institution?.verificationStatus === 'verified'
+  const institutionActive = Boolean(
+    institution &&
+      !institution.isDeleted &&
+      institution.isActive !== false &&
+      !institution.isDemo
   );
-  if (!isVerifiedProvider) reasons.push('Đơn vị đào tạo chưa xác minh pháp lý');
+  const isVerifiedProvider = Boolean(
+    institutionActive &&
+      institution?.verified &&
+      institution?.verificationStatus === 'verified'
+  );
+  if (!institutionActive) {
+    reasons.push('Đơn vị đào tạo không tồn tại, đã xóa, ngừng hoạt động hoặc là dữ liệu demo');
+  } else if (!isVerifiedProvider) {
+    reasons.push('Đơn vị đào tạo chưa xác minh pháp lý');
+  }
 
-  const isReference = course.dataSource === 'editorial_seed' || course.dataSource === 'demo' || Boolean(course.isDemo);
+  const isReference = !isOfficialCourse(course);
   const isVerifiedCourse =
     !isReference &&
     course.approvalStatus === 'approved' &&
     course.verificationStatus === 'verified' &&
     !course.isDeleted;
   if (!isVerifiedCourse) {
-    reasons.push(isReference ? 'Khóa học đang ở trạng thái tham khảo (reference)' : 'Khóa học chưa được kiểm duyệt verified');
+    reasons.push(isReference ? 'Khóa học đang ở trạng thái tham khảo/demo (reference)' : 'Khóa học chưa được kiểm duyệt verified');
   }
 
+  const refNowMs =
+    typeof nowMs === 'number' && Number.isFinite(nowMs)
+      ? nowMs
+      : (parseToUtcMs(todayIso, 'start') ?? Date.now());
+
   let windowOpen = Boolean(course.windowConfirmed || course.isContinuous);
-  if (course.closeAt && /^\d{4}-\d{2}-\d{2}/.test(course.closeAt)) {
-    if (course.closeAt.slice(0, 10) < todayIso) {
+  if (!course.isContinuous) {
+    const openMs =
+      typeof course.openAtMs === 'number' && Number.isFinite(course.openAtMs)
+        ? course.openAtMs
+        : parseToUtcMs(course.openAt, 'start');
+    const closeMs =
+      typeof course.closeAtMs === 'number' && Number.isFinite(course.closeAtMs)
+        ? course.closeAtMs
+        : parseToUtcMs(course.closeAt, 'end');
+    if (openMs !== null && closeMs !== null && closeMs <= openMs) {
       windowOpen = false;
-      reasons.push('Đã hết hạn tuyển sinh');
+      reasons.push('Khung giờ tuyển sinh không hợp lệ (closeAt <= openAt)');
+    } else {
+      if (openMs !== null && refNowMs < openMs) {
+        windowOpen = false;
+        reasons.push('Chưa tới thời điểm mở tuyển sinh (giờ Việt Nam)');
+      }
+      if (closeMs !== null && refNowMs >= closeMs) {
+        windowOpen = false;
+        reasons.push('Đã hết hạn tuyển sinh (giờ Việt Nam)');
+      }
     }
   }
-  if (!windowOpen) reasons.push('Chưa xác nhận lịch/hạn tuyển sinh');
+  if (!windowOpen && !reasons.some((r) => r.includes('tuyển sinh'))) {
+    reasons.push('Chưa xác nhận lịch/hạn tuyển sinh');
+  }
   if (course.isPaused) reasons.push('Khóa học đang tạm dừng nhận hồ sơ');
   if (course.isHidden || course.isDeleted) reasons.push('Khóa học đã ẩn hoặc lưu trữ');
 
   const isOpenEnrollment =
+    institutionActive &&
     isVerifiedProvider &&
     isVerifiedCourse &&
     windowOpen &&
@@ -381,6 +429,60 @@ export function classifyEnrollmentEligibility(
     !course.isDeleted;
 
   return { isVerifiedProvider, isVerifiedCourse, isOpenEnrollment, reasons };
+}
+
+export interface UniqueEligibilityStats {
+  verifiedProviderCount: number;
+  unverifiedProviderCount: number;
+  verifiedCourseCount: number;
+  openEnrollmentCount: number;
+  referenceCourseCount: number;
+}
+
+/** P0 Fix: Counts Verified Providers strictly by UNIQUE active institutionId (never repeated per course). */
+export function countUniqueEligibilityStats(
+  courses: CourseProgram[],
+  institutions: Institution[],
+  todayIso: string,
+  nowMs?: number
+): UniqueEligibilityStats {
+  const activeInsts = institutions.filter((i) => !i.isDeleted && i.isActive !== false && !i.isDemo);
+  const instMap = new Map(institutions.map((i) => [i.id, i]));
+  const verifiedProviderIds = new Set<string>();
+  const unverifiedProviderIds = new Set<string>();
+
+  for (const inst of activeInsts) {
+    if (inst.verified && inst.verificationStatus === 'verified') {
+      verifiedProviderIds.add(inst.id);
+    } else {
+      unverifiedProviderIds.add(inst.id);
+    }
+  }
+
+  let verifiedCourseCount = 0;
+  let openEnrollmentCount = 0;
+  let referenceCourseCount = 0;
+
+  for (const c of courses) {
+    if (c.isDeleted) continue;
+    const el = classifyEnrollmentEligibility(c, instMap.get(c.institutionId), todayIso, nowMs);
+    if (el.isVerifiedCourse) {
+      verifiedCourseCount += 1;
+    } else {
+      referenceCourseCount += 1;
+    }
+    if (el.isOpenEnrollment) {
+      openEnrollmentCount += 1;
+    }
+  }
+
+  return {
+    verifiedProviderCount: verifiedProviderIds.size,
+    unverifiedProviderCount: unverifiedProviderIds.size,
+    verifiedCourseCount,
+    openEnrollmentCount,
+    referenceCourseCount,
+  };
 }
 
 export interface ImportDryRunSnapshot {

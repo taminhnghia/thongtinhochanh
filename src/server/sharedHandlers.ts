@@ -20,7 +20,7 @@ import type { PartnerPlanTier } from '../types/education';
 import { sanitizeNaturalSearchResult } from '../utils/naturalSearchParser';
 import { checkPlanEntitlement } from '../utils/partnerPlans';
 
-export const APP_RELEASE_TAG = 'v10.0.0-rc1';
+export const APP_RELEASE_TAG = 'v11.0.0-rc1';
 
 export function makeServerRequestId(prefix = 'API'): string {
   return `${prefix}-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).toUpperCase().slice(2, 6)}`;
@@ -112,6 +112,66 @@ export function checkRateLimit(
 
 export function resetRateLimitsForTest(): void {
   rateBuckets.clear();
+}
+
+export function getRateLimiterMode(): 'upstash_redis_configured' | 'in_memory_instance' {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  return url && token ? 'upstash_redis_configured' : 'in_memory_instance';
+}
+
+/**
+ * Distributed-ready rate limiter (Upstash Redis REST when configured; safe fallback to in-memory sliding window).
+ * Never logs tokens or secret URLs.
+ */
+export async function checkDistributedRateLimit(
+  bucketKey: string,
+  maxRequests: number,
+  windowMs: number
+): Promise<{ allowed: boolean; retryAfterSec: number; mode: 'upstash_redis' | 'in_memory_instance' }> {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  const windowSec = Math.max(1, Math.ceil(windowMs / 1000));
+
+  if (url && token && /^https:\/\//i.test(url)) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1500);
+      try {
+        const safeKey = `hha:rl:${bucketKey.replace(/[^a-zA-Z0-9:_.-]/g, '_')}`;
+        const res = await fetch(`${url.replace(/\/+$/, '')}/pipeline`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify([
+            ['INCR', safeKey],
+            ['EXPIRE', safeKey, String(windowSec), 'NX'],
+          ]),
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          const data = (await res.json()) as Array<{ result?: number }>;
+          const count = Number(data?.[0]?.result ?? 1);
+          if (Number.isFinite(count)) {
+            return {
+              allowed: count <= maxRequests,
+              retryAfterSec: count <= maxRequests ? 0 : windowSec,
+              mode: 'upstash_redis',
+            };
+          }
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      // Safe fallback to in-memory sliding window when Redis endpoint is transiently unreachable
+    }
+  }
+
+  const local = checkRateLimit(bucketKey, maxRequests, windowMs);
+  return { ...local, mode: 'in_memory_instance' };
 }
 
 // =============================================================================
@@ -242,7 +302,7 @@ export function handleHealthCheck(
       timezone: 'Asia/Ho_Chi_Minh',
       aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
       livePaymentsEnabled: false,
-      rateLimiterMode: 'in_memory_instance',
+      rateLimiterMode: getRateLimiterMode(),
       uptimeSec: typeof process !== 'undefined' && typeof process.uptime === 'function'
         ? Math.floor(process.uptime())
         : 0,
@@ -1005,6 +1065,9 @@ export const PUBLIC_STATIC_SITEMAP_PATHS: Array<{
   { path: '/lai-xe', changefreq: 'weekly', priority: '0.9' },
   { path: '/hoc-nghe', changefreq: 'weekly', priority: '0.9' },
   { path: '/nghiep-vu', changefreq: 'weekly', priority: '0.9' },
+  { path: '/ngoai-ngu', changefreq: 'weekly', priority: '0.9' },
+  { path: '/cong-nghe', changefreq: 'weekly', priority: '0.9' },
+  { path: '/dao-tao-doanh-nghiep', changefreq: 'weekly', priority: '0.8' },
   { path: '/chung-chi', changefreq: 'weekly', priority: '0.9' },
   { path: '/lo-trinh-ai', changefreq: 'weekly', priority: '0.8' },
   { path: '/dang-nhu-cau', changefreq: 'weekly', priority: '0.8' },

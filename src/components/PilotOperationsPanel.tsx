@@ -94,7 +94,7 @@ export default function PilotOperationsPanel({
   const handleExportJson = () => {
     const payload = {
       exportedAtIso: new Date().toISOString(),
-      release: 'v10.0.0-rc1',
+      release: 'v11.0.0-rc1',
       livePaymentsEnabled: false,
       pilotPlanTargets: PILOT_PLAN_TARGETS,
       kpis,

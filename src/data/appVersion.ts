@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v10.0.0-rc1';
+export const APP_VERSION = 'v11.0.0-rc1';
 export const APP_RELEASE_DATE = '25/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v11.0.0-rc1',
+    date: '25/12/2026',
+    summary: 'Học Hành Asia V10.1–V11.0 (RC1 — chưa tuyên bố Production): Sửa CI/CD (.github/workflows/ci.yml & vercel.json) sang Bun với --frozen-lockfile giữ Node 22 + Java 21; sửa bộ đếm Verified Provider trong DataQualityCenterPanel theo institutionId duy nhất; nâng cấp kiểm tra [openAt, closeAt) chính xác theo giờ Việt Nam và loại bỏ đơn vị xóa/ngừng/demo; hoàn thiện đồng bộ Firestore tải lại/sửa/hủy lịch thực hành lái xe và khóa chặn học viên tự xác nhận hoàn thành buổi tập chính thức ở cả client lẫn firestore.rules; bổ sung 3 Learning Hubs chuyên biệt (/ngoai-ngu, /cong-nghe, /dao-tao-doanh-nghiep) và trang 404; chuẩn bị adapter Upstash Redis distributed rate limiter; lưu bền vững lịch sử Dry-Run import; tạo ONE_TIME_SETUP.md và hoàn thiện .env.example (vẫn khóa toàn bộ 8 cờ thương mại = false).',
+  },
   {
     version: 'v10.0.0-rc1',
     date: '25/12/2026',

@@ -15,11 +15,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
+      - name: Setup Bun (matches bun.lock)
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Node.js 22 (for Firebase Emulator CLI & tests)
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
       - name: Setup Java 21 for Firestore Emulator
         uses: actions/setup-java@v4
@@ -27,25 +31,28 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Install dependencies (frozen bun.lock)
+        run: bun install --frozen-lockfile
+
+      - name: Verify runtime versions
+        run: |
+          bun --version
+          node -v
+          java -version
 
       - name: TypeScript typecheck
-        run: npm run lint
+        run: bun run lint
 
       - name: Validate Firestore rules syntax
-        run: npx eslint firestore.rules
+        run: bunx eslint firestore.rules
 
       - name: Run unit & integration tests
-        run: npm test
+        run: bun run test
 
       - name: Run Firestore Rules tests on isolated emulator
         env:
           FIREBASE_EMULATOR_FAIL_ON_SKIP: 'true'
-        run: |
-          java -version
-          node -v
-          npm run test:rules
+        run: bun run test:rules
 
       - name: Build production bundle
-        run: npm run build
+        run: bun run build

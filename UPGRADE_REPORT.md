@@ -1,24 +1,25 @@
-# Upgrade Report — Học Hành Asia (`v9.0.0-rc1` → `v10.0.0-rc1`)
+# Upgrade Report — Học Hành Asia (`v10.0.0-rc1` → `v11.0.0-rc1`)
 
 **Ngày báo cáo:** 2026-12-25  
-**Phiên bản nguồn:** `v9.0.0-rc1`  
-**Phiên bản mới:** `v10.0.0-rc1` (Commercial Readiness Candidate — **CHƯA tuyên bố `V10.0 Production`**)
+**Phiên bản nguồn:** `v10.0.0-rc1`  
+**Phiên bản mới:** `v11.0.0-rc1` (Release Candidate — **CHƯA tuyên bố `Production Ready`**)
 
 ## 1. File đã tạo mới & chỉnh sửa chính
-- **Real Data Engine & 3-Tier Eligibility:** `src/utils/dataQuality.ts`, `src/components/DataQualityCenterPanel.tsx`.
-- **Six Verticals, Pilot Plan Targets & Commercial Blueprint:** `src/utils/pilotMetrics.ts`, `src/components/PilotOperationsPanel.tsx`.
-- **Performance & Build:** `src/App.tsx` (lazy-load 15 sub-hub phụ với `<Suspense>`), `vite.config.ts` (`import.meta.dirname`).
-- **Release Tag & API Docs:** `src/data/appVersion.ts`, `src/server/sharedHandlers.ts`, `api/README.md`.
-- **Tests:** `tests/catalogAndGuards.test.ts` (**30/30 pass**, 0 fail, 0 skipped).
-- **4 tài liệu MỚI:** `DATA_SOURCE_REGISTRY.md`, `PARTNER_ONBOARDING_GUIDE.md`, `VERCEL_SMOKE_TEST_REPORT.md`, `COMMERCIAL_ACTIVATION_CHECKLIST.md`.
-- **10 tài liệu CẬP NHẬT:** `README.md`, `CHANGELOG.md`, `UPGRADE_REPORT.md`, `RELEASE_GATES.md`, `PRODUCTION_READINESS.md`, `SECURITY_TEST_REPORT.md`, `E2E_TEST_REPORT.md`, `PERFORMANCE_REPORT.md`, `DATA_VERIFICATION_REPORT.md`, `PILOT_OPERATIONS.md`.
+- **CI/CD & Vercel (P0):** `.github/workflows/ci.yml`, `vercel.json`.
+- **Rules & P0 Business Fixes:** `firestore.rules`, `src/utils/dataQuality.ts`, `src/components/DataQualityCenterPanel.tsx`, `src/services/connectedMarketplaceService.ts`, `src/components/DrivingAcademyHub.tsx`.
+- **3 Learning Hubs mới & 404 (P1):** `src/components/LanguageAcademyHub.tsx` (NEW), `src/components/DigitalAcademyHub.tsx` (NEW), `src/components/CorporateAcademyHub.tsx` (NEW), `src/components/NotFoundView.tsx` (NEW), `src/types/education.ts`, `src/utils/appRouting.ts`, `src/components/Header.tsx`, `src/utils/pilotMetrics.ts`, `src/App.tsx`.
+- **Backend & Rate Limiter:** `src/server/sharedHandlers.ts`, `src/data/appVersion.ts`, `src/components/PilotOperationsPanel.tsx`, `api/README.md`.
+- **Tests:** `tests/catalogAndGuards.test.ts` (**32/32 pass**).
+- **One-Time Setup & Docs:** `ONE_TIME_SETUP.md` (NEW), `.env.example`, cập nhật bộ báo cáo release.
 
-## 2. Lỗi thực tế phát hiện & khắc phục trong vòng `v10.0.0-rc1`
-1. **Fail-open trong `classifyEnrollmentEligibility`:** điều kiện cũ `institution?.verified || institution?.verificationStatus === 'verified'` có thể trả `true` khi `verified` bị hạ xuống `false` nhưng `verificationStatus` còn cũ. Đã siết thành `&&` (fail-closed) và đồng bộ fixture `unverifiedInst` trong test 29 → **30/30 tests PASS**.
-2. **Entry chunk vượt ngưỡng `150 kB` gzip (`169.73 kB` ở `v9.0.0-rc1`):** tách lazy-load **15 sub-hub phụ** giúp entry giảm xuống **`535.65 kB` raw / `119.61 kB` gzip (`-50.12 kB` gzip / `-29.5%`)**.
-3. **Cảnh báo `__dirname` trong `vite.config.ts`:** thay bằng `import.meta.dirname` → build sạch `1.34s`, không còn cảnh báo.
-4. **Kiểu dữ liệu `pilotMetrics.ts` & test 29:** chuẩn hóa `EducationPublicRequest.status`, `officialSourceUrl`, `DataSource` (`'firestore'`) và `CsvImportPreviewRow.raw`.
+## 2. Lỗi thực tế phát hiện & đã khắc phục
+1. **CI/CD dùng `npm ci` + `cache: 'npm'` dù repo chỉ có `bun.lock`** → chuyển sang Bun (`bun install --frozen-lockfile`) trên cả GitHub Actions lẫn Vercel, giữ Node.js 22 + Java 21.
+2. **Đếm lặp Verified Provider theo khóa học trong `DataQualityCenterPanel.tsx`** → sửa sang `countUniqueEligibilityStats` đếm theo `institutionId` duy nhất của đơn vị đang hoạt động, chưa xóa, không demo.
+3. **So sánh ngày đóng tuyển sinh chỉ cắt `YYYY-MM-DD` (bỏ qua giờ mở/đóng VN)** → dùng `parseToUtcMs` kiểm tra khung nửa mở `[openAt, closeAt)` theo `Asia/Ho_Chi_Minh`.
+4. **Học viên có thể tự đánh dấu hoàn thành lịch lái xe chính thức của trung tâm (cả UI lẫn `firestore.rules`)** → khóa cứng ở `firestore.rules`, `updateDrivingPracticeConnectedRepo` và `DrivingAcademyHub.tsx`; bổ sung tải lại/sửa/hủy/xóa Firestore có `AsyncSessionEpoch` và khóa double-click.
+5. **URL không hợp lệ trước đây âm thầm rơi về trang chủ** → trả về `not-found` hiển thị trang 404 (`robots: 'noindex, nofollow'`).
+6. **Lỗi TypeScript khi nối epoch & request ID (`next()` → `advance()`, `makeClientRequestId` → `makeRequestId`, narrow literal unions)** → sửa sạch (`tsc --noEmit` 0 lỗi).
 
-## 3. Tóm tắt kết quả xác minh & blocker
-- **Đạt:** `npm test` **30/30 pass**, `tsc --noEmit` **0 lỗi**, `compile_applet` **PASS**, `npx eslint firestore.rules` **exit 0**, `vite build` **PASS** (`1771 modules`, `1.34s`, entry **`119.61 kB` gzip**), live Express `/api/health` (`200 OK`, `X-Request-Id`, `v10.0.0-rc1`), `/api/v6/taxonomy`, `/api/catalog/time`, `/api/partner/check-entitlement`, `/api/nonexistent` (`404 JSON`), `google-site-verification` count = `1`.
-- **Chưa kiểm chứng / Bị chặn:** `NO_JAVA` (chưa chạy live Firestore Emulator), `NO_GIT`, chưa deploy/smoke-test Vercel staging URL thật, chưa chạy E2E 3 phiên, chưa đo Lighthouse Mobile, `229/229` khóa học & `70/70` đơn vị vẫn là `reference` (`verifiedCourses: 0`).
+## 3. Bằng chứng xác minh & blocker còn tồn tại
+- **Đạt cục bộ:** `bun run lint` (`0` lỗi), `npm test` / `bun run test` (**32/32 pass**), `compile_applet` **PASS**, `npx eslint firestore.rules` **exit 0**, `npm run build` (**`1.50s`**, entry **`540.44 kB` / `120.73 kB` gzip**), Bun **`1.4.5`**, Express `/api/health` (`200`, `v11.0.0-rc1`, `X-Request-Id`), `/api/v6/taxonomy`, `/sitemap.xml` (đủ 3 hub mới), `/robots.txt`, `google-site-verification` count = `1`.
+- **Chưa kiểm chứng / Bị chặn:** chưa chạy GitHub Actions trên repo remote (`NO_GIT`), thiếu Java 21 trong container (`NO_JAVA` — chưa chạy `bun run test:rules`), chưa chạy E2E đa phiên, chưa deploy & smoke-test Vercel preview URL thật, chưa bật Upstash Redis, `229/229` khóa học & `70/70` đơn vị vẫn là `reference`.

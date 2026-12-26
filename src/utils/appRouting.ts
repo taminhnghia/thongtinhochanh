@@ -55,6 +55,15 @@ export function parseAppRoute(
     if (clean === '/dang-nhu-cau') {
       return { view: 'requests', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
     }
+    if (clean === '/ngoai-ngu') {
+      return { view: 'language', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
+    }
+    if (clean === '/cong-nghe') {
+      return { view: 'digital', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
+    }
+    if (clean === '/dao-tao-doanh-nghiep') {
+      return { view: 'corporate', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
+    }
     if (clean === '/cong-truong' || clean === '/gian-hang') {
       return { view: 'storefront', entityId: null, schoolId: null, programId: null, cohortId: null, legacyHash };
     }
@@ -89,9 +98,21 @@ export function parseAppRoute(
   const matchedPath = fromPath(pathname, false);
   if (matchedPath) return matchedPath;
 
+  const cleanPath = pathname.replace(/\/+$/, '') || '/';
+  if (cleanPath === '/' || cleanPath === '/index.html') {
+    return {
+      view: 'portal',
+      entityId: null,
+      schoolId: null,
+      programId: null,
+      cohortId: null,
+      legacyHash: false,
+    };
+  }
+
   return {
-    view: 'portal',
-    entityId: null,
+    view: 'not-found',
+    entityId: cleanPath,
     schoolId: null,
     programId: null,
     cohortId: null,
@@ -120,6 +141,12 @@ export function buildShareablePath(view: AppView, entityId?: string | null): str
       return '/doi-tac';
     case 'requests':
       return '/dang-nhu-cau';
+    case 'language':
+      return '/ngoai-ngu';
+    case 'digital':
+      return '/cong-nghe';
+    case 'corporate':
+      return '/dao-tao-doanh-nghiep';
     case 'storefront':
       return safeId ? `/cong-truong/${safeId}` : '/cong-truong';
     case 'school':
