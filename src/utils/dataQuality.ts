@@ -288,6 +288,131 @@ export function parseDelimitedImportText(text: string): {
   return { headers, rows };
 }
 
+/** Parse JSON array text safely into normalized string row dictionaries (dry-run only; never writes production). */
+export function parseJsonImportText(text: string): {
+  headers: string[];
+  rows: Record<string, string>[];
+  error?: string;
+} {
+  const trimmed = text.trim();
+  if (!trimmed) return { headers: [], rows: [] };
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    const list = Array.isArray(parsed)
+      ? parsed
+      : typeof parsed === 'object' && parsed !== null && 'records' in parsed && Array.isArray((parsed as { records?: unknown }).records)
+        ? ((parsed as { records: unknown[] }).records)
+        : null;
+    if (!list) {
+      return { headers: [], rows: [], error: 'JSON phải là mảng đối tượng [...] hoặc { "records": [...] }.' };
+    }
+    const headerSet = new Set<string>();
+    const rows = list.slice(0, 200).map((item) => {
+      const obj: Record<string, string> = {};
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        for (const [k, v] of Object.entries(item as Record<string, unknown>)) {
+          headerSet.add(k);
+          obj[k] = v === null || v === undefined ? '' : String(v).trim();
+        }
+      }
+      return obj;
+    });
+    return { headers: Array.from(headerSet), rows };
+  } catch (err) {
+    return {
+      headers: [],
+      rows: [],
+      error: err instanceof Error ? `Lỗi cú pháp JSON: ${err.message}` : 'Không thể phân tích JSON.',
+    };
+  }
+}
+
+export interface EnrollmentEligibilityBreakdown {
+  isVerifiedProvider: boolean;
+  isVerifiedCourse: boolean;
+  isOpenEnrollment: boolean;
+  reasons: string[];
+}
+
+/**
+ * V9.2 Strict 3-tier eligibility distinction:
+ * - Verified Provider != Verified Course
+ * - Verified Course != Open Enrollment
+ * - Having an officialSourceUrl NEVER auto-verifies a record.
+ */
+export function classifyEnrollmentEligibility(
+  course: CourseProgram,
+  institution: Institution | undefined,
+  todayIso: string
+): EnrollmentEligibilityBreakdown {
+  const reasons: string[] = [];
+  const isVerifiedProvider = Boolean(
+    institution?.verified && institution?.verificationStatus === 'verified'
+  );
+  if (!isVerifiedProvider) reasons.push('Đơn vị đào tạo chưa xác minh pháp lý');
+
+  const isReference = course.dataSource === 'editorial_seed' || course.dataSource === 'demo' || Boolean(course.isDemo);
+  const isVerifiedCourse =
+    !isReference &&
+    course.approvalStatus === 'approved' &&
+    course.verificationStatus === 'verified' &&
+    !course.isDeleted;
+  if (!isVerifiedCourse) {
+    reasons.push(isReference ? 'Khóa học đang ở trạng thái tham khảo (reference)' : 'Khóa học chưa được kiểm duyệt verified');
+  }
+
+  let windowOpen = Boolean(course.windowConfirmed || course.isContinuous);
+  if (course.closeAt && /^\d{4}-\d{2}-\d{2}/.test(course.closeAt)) {
+    if (course.closeAt.slice(0, 10) < todayIso) {
+      windowOpen = false;
+      reasons.push('Đã hết hạn tuyển sinh');
+    }
+  }
+  if (!windowOpen) reasons.push('Chưa xác nhận lịch/hạn tuyển sinh');
+  if (course.isPaused) reasons.push('Khóa học đang tạm dừng nhận hồ sơ');
+  if (course.isHidden || course.isDeleted) reasons.push('Khóa học đã ẩn hoặc lưu trữ');
+
+  const isOpenEnrollment =
+    isVerifiedProvider &&
+    isVerifiedCourse &&
+    windowOpen &&
+    !course.isPaused &&
+    !course.isHidden &&
+    !course.isDeleted;
+
+  return { isVerifiedProvider, isVerifiedCourse, isOpenEnrollment, reasons };
+}
+
+export interface ImportDryRunSnapshot {
+  versionId: string;
+  createdAtIso: string;
+  format: 'csv' | 'json';
+  rowCount: number;
+  validCount: number;
+  invalidCount: number;
+  note: string;
+  rawPayload: string;
+}
+
+export function createImportDryRunSnapshot(
+  format: 'csv' | 'json',
+  rows: CsvImportPreviewRow[],
+  rawPayload: string,
+  note = 'Bản chụp dry-run cục bộ (chưa ghi production).'
+): ImportDryRunSnapshot {
+  const validCount = rows.filter((r) => r.issues.length === 0).length;
+  return {
+    versionId: `IMP-${Date.now().toString(36).toUpperCase()}`,
+    createdAtIso: new Date().toISOString(),
+    format,
+    rowCount: rows.length,
+    validCount,
+    invalidCount: rows.length - validCount,
+    note,
+    rawPayload,
+  };
+}
+
 export function validateAndDetectCsvDuplicates(
   rows: Record<string, string>[],
   mapping: { titleCol: string; institutionCol: string; tuitionCol: string; startDateCol: string },

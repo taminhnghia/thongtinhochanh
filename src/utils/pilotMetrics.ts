@@ -147,3 +147,54 @@ export function auditMasterDataRecords(
     referenceInstitutions: activeInsts.length - verifiedInstitutions,
   };
 }
+
+export interface CoreVerticalSummary {
+  id: string;
+  title: string;
+  mappedCategories: string[];
+  route: string;
+  focusAreas: string;
+}
+
+/** V9.3 Six Core Education Verticals mapped onto the unified HH01–HH16 taxonomy (not 6 separate apps). */
+export const SIX_CORE_VERTICALS: CoreVerticalSummary[] = [
+  { id: 'driving', title: 'Học Hành Driving', mappedCategories: ['HH03'], route: '/lai-xe', focusAreas: 'GPLX, lịch thực hành, xe/giáo viên, luyện thi & nhắc sát hạch' },
+  { id: 'vocational', title: 'Học Hành Vocational', mappedCategories: ['HH04', 'HH06'], route: '/hoc-nghe', focusAreas: 'Điện lạnh, cơ khí/CNC, ô tô, xây dựng, nông nghiệp, làm đẹp, F&B/pha chế' },
+  { id: 'professional', title: 'Học Hành Professional', mappedCategories: ['HH05', 'HH09', 'HH10'], route: '/nghiep-vu', focusAreas: 'Kế toán, nhân sự, logistics, XNK, procurement, supply chain, PM, marketing, QA' },
+  { id: 'language', title: 'Học Hành Language', mappedCategories: ['HH08'], route: '/', focusAreas: 'Tiếng Anh, Trung, Nhật, Hàn, giao tiếp, luyện thi & ngoại ngữ chuyên ngành' },
+  { id: 'digital', title: 'Học Hành Digital', mappedCategories: ['HH07'], route: '/', focusAreas: 'AI, lập trình, thiết kế, Data Analytics, E-commerce, ERP/CRM, tự động hóa' },
+  { id: 'corporate', title: 'Học Hành Corporate', mappedCategories: ['HH15', 'HH16'], route: '/doi-tac', focusAreas: 'Đào tạo doanh nghiệp, onboarding, ma trận năng lực, quản lý & lãnh đạo' },
+];
+
+/**
+ * V9.7 Proposed Pilot Targets — strictly planning goals, NEVER reported as achieved actuals.
+ */
+export const PILOT_PLAN_TARGETS = {
+  isAchieved: false as const,
+  label: 'Mục tiêu kế hoạch pilot đề xuất (không phải số liệu đã đạt)',
+  verifiedProviders: 30,
+  verifiedCourses: 150,
+  pilotUsers: 500,
+  realRfqs: 100,
+} as const;
+
+export interface CommercialReadinessItem {
+  key: string;
+  label: string;
+  category: 'plan' | 'monetization';
+  enabled: false;
+  note: string;
+}
+
+/** V10.0-rc1 Commercial Readiness Blueprint — ALL 8 items strictly locked false. */
+export const COMMERCIAL_TIER_BLUEPRINT: CommercialReadinessItem[] = [
+  { key: 'partner_basic', label: 'Partner Basic', category: 'plan', enabled: false, note: 'Gói cơ bản tham khảo (billingActive: false)' },
+  { key: 'partner_pro', label: 'Partner Professional', category: 'plan', enabled: false, note: 'Gói chuyên nghiệp tham khảo (billingActive: false)' },
+  { key: 'partner_enterprise', label: 'Partner Enterprise', category: 'plan', enabled: false, note: 'Gói tổ chức/chuỗi đào tạo (billingActive: false)' },
+  { key: 'verified_lead', label: 'Verified Lead', category: 'monetization', enabled: false, note: 'Khóa flag leadBillingEnabled = false' },
+  { key: 'sponsored_listing', label: 'Sponsored Listing', category: 'monetization', enabled: false, note: 'Khóa flag premiumListingEnabled = false; tách biệt Trust Score' },
+  { key: 'booking_commission', label: 'Booking Commission', category: 'monetization', enabled: false, note: 'Khóa flag commissionEnabled = false' },
+  { key: 'corporate_training', label: 'Corporate Training', category: 'monetization', enabled: false, note: 'Khóa flag corporateBillingEnabled = false' },
+  { key: 'premium_ai', label: 'Premium AI', category: 'monetization', enabled: false, note: 'Khóa flag aiPremiumEnabled = false' },
+];
+

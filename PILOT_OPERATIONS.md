@@ -1,18 +1,22 @@
-# Pilot Operations Guide — Học Hành Asia (`v9.0.0-rc1`)
+# Pilot Operations Guide — Học Hành Asia (`v10.0.0-rc1`)
 
 ## 1. Công cụ quản trị pilot (`AdminCms.tsx → pilot_ops`)
 Thành phần **`src/components/PilotOperationsPanel.tsx`** (chỉ hiển thị cho `super_admin` và `editor`) cung cấp:
-- **Chỉ số pilot thực tế** (tính bởi `src/utils/pilotMetrics.ts` → `computePilotKpis`): đối tác đã xác minh / chờ duyệt, khóa học xác minh / tham khảo, RFQ phản hồi / tổng (`N/A` khi mẫu số bằng 0), booking xác nhận / hoàn thành, và số lỗi đồng bộ + sự cố. **Không có KPI giả.**
-- **Đối soát Master Data**: tổng số khóa học/đơn vị, tách bạch `verified` vs `reference`, số bản ghi thiếu `officialSourceUrl`, học phí, thời lượng, chứng chỉ.
-- **Theo dõi lỗi & sự cố**: hiển thị trực tiếp lỗi từ Connected Mode (kèm `errorCode`), ghi nhận phản hồi/sự cố vận hành theo mã `INC-*` trong phiên quản trị.
-- **Kiểm kê mức độ sẵn sàng module (V8.4)**: bảng 16 module phân loại `fully_connected`, `partially_connected`, `sandbox_only`, `blocked`.
-- **Xuất báo cáo**: tải trực tiếp file **CSV** (`hochanh-pilot-kpi-YYYY-MM-DD.csv`) và **JSON** (`hochanh-pilot-report-YYYY-MM-DD.json`).
+- **Chỉ số pilot thực tế** (`computePilotKpis`): đối tác đã xác minh / chờ duyệt, khóa học xác minh / tham khảo, RFQ phản hồi / tổng (`N/A` khi mẫu số bằng 0), booking xác nhận / hoàn thành, và số lỗi đồng bộ + sự cố. **Không có KPI giả.**
+- **Mục tiêu kế hoạch pilot đề xuất (`PILOT_PLAN_TARGETS` — gắn rõ `isAchieved: false`, CHƯA đạt):**
+  - `30` đơn vị đào tạo xác minh (thực tế hiện tại: `0`)
+  - `150` khóa học xác minh (thực tế hiện tại: `0`)
+  - `500` người dùng pilot (chưa đo trên production)
+  - `100` RFQ thật (chưa ghi nhận pilot thực tế)
+- **6 ngành trọng tâm (`SIX_CORE_VERTICALS`):** Driving, Vocational, Professional, Language, Digital, Corporate (ánh xạ trên **`HH01–HH16`**).
+- **8 hạng mục thương mại hóa (`COMMERCIAL_TIER_BLUEPRINT`):** hiển thị rõ toàn bộ đang bị khóa **`enabled: false`** (`livePaymentsEnabled: false`, chi tiết xem `COMMERCIAL_ACTIVATION_CHECKLIST.md`).
+- **Đối soát Master Data, nhật ký sự cố `INC-*`, kiểm kê 16 module & xuất CSV/JSON** (gắn tag `v10.0.0-rc1`).
 
 ## 2. Quy trình vận hành sự cố & Rollback
-1. **Phát hiện sự cố**: kiểm tra `/api/health` (`status: "ok"`, `version: "v9.0.0-rc1"`, `requestId`, `aiConfigured`, `livePaymentsEnabled: false`) và đối chiếu `X-Request-Id` trong structured JSON logs của Express/Vercel.
+1. **Phát hiện sự cố**: kiểm tra `/api/health` (`status: "ok"`, `version: "v10.0.0-rc1"`, `requestId`, `aiConfigured`, `livePaymentsEnabled: false`, `rateLimiterMode`) và đối chiếu `X-Request-Id` trong structured JSON logs của Express/Vercel.
 2. **Sự cố ghi dữ liệu Connected Mode**: hệ thống giữ nguyên `mode: 'connected'`, trả `ok: false`, `errorCode` (`OFFLINE`, `PERMISSION_DENIED`, `CONFLICT_RESOURCE_SLOT`, `BOOKING_EXPIRED`, `CAPACITY_EXCEEDED`, `RESOURCE_UNAVAILABLE`) và **không âm thầm chuyển sang Sandbox**.
 3. **Rollback an toàn**:
-   - Không chạy migration phá hủy dữ liệu.
-   - Khi có lỗi bản build mới trên Vercel, thực hiện **Instant Rollback** về deployment trước đó trong Vercel Dashboard.
-   - Khi phát hiện lỗi rules, khôi phục bản `firestore.rules` đã qua emulator test và deploy lại có kiểm soát.
+   - **Dữ liệu nhập thử:** hoàn tác ngay từ bản chụp `IMP-*` trong `DataQualityCenterPanel.tsx`.
+   - **Triển khai Vercel:** dùng **Instant Rollback** trong Vercel Dashboard nếu bản build mới có sự cố.
+   - **Firestore Rules:** khôi phục bản `firestore.rules` đã qua emulator test và deploy lại có kiểm soát.
    - **8 cờ thương mại hóa** luôn giữ `false` trong suốt giai đoạn pilot.

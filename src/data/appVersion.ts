@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v9.0.0-rc1';
-export const APP_RELEASE_DATE = '23/12/2026';
+export const APP_VERSION = 'v10.0.0-rc1';
+export const APP_RELEASE_DATE = '25/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v10.0.0-rc1',
+    date: '25/12/2026',
+    summary: 'Học Hành Asia V9.1–V10.0 (Commercial Readiness Candidate — chưa công nhận V10.0 Production): Hoàn thiện Real Data Engine (CSV/TSV + JSON dry-run import, bản chụp lịch sử phiên bản & rollback cục bộ, phân biệt rõ Verified Provider ≠ Verified Course ≠ Open Enrollment, URL nguồn không tự xác minh); bổ sung 6 nhóm ngành trọng điểm (Driving, Vocational, Professional, Language, Digital, Corporate) ánh xạ trực tiếp lên HH01–HH16; cập nhật Pilot Operations Center với mục tiêu kế hoạch pilot đề xuất (tách khỏi số liệu thật) và 8 mục cấu hình thương mại khóa cứng false; tối ưu lazy-loading các hub phụ giảm kích thước entry chunk; bổ sung 4 tài liệu mới (DATA_SOURCE_REGISTRY.md, PARTNER_ONBOARDING_GUIDE.md, VERCEL_SMOKE_TEST_REPORT.md, COMMERCIAL_ACTIVATION_CHECKLIST.md) và cập nhật toàn bộ 10 báo cáo release gates.',
+  },
   {
     version: 'v9.0.0-rc1',
     date: '23/12/2026',

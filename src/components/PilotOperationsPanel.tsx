@@ -13,8 +13,11 @@ import {
 } from '../services/connectedMarketplaceService';
 import {
   auditMasterDataRecords,
+  COMMERCIAL_TIER_BLUEPRINT,
   computePilotKpis,
   MODULE_INVENTORY,
+  PILOT_PLAN_TARGETS,
+  SIX_CORE_VERTICALS,
   type ModuleReadinessStatus,
 } from '../utils/pilotMetrics';
 
@@ -91,10 +94,13 @@ export default function PilotOperationsPanel({
   const handleExportJson = () => {
     const payload = {
       exportedAtIso: new Date().toISOString(),
-      release: 'v9.0.0-rc1',
+      release: 'v10.0.0-rc1',
       livePaymentsEnabled: false,
+      pilotPlanTargets: PILOT_PLAN_TARGETS,
       kpis,
       dataAudit,
+      sixCoreVerticals: SIX_CORE_VERTICALS,
+      commercialReadinessBlueprint: COMMERCIAL_TIER_BLUEPRINT,
       errors,
       incidents,
       moduleInventory: MODULE_INVENTORY,
@@ -145,7 +151,7 @@ export default function PilotOperationsPanel({
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#E4E1DA]">
         <div>
           <h2 className="font-serif text-xl font-bold text-[#18181B]">
-            Pilot Operations Center (V8.7 / V9.0-rc1)
+            Pilot Operations Center (V9.7 / V10.0-rc1)
           </h2>
           <p className="text-xs text-[#64748B] mt-1">
             Số liệu thật trực tiếp từ trạng thái hệ thống — trả 0 hoặc N/A khi chưa có dữ liệu. Toàn bộ 8 cờ thanh toán đang khóa false.
@@ -210,6 +216,59 @@ export default function PilotOperationsPanel({
           <div className="text-xl font-bold text-[#0F172A] mt-1">
             {kpis.confirmedBookings} / {kpis.completedBookings}
           </div>
+        </div>
+      </div>
+
+      {/* Pilot Plan Targets (strictly planning goals, NOT achieved) */}
+      <div className="border border-amber-200 bg-amber-50/70 p-4 space-y-2">
+        <div className="text-xs font-semibold text-amber-950">
+          {PILOT_PLAN_TARGETS.label}
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs tabular-nums">
+          <div>
+            Đơn vị xác minh: <strong>{kpis.verifiedPartners}</strong> / mục tiêu {PILOT_PLAN_TARGETS.verifiedProviders}
+          </div>
+          <div>
+            Chương trình xác minh: <strong>{kpis.verifiedCourses}</strong> / mục tiêu {PILOT_PLAN_TARGETS.verifiedCourses}
+          </div>
+          <div>
+            Người dùng thử nghiệm: <strong>chưa đo live</strong> / mục tiêu {PILOT_PLAN_TARGETS.pilotUsers}
+          </div>
+          <div>
+            Nhu cầu học thực tế: <strong>{kpis.totalRfqs}</strong> / mục tiêu {PILOT_PLAN_TARGETS.realRfqs}
+          </div>
+        </div>
+      </div>
+
+      {/* Six Core Verticals mapped onto unified taxonomy */}
+      <div className="border border-[#E2E8F0] p-4 space-y-2">
+        <h3 className="text-sm font-semibold text-[#0F172A]">6 nhóm ngành trọng điểm (Unified Platform — HH01–HH16)</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+          {SIX_CORE_VERTICALS.map((v) => (
+            <div key={v.id} className="border border-[#E2E8F0] p-2.5 bg-[#FAF9F6]">
+              <div className="font-semibold text-[#0B3B8C]">{v.title}</div>
+              <div className="text-[11px] font-mono text-[#64748B] mt-0.5">{v.mappedCategories.join(', ')} · {v.route}</div>
+              <div className="text-[11px] text-[#334155] mt-1">{v.focusAreas}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 8 Commercial Readiness Blueprint Items (all locked false) */}
+      <div className="border border-[#E2E8F0] p-4 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-[#0F172A]">Cấu hình thương mại hóa (V10.0-rc1)</h3>
+          <span className="text-[11px] font-semibold px-2 py-0.5 bg-red-50 border border-red-200 text-red-800">
+            Tất cả 8 mục khóa false
+          </span>
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+          {COMMERCIAL_TIER_BLUEPRINT.map((item) => (
+            <div key={item.key} className="border border-[#E2E8F0] p-2">
+              <div className="font-medium text-[#0F172A]">{item.label}</div>
+              <div className="text-[11px] text-[#64748B] mt-0.5">{item.note}</div>
+            </div>
+          ))}
         </div>
       </div>
 

@@ -8,10 +8,10 @@ const CertificationCenterHub = lazy(() => import('./components/CertificationCent
 const AiLearningNavigatorHub = lazy(() => import('./components/AiLearningNavigatorHub'));
 const PartnerPortalHub = lazy(() => import('./components/PartnerPortalHub'));
 const EducationRequestMarketplaceHub = lazy(() => import('./components/EducationRequestMarketplaceHub'));
-import AffiliatePortalHub from './components/AffiliatePortalHub';
-import AiMockInterviewHub from './components/AiMockInterviewHub';
-import AiSkillGapHub from './components/AiSkillGapHub';
-import B2BTrainingHub from './components/B2BTrainingHub';
+const AffiliatePortalHub = lazy(() => import('./components/AffiliatePortalHub'));
+const AiMockInterviewHub = lazy(() => import('./components/AiMockInterviewHub'));
+const AiSkillGapHub = lazy(() => import('./components/AiSkillGapHub'));
+const B2BTrainingHub = lazy(() => import('./components/B2BTrainingHub'));
 const BookLibraryHub = lazy(() => import('./components/BookLibraryHub'));
 import BrandKitModal from './components/BrandKitModal';
 const CareerTransitionHub = lazy(() => import('./components/CareerTransitionHub'));
@@ -33,23 +33,23 @@ import AudioNewsPlayerBar, {
 } from './components/AudioNewsPlayerBar';
 import EditorialBottomSection from './components/EditorialBottomSection';
 const EditorialJournalismHub = lazy(() => import('./components/EditorialJournalismHub'));
-import ExamCalendarHub from './components/ExamCalendarHub';
-import FlashScholarshipHub from './components/FlashScholarshipHub';
+const ExamCalendarHub = lazy(() => import('./components/ExamCalendarHub'));
+const FlashScholarshipHub = lazy(() => import('./components/FlashScholarshipHub'));
 import GroupBuyTuitionHub, {
   GroupBuyCohort,
   INITIAL_GROUP_BUY_COHORTS,
 } from './components/GroupBuyTuitionHub';
 import Header from './components/Header';
 import HeroMasthead, { SortMode, UtilityTab } from './components/HeroMasthead';
-import KnowledgeSkillHub from './components/KnowledgeSkillHub';
+const KnowledgeSkillHub = lazy(() => import('./components/KnowledgeSkillHub'));
 import LearnerToolsModal, { LearnerToolTab } from './components/LearnerToolsModal';
-import LearningPassportHub from './components/LearningPassportHub';
+const LearningPassportHub = lazy(() => import('./components/LearningPassportHub'));
 import LiveTeachingStudioModal from './components/LiveTeachingStudioModal';
-import MentorBookingHub from './components/MentorBookingHub';
-import MiniLmsHub from './components/MiniLmsHub';
+const MentorBookingHub = lazy(() => import('./components/MentorBookingHub'));
+const MiniLmsHub = lazy(() => import('./components/MiniLmsHub'));
 import MobileBottomNav from './components/MobileBottomNav';
-import MockTestVaultHub from './components/MockTestVaultHub';
-import OnlineEventsHub from './components/OnlineEventsHub';
+const MockTestVaultHub = lazy(() => import('./components/MockTestVaultHub'));
+const OnlineEventsHub = lazy(() => import('./components/OnlineEventsHub'));
 import ProximityRadar from './components/ProximityRadar';
 const ReaderUtilitySuiteHub = lazy(() => import('./components/ReaderUtilitySuiteHub'));
 import ScheduleMatrix from './components/ScheduleMatrix';
@@ -59,10 +59,10 @@ import SeatAlertRadarHub, {
   SeatAlertPreferences,
 } from './components/SeatAlertRadarHub';
 import SmartCalendarHub from './components/SmartCalendarHub';
-import StudyCommunityHub from './components/StudyCommunityHub';
+const StudyCommunityHub = lazy(() => import('./components/StudyCommunityHub'));
 import TrialPassEscrowHub, { TrialPassRecord } from './components/TrialPassEscrowHub';
-import TuitionBenchmarkHub from './components/TuitionBenchmarkHub';
-import TuitionSponsorHub from './components/TuitionSponsorHub';
+const TuitionBenchmarkHub = lazy(() => import('./components/TuitionBenchmarkHub'));
+const TuitionSponsorHub = lazy(() => import('./components/TuitionSponsorHub'));
 import UtilityToolboxModal from './components/UtilityToolboxModal';
 import {
   INITIAL_AFFILIATE_PROFILE,
@@ -2036,24 +2036,26 @@ export default function App() {
             >
               ← Quay lại trang chủ
             </button>
-            <LearningPassportHub
-              userUid={user?.uid || null}
-              learnerName={user?.displayName || user?.email?.split('@')[0] || 'Học viên Học Hành Asia'}
-              learnerEmail={user?.email || undefined}
-              issuedCertificates={issuedCertificates}
-              lmsEnrollments={lmsEnrollments}
-              savedCoursesCount={savedCourseIds.length}
-              registrationsCount={registrations.length}
-              appliedJobIds={appliedJobIds}
-              onApplyJob={(jobId) =>
-                setAppliedJobIds((prev) => (prev.includes(jobId) ? prev : [...prev, jobId]))
-              }
-              onOpenVerifyCert={() => openV6View('certifications')}
-              onJumpToLms={() => {
-                returnToPortal();
-                handleJumpToDiscoveryTab('lms');
-              }}
-            />
+            <Suspense fallback={<div className="py-12 text-center text-xs text-[#64748B]">Đang tải Hồ sơ Học tập…</div>}>
+              <LearningPassportHub
+                userUid={user?.uid || null}
+                learnerName={user?.displayName || user?.email?.split('@')[0] || 'Học viên Học Hành Asia'}
+                learnerEmail={user?.email || undefined}
+                issuedCertificates={issuedCertificates}
+                lmsEnrollments={lmsEnrollments}
+                savedCoursesCount={savedCourseIds.length}
+                registrationsCount={registrations.length}
+                appliedJobIds={appliedJobIds}
+                onApplyJob={(jobId) =>
+                  setAppliedJobIds((prev) => (prev.includes(jobId) ? prev : [...prev, jobId]))
+                }
+                onOpenVerifyCert={() => openV6View('certifications')}
+                onJumpToLms={() => {
+                  returnToPortal();
+                  handleJumpToDiscoveryTab('lms');
+                }}
+              />
+            </Suspense>
           </div>
         ) : (
           <>
@@ -2286,6 +2288,7 @@ export default function App() {
                   </div>
                 </section>
 
+                <Suspense fallback={<div className="max-w-[1280px] mx-auto px-6 py-8 text-xs text-[#64748B]">Đang tải phân hệ…</div>}>
                 {discoveryTab === 'ai-skill-gap' && (
                   <AiSkillGapHub
                     courses={allCoursesWithDistance}
@@ -2573,6 +2576,7 @@ export default function App() {
                     onFilterByCategory={(catId) => handleSelectCategory(catId, '')}
                   />
                 )}
+                </Suspense>
 
                 {discoveryTab === 'directory' && (
                   <>

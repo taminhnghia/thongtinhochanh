@@ -20,7 +20,7 @@ import type { PartnerPlanTier } from '../types/education';
 import { sanitizeNaturalSearchResult } from '../utils/naturalSearchParser';
 import { checkPlanEntitlement } from '../utils/partnerPlans';
 
-export const APP_RELEASE_TAG = 'v9.0.0-rc1';
+export const APP_RELEASE_TAG = 'v10.0.0-rc1';
 
 export function makeServerRequestId(prefix = 'API'): string {
   return `${prefix}-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).toUpperCase().slice(2, 6)}`;

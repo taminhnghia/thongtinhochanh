@@ -42,20 +42,26 @@ import {
   buildBookingSlotLockIds,
   buildDataQualityReport,
   buildResourceLockId,
+  classifyEnrollmentEligibility,
+  createImportDryRunSnapshot,
   DEFAULT_COMMERCIAL_FLAGS,
   doTimeSlotsOverlap,
   evaluateInstitutionTrust,
   isAnyLiveBillingEnabled,
   isBookingExpiredInVn,
   parseDelimitedImportText,
+  parseJsonImportText,
   parseTimeSlotToMinutes,
   SKILL_GRAPH_CATALOG,
   validateAndDetectCsvDuplicates,
 } from '../src/utils/dataQuality';
 import {
   auditMasterDataRecords,
+  COMMERCIAL_TIER_BLUEPRINT,
   computePilotKpis,
   MODULE_INVENTORY,
+  PILOT_PLAN_TARGETS,
+  SIX_CORE_VERTICALS,
 } from '../src/utils/pilotMetrics';
 import {
   calculateSafeRate,
@@ -1098,7 +1104,7 @@ test('v8.6–v8.7 /api/health non-sensitive payload, zero-fake pilot KPIs & modu
   assert.equal(health.status, 200);
   const body = health.body as Record<string, unknown>;
   assert.equal(body.status, 'ok');
-  assert.equal(body.version, 'v9.0.0-rc1');
+  assert.equal(body.version, 'v10.0.0-rc1');
   assert.equal(body.livePaymentsEnabled, false);
   assert.equal(body.requestId, 'HLTH-TEST-1');
   assert.equal('GEMINI_API_KEY' in body, false);
@@ -1127,3 +1133,92 @@ test('v8.6–v8.7 /api/health non-sensitive payload, zero-fake pilot KPIs & modu
   assert.equal(audit.missingTuitionCourses, 1);
   assert.ok(MODULE_INVENTORY.length >= 12);
 });
+
+test('v9.2 JSON dry-run import, URL-never-auto-verifies, 3-tier eligibility & rollback snapshot', () => {
+  const jsonOk = parseJsonImportText(JSON.stringify([
+    { title: 'Khóa CNC nâng cao', institutionId: 'inst-1', tuitionVnd: 9500000, startDate: '2027-03-01' },
+  ]));
+  assert.equal(jsonOk.error, undefined);
+  assert.equal(jsonOk.rows.length, 1);
+  assert.equal(jsonOk.rows[0].title, 'Khóa CNC nâng cao');
+
+  const jsonBad = parseJsonImportText('{invalid json');
+  assert.ok(jsonBad.error);
+  assert.equal(jsonBad.rows.length, 0);
+
+  // Having an officialSourceUrl NEVER auto-verifies a course or provider
+  const unverifiedInst = makeInstitution({
+    id: 'i-u',
+    verified: false,
+    verificationStatus: 'unverified',
+    verificationRecordId: undefined,
+  });
+  const verifiedInst = makeInstitution({ id: 'i-v', verified: true });
+  const courseWithUrlButRef = makeCourse({
+    id: 'c-ref-url',
+    institutionId: 'i-v',
+    officialSourceUrl: 'https://example.edu.vn/official',
+    dataSource: 'editorial_seed',
+    verificationStatus: 'unverified',
+  });
+  const el1 = classifyEnrollmentEligibility(courseWithUrlButRef, verifiedInst, '2026-12-25');
+  assert.equal(el1.isVerifiedProvider, true);
+  assert.equal(el1.isVerifiedCourse, false);
+  assert.equal(el1.isOpenEnrollment, false);
+
+  // Verified Course with unverified provider or unconfirmed window is NOT Open Enrollment
+  const verifiedCourseClosed = makeCourse({
+    id: 'c-ver-closed',
+    institutionId: 'i-v',
+    dataSource: 'firestore',
+    approvalStatus: 'approved',
+    verificationStatus: 'verified',
+    windowConfirmed: false,
+    isContinuous: false,
+    isDemo: false,
+    isHidden: false,
+    isDeleted: false,
+  });
+  const el2 = classifyEnrollmentEligibility(verifiedCourseClosed, verifiedInst, '2026-12-25');
+  assert.equal(el2.isVerifiedProvider, true);
+  assert.equal(el2.isVerifiedCourse, true);
+  assert.equal(el2.isOpenEnrollment, false);
+
+  const el3 = classifyEnrollmentEligibility(
+    { ...verifiedCourseClosed, windowConfirmed: true, closeAt: '2027-06-01T00:00:00Z' },
+    unverifiedInst,
+    '2026-12-25'
+  );
+  assert.equal(el3.isVerifiedProvider, false);
+  assert.equal(el3.isOpenEnrollment, false);
+
+  const el4 = classifyEnrollmentEligibility(
+    { ...verifiedCourseClosed, windowConfirmed: true, closeAt: '2027-06-01T00:00:00Z', isPaused: false },
+    verifiedInst,
+    '2026-12-25'
+  );
+  assert.equal(el4.isOpenEnrollment, true);
+
+  const snap = createImportDryRunSnapshot('json', [
+    { rowIndex: 1, raw: {}, mappedTitle: 'A', mappedInstitution: 'i-v', mappedTuition: '1000', mappedStartDate: '2027-01-01', issues: [] },
+  ], '[]');
+  assert.ok(snap.versionId.startsWith('IMP-'));
+  assert.equal(snap.validCount, 1);
+  assert.equal(snap.invalidCount, 0);
+});
+
+test('v9.3–v10.0-rc1 six core verticals, pilot plan targets unachieved & 8 commercial items locked false', () => {
+  assert.equal(SIX_CORE_VERTICALS.length, 6);
+  const ids = SIX_CORE_VERTICALS.map((v) => v.id);
+  assert.deepEqual(ids, ['driving', 'vocational', 'professional', 'language', 'digital', 'corporate']);
+
+  assert.equal(PILOT_PLAN_TARGETS.isAchieved, false);
+  assert.equal(PILOT_PLAN_TARGETS.verifiedProviders, 30);
+  assert.equal(PILOT_PLAN_TARGETS.verifiedCourses, 150);
+  assert.equal(PILOT_PLAN_TARGETS.pilotUsers, 500);
+  assert.equal(PILOT_PLAN_TARGETS.realRfqs, 100);
+
+  assert.equal(COMMERCIAL_TIER_BLUEPRINT.length, 8);
+  assert.ok(COMMERCIAL_TIER_BLUEPRINT.every((item) => item.enabled === false));
+});
+
