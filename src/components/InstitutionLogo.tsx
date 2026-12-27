@@ -128,7 +128,9 @@ export function getInstitutionLogoCandidates(inst?: Institution): string[] {
   const domain =
     OFFICIAL_SCHOOL_DOMAINS[inst.id] || extractDomainFromUrl(inst.website);
 
-  if (domain) {
+  // This domain's generated favicon returns HTTP 404. Keep explicit logos above,
+  // but use the existing monogram when no verified logo is available.
+  if (domain && domain !== 'dalecarnegie.com.vn') {
     // 3. Google High-Res FaviconV2 (extracts high-res apple-touch-icon / SVG / PNG directly from school site)
     candidates.push(
       `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(
