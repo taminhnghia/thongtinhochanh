@@ -405,9 +405,18 @@ test('Firestore Emulator live enforcement: all 16 adversarial cases + first-time
       ownerUid: 'learner-1', institutionId: 'ueh', hours: 2, bookingKind: 'booking_request', status: 'cancelled',
     }));
     await assertFails(learner1.doc('drivingPracticeBookings/dp-req-1').delete());
-    // Learner CAN submit cancel_requested
+    // Learner cannot submit cancellation without the matching authenticated actor UID.
+    const cancelRequest = {
+      ownerUid: 'learner-1', institutionId: 'ueh', hours: 2,
+      bookingKind: 'booking_request', status: 'cancel_requested',
+    };
+    await assertFails(learner1.doc('drivingPracticeBookings/dp-req-1').update(cancelRequest));
+    await assertFails(learner1.doc('drivingPracticeBookings/dp-req-1').update({
+      ...cancelRequest, cancelRequestedByUid: 'learner-2',
+    }));
+    // Match the actual DrivingAcademyHub cancellation payload and keep the actor guard intact.
     await assertSucceeds(learner1.doc('drivingPracticeBookings/dp-req-1').update({
-      ownerUid: 'learner-1', institutionId: 'ueh', hours: 2, bookingKind: 'booking_request', status: 'cancel_requested',
+      ...cancelRequest, cancelRequestedByUid: 'learner-1', cancelRequestedAtIso: new Date().toISOString(),
     }));
     // Cross-tenant school_manager CANNOT read/update UEH booking
     await assertFails(mgrOther.doc('drivingPracticeBookings/dp-req-1').get());
