@@ -29,9 +29,17 @@ test.describe('Học Hành Asia V16.0 — Browser E2E Acceptance Suite', () => {
     await expect(page.locator('.leaflet-container')).toBeVisible();
 
     // Filter inside map synced with list
-    const mapSearch = page.getByPlaceholder(/Tìm cơ sở, quận\/huyện/i);
+    const map = page.getByTestId('education-map-360');
+    const mapSearch = map.getByRole('searchbox', { name: /Tìm tên trường, quận\/huyện, địa chỉ/i });
+    const resultList = map.locator('aside');
+    await expect(resultList).toContainText(/Danh sách cơ sở trên bản đồ \([1-9]\d*\)/i);
     await mapSearch.fill('Đại học');
-    await expect(page.getByTestId('education-map-360')).toContainText(/cơ sở có tọa độ thực hợp lệ/i);
+    await expect(resultList).toContainText(/Danh sách cơ sở trên bản đồ \([1-9]\d*\)/i);
+    await mapSearch.fill('zz-no-institution-ci-9f84');
+    await expect(resultList).toContainText(/Không có cơ sở có tọa độ hợp lệ/i);
+    await expect(resultList).toContainText('Danh sách cơ sở trên bản đồ (0)');
+    await mapSearch.clear();
+    await expect(resultList).toContainText(/Danh sách cơ sở trên bản đồ \([1-9]\d*\)/i);
 
     expect(consoleErrors).toEqual([]);
     expect(failedResponses).toEqual([]);
@@ -87,9 +95,9 @@ test.describe('Học Hành Asia V16.0 — Browser E2E Acceptance Suite', () => {
 
   test('partner portal & learning workspace 360 render honestly with RBAC gate', async ({ page }) => {
     await page.goto('/doi-tac');
-    await expect(page.getByRole('heading', { name: /Đăng ký & Quản trị Đối tác/i })).toBeVisible();
-    await page.getByRole('button', { name: /Partner Workspace Pro/i }).click();
-    await expect(page.getByText(/Workspace chưa được kích hoạt/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Đăng ký và Quản trị Đối tác Đào tạo', level: 1 })).toBeVisible();
+    await page.getByRole('button', { name: 'Không gian làm việc đối tác', exact: true }).click();
+    await expect(page.getByText(/Không gian làm việc chưa được kích hoạt cho tài khoản này/i)).toBeVisible();
 
     await page.goto('/ho-so-hoc-tap');
     await expect(page.getByText(/Không gian Học tập 360/i)).toBeVisible();
@@ -112,8 +120,12 @@ test.describe('Học Hành Asia V16.0 — Browser E2E Acceptance Suite', () => {
     await page.goto('/duong-dan-khong-ton-tai-xyz');
     await expect(page.getByText(/404|Không tìm thấy trang/i).first()).toBeVisible();
 
-    await page.goto('/truong/%E0%A4%A');
-    await expect(page.getByText(/404|Không tìm thấy trang/i).first()).toBeVisible();
+    const malformed = await page.goto('/truong/%E0%A4%A');
+    expect(malformed?.status()).toBe(404);
+    await expect(page.getByRole('heading', { name: /404.*Không tìm thấy trang/i })).toBeVisible();
+    const malformedEn = await page.goto('/truong/%E0%A4%A?lang=en');
+    expect(malformedEn?.status()).toBe(404);
+    await expect(page.getByRole('heading', { name: /404.*Page not found/i })).toBeVisible();
   });
 
   test('mobile responsive viewport (390x844) renders without horizontal overflow', async ({ page }) => {
@@ -127,24 +139,21 @@ test.describe('Học Hành Asia V16.0 — Browser E2E Acceptance Suite', () => {
   test('bilingual VI/EN switch updates html[lang], UI copy & preserves current route and search state', async ({ page }) => {
     await page.goto('/ngoai-ngu');
     await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
-    await expect(page.getByRole('heading', { name: /Trung tâm Ngoại ngữ/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Trung tâm Ngoại ngữ và Khảo thí', level: 1 })).toBeVisible();
 
-    const searchInput = page.locator('input[type="text"], input[type="search"]').first();
-    if (await searchInput.isVisible()) {
-      await searchInput.fill('IELTS');
-    }
+    const searchInput = page.getByRole('textbox', { name: /Tìm ngôn ngữ: IELTS|Search languages: IELTS/i });
+    await expect(searchInput).toBeVisible();
+    await searchInput.fill('IELTS');
 
     await page.getByTestId('header-lang-en').click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page).toHaveURL(/\/ngoai-ngu/);
-    await expect(page.getByRole('heading', { name: /Language & Testing Center/i })).toBeVisible();
-    if (await searchInput.isVisible()) {
-      await expect(searchInput).toHaveValue('IELTS');
-    }
+    await expect(page.getByRole('heading', { name: 'Language & Testing Center', level: 1 })).toBeVisible();
+    await expect(searchInput).toHaveValue('IELTS');
 
     // Switch back to Vietnamese
     await page.getByTestId('header-lang-vi').click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
-    await expect(page.getByRole('heading', { name: /Trung tâm Ngoại ngữ/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Trung tâm Ngoại ngữ và Khảo thí', level: 1 })).toBeVisible();
   });
 });
