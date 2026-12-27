@@ -34,6 +34,7 @@ import {
   parseDateParts,
 } from '../utils/distance';
 import { getRemainingSeats } from '../utils/catalogCounting';
+import { formatVndByLocale, useLanguage } from '../i18n';
 import { CourseWithDistance } from './CourseBoard';
 import InstitutionLogo, { resolveInstitutionBanner } from './InstitutionLogo';
 
@@ -59,13 +60,12 @@ interface SchoolSubpageProps {
   onOpenSchoolStorefront: (institutionId: string) => void;
 }
 
-const TABS: { id: 'all' | ProgramType; label: string }[] = [
-  { id: 'all', label: 'Tất cả chương trình' },
-  { id: 'chung-chi', label: PROGRAM_TYPE_LABELS['chung-chi'] },
-  { id: 'chuyen-de', label: PROGRAM_TYPE_LABELS['chuyen-de'] },
-  { id: 'he-dao-tao', label: PROGRAM_TYPE_LABELS['he-dao-tao'] },
-  { id: 'ky-nang', label: PROGRAM_TYPE_LABELS['ky-nang'] },
-];
+const PROGRAM_TYPE_LABELS_EN: Record<ProgramType, string> = {
+  'chung-chi': 'Certificates',
+  'chuyen-de': 'Short Modules',
+  'he-dao-tao': 'Degree & Programs',
+  'ky-nang': 'Skills & Prep',
+};
 
 export default function SchoolSubpage({
   institution,
@@ -86,6 +86,16 @@ export default function SchoolSubpage({
   onToggleCompare,
   onOpenSchoolStorefront,
 }: SchoolSubpageProps) {
+  const { lang } = useLanguage();
+  const isEn = lang === 'en';
+  const tabs: { id: 'all' | ProgramType; label: string }[] = [
+    { id: 'all', label: isEn ? 'All programs' : 'Tất cả chương trình' },
+    { id: 'chung-chi', label: isEn ? PROGRAM_TYPE_LABELS_EN['chung-chi'] : PROGRAM_TYPE_LABELS['chung-chi'] },
+    { id: 'chuyen-de', label: isEn ? PROGRAM_TYPE_LABELS_EN['chuyen-de'] : PROGRAM_TYPE_LABELS['chuyen-de'] },
+    { id: 'he-dao-tao', label: isEn ? PROGRAM_TYPE_LABELS_EN['he-dao-tao'] : PROGRAM_TYPE_LABELS['he-dao-tao'] },
+    { id: 'ky-nang', label: isEn ? PROGRAM_TYPE_LABELS_EN['ky-nang'] : PROGRAM_TYPE_LABELS['ky-nang'] },
+  ];
+
   const [programFilter, setProgramFilter] = useState<'all' | ProgramType>('all');
   const [courseSearch, setCourseSearch] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
@@ -153,7 +163,7 @@ export default function SchoolSubpage({
   }, [allInstitutions, institution.id, learnerLocation]);
 
   const handleShareStorefront = () => {
-    const shareUrl = `${window.location.origin}/#/truong/${encodeURIComponent(
+    const shareUrl = `${window.location.origin}/truong/${encodeURIComponent(
       institution.id
     )}`;
     navigator.clipboard?.writeText(shareUrl).catch(() => {});
@@ -184,7 +194,7 @@ export default function SchoolSubpage({
     if (!qaQuestion.trim()) return;
     onSubmitQuestion(
       institution.id,
-      qaAuthor.trim() || 'Học viên quan tâm',
+      qaAuthor.trim() || (isEn ? 'Prospective learner' : 'Học viên quan tâm'),
       qaQuestion.trim()
     );
     setQaQuestion('');
@@ -201,10 +211,10 @@ export default function SchoolSubpage({
             className="inline-flex items-center gap-1.5 font-semibold text-[#0F172A] hover:text-[#0B3B8C] transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Quay lại Chuyên trang
+            {isEn ? 'Back to Portal' : 'Quay lại Chuyên trang'}
           </button>
           <span aria-hidden="true">/</span>
-          <span>Hồ sơ Trường</span>
+          <span>{isEn ? 'Institution Profile' : 'Hồ sơ Trường'}</span>
           <span aria-hidden="true">/</span>
           <span className="text-[#0F172A] font-medium truncate max-w-[220px]">
             {institution.shortName}
@@ -223,11 +233,11 @@ export default function SchoolSubpage({
           >
             {isFollowed ? (
               <>
-                <BellRing className="w-3.5 h-3.5" /> Đang theo dõi trường
+                <BellRing className="w-3.5 h-3.5" /> {isEn ? 'Following' : 'Đang theo dõi trường'}
               </>
             ) : (
               <>
-                <Bell className="w-3.5 h-3.5" /> Theo dõi trường
+                <Bell className="w-3.5 h-3.5" /> {isEn ? 'Follow' : 'Theo dõi trường'}
               </>
             )}
           </button>
@@ -239,11 +249,11 @@ export default function SchoolSubpage({
           >
             {copiedLink ? (
               <>
-                <Check className="w-3.5 h-3.5 text-[#0B3B8C]" /> Đã chép link
+                <Check className="w-3.5 h-3.5 text-[#0B3B8C]" /> {isEn ? 'Link copied' : 'Đã chép link'}
               </>
             ) : (
               <>
-                <Share2 className="w-3.5 h-3.5" /> Chia sẻ
+                <Share2 className="w-3.5 h-3.5" /> {isEn ? 'Share' : 'Chia sẻ'}
               </>
             )}
           </button>
@@ -254,7 +264,7 @@ export default function SchoolSubpage({
             className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#DC2626] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Store className="w-3.5 h-3.5" />
-            Quản lý Trường này
+            {isEn ? 'Manage this Institution' : 'Quản lý Trường này'}
           </button>
         </div>
       </div>
@@ -264,7 +274,7 @@ export default function SchoolSubpage({
         <div className="relative h-36 sm:h-44 w-full bg-[#0F172A] overflow-hidden">
           <img
             src={resolveInstitutionBanner(institution)}
-            alt={`Khuôn viên ${institution.name}`}
+            alt={isEn ? `${institution.name} campus` : `Khuôn viên ${institution.name}`}
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover opacity-90"
           />
@@ -280,7 +290,7 @@ export default function SchoolSubpage({
                 rel="noopener noreferrer"
                 className="shrink-0 inline-flex items-center gap-1 font-semibold text-white/95 hover:underline"
               >
-                Trang chính thức <ExternalLink className="w-3 h-3" />
+                {isEn ? 'Official page' : 'Trang chính thức'} <ExternalLink className="w-3 h-3" />
               </a>
             )}
           </div>
@@ -300,11 +310,18 @@ export default function SchoolSubpage({
                 <span className="font-semibold text-[#0B3B8C]">{institution.type}</span>
                 <span aria-hidden="true"> · </span>
                 <span>{institution.accreditation}</span>
-                {institution.verified !== false && (
+                {institution.verified === true ? (
                   <>
                     <span aria-hidden="true"> · </span>
                     <span className="font-semibold text-[#15803D]">
-                      Cơ sở đào tạo xác thực
+                      {isEn ? 'Verified institution' : 'Cơ sở đào tạo xác thực'}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span aria-hidden="true"> · </span>
+                    <span className="font-medium text-[#B45309]">
+                      {isEn ? 'Reference listing' : 'Hồ sơ tham khảo'}
                     </span>
                   </>
                 )}
@@ -334,7 +351,7 @@ export default function SchoolSubpage({
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 text-[#0B3B8C] font-medium hover:underline"
                   >
-                    Website chính thức <ExternalLink className="w-3 h-3" />
+                    {isEn ? 'Official website' : 'Website chính thức'} <ExternalLink className="w-3 h-3" />
                   </a>
                 )}
               </div>
@@ -345,13 +362,13 @@ export default function SchoolSubpage({
           <div className="lg:w-72 shrink-0 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-4 tabular-nums space-y-3">
             <div>
               <div className="text-xs text-[#64748B]">
-                Khoảng cách từ {learnerLocation.district}
+                {isEn ? `Distance from ${learnerLocation.district}` : `Khoảng cách từ ${learnerLocation.district}`}
               </div>
               <div className="font-mono text-2xl font-bold text-[#DC2626] mt-0.5">
                 {formatDistanceKm(distanceKm)}
               </div>
               <div className="text-xs text-[#475569]">
-                {estimateCommuteText(distanceKm)}
+                {estimateCommuteText(distanceKm, false, lang)}
               </div>
             </div>
 
@@ -364,7 +381,9 @@ export default function SchoolSubpage({
               className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg transition-colors cursor-pointer"
             >
               <Calendar className="w-3.5 h-3.5" />
-              {visitOpen ? 'Ẩn form hẹn tham quan' : 'Đặt lịch tham quan / Tư vấn 1-1'}
+              {visitOpen
+                ? isEn ? 'Hide visit form' : 'Ẩn form hẹn tham quan'
+                : isEn ? 'Book campus visit / 1-1 consult' : 'Đặt lịch tham quan / Tư vấn 1-1'}
             </button>
           </div>
         </div>
@@ -376,13 +395,15 @@ export default function SchoolSubpage({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <p className="text-xs font-bold text-[#0B3B8C]">
-                    Đã xác nhận lịch hẹn với {institution.shortName} · Mã:{' '}
+                    {isEn ? `Appointment request recorded for ${institution.shortName} · Code: ` : `Đã ghi nhận lịch hẹn với ${institution.shortName} · Mã: `}
                     <span className="font-mono text-[#DC2626]">
                       {confirmedVisit.bookingCode}
                     </span>
                   </p>
                   <p className="text-xs text-[#475569] mt-1">
-                    Ngày {confirmedVisit.visitDate} · Hình thức: {confirmedVisit.mode}. Lịch hẹn đã được chuyển thẳng về Cổng Đối tác của trường.
+                    {isEn
+                      ? `Date ${confirmedVisit.visitDate} · Mode: ${confirmedVisit.mode}. Forwarded to the Partner Portal queue.`
+                      : `Ngày ${confirmedVisit.visitDate} · Hình thức: ${confirmedVisit.mode}. Lịch hẹn đã được chuyển về Cổng Đối tác của trường.`}
                   </p>
                 </div>
                 <button
@@ -390,7 +411,7 @@ export default function SchoolSubpage({
                   onClick={() => setConfirmedVisit(null)}
                   className="text-xs font-semibold text-[#0B3B8C] hover:underline shrink-0 cursor-pointer"
                 >
-                  Đặt thêm lịch khác
+                  {isEn ? 'Book another' : 'Đặt thêm lịch khác'}
                 </button>
               </div>
             ) : (
@@ -400,20 +421,20 @@ export default function SchoolSubpage({
               >
                 <div>
                   <label className="block text-xs font-semibold text-[#334155] mb-1">
-                    Họ tên của bạn *
+                    {isEn ? 'Full name *' : 'Họ tên của bạn *'}
                   </label>
                   <input
                     required
                     type="text"
                     value={visitorName}
                     onChange={(e) => setVisitorName(e.target.value)}
-                    placeholder="Nguyễn Văn A"
+                    placeholder={isEn ? 'Alex Nguyen' : 'Nguyễn Văn A'}
                     className="w-full h-10 px-3 text-xs bg-white border border-[#CBD5E1] rounded-lg"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#334155] mb-1">
-                    Số điện thoại *
+                    {isEn ? 'Phone number *' : 'Số điện thoại *'}
                   </label>
                   <input
                     required
@@ -426,7 +447,7 @@ export default function SchoolSubpage({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#334155] mb-1">
-                    Ngày hẹn
+                    {isEn ? 'Preferred date' : 'Ngày hẹn'}
                   </label>
                   <input
                     type="date"
@@ -437,7 +458,7 @@ export default function SchoolSubpage({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#334155] mb-1">
-                    Hình thức tư vấn
+                    {isEn ? 'Consultation mode' : 'Hình thức tư vấn'}
                   </label>
                   <select
                     value={visitMode}
@@ -446,15 +467,15 @@ export default function SchoolSubpage({
                     }
                     className="w-full h-10 px-2.5 text-xs bg-white border border-[#CBD5E1] rounded-lg"
                   >
-                    <option value="Trực tiếp tại cơ sở">Trực tiếp tại cơ sở</option>
-                    <option value="Tư vấn Video Online 1-1">Tư vấn Video Online 1-1</option>
+                    <option value="Trực tiếp tại cơ sở">{isEn ? 'On-campus visit' : 'Trực tiếp tại cơ sở'}</option>
+                    <option value="Tư vấn Video Online 1-1">{isEn ? '1-1 Online video call' : 'Tư vấn Video Online 1-1'}</option>
                   </select>
                 </div>
                 <button
                   type="submit"
                   className="h-10 px-4 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#DC2626] rounded-lg transition-colors cursor-pointer"
                 >
-                  Xác nhận lịch hẹn
+                  {isEn ? 'Confirm request' : 'Xác nhận lịch hẹn'}
                 </button>
               </form>
             )}
@@ -467,7 +488,7 @@ export default function SchoolSubpage({
             {institution.admissionBanner && (
               <div className="p-3.5 bg-[#FEF2F2]/60 border border-[#FECACA] rounded-lg">
                 <p className="text-xs font-semibold text-[#DC2626]">
-                  Thông báo tuyển sinh nổi bật
+                  {isEn ? 'Admissions notice' : 'Thông báo tuyển sinh nổi bật'}
                 </p>
                 <p className="text-sm font-medium text-[#0F172A] mt-1 leading-snug">
                   {institution.admissionBanner}
@@ -478,7 +499,7 @@ export default function SchoolSubpage({
               <div className="p-3.5 bg-[#EEF4FF]/60 border border-[#BFDBFE] rounded-lg">
                 <p className="text-xs font-semibold text-[#0B3B8C] inline-flex items-center gap-1.5">
                   <Award className="w-3.5 h-3.5" />
-                  Chính sách học bổng &amp; ưu đãi
+                  {isEn ? 'Scholarships & tuition aid' : 'Chính sách học bổng & ưu đãi'}
                 </p>
                 <p className="text-sm text-[#334155] mt-1 leading-snug">
                   {institution.scholarshipNote}
@@ -491,31 +512,33 @@ export default function SchoolSubpage({
         {/* Quantitative Operational Strip */}
         <div className="mt-5 pt-4 border-t border-[#E2E8F0] grid grid-cols-2 sm:grid-cols-4 gap-4 tabular-nums">
           <div>
-            <div className="text-xs text-[#64748B]">Khóa học đang mở</div>
+            <div className="text-xs text-[#64748B]">{isEn ? 'Listed courses' : 'Khóa học đang mở'}</div>
             <div className="font-serif text-xl sm:text-2xl font-bold text-[#0F172A] mt-0.5">
-              {schoolCourses.length} lớp
+              {schoolCourses.length} {isEn ? 'courses' : 'lớp'}
             </div>
           </div>
           <div>
-            <div className="text-xs text-[#64748B]">Học phí tham khảo từ</div>
+            <div className="text-xs text-[#64748B]">{isEn ? 'Reference tuition from' : 'Học phí tham khảo từ'}</div>
             <div className="font-mono text-lg font-bold text-[#DC2626] mt-1">
-              {lowestTuition > 0 ? formatVnd(lowestTuition) : 'Liên hệ'}
+              {lowestTuition > 0 ? formatVndByLocale(lowestTuition, lang) : isEn ? 'Contact school' : 'Liên hệ'}
             </div>
           </div>
           <div>
-            <div className="text-xs text-[#64748B]">Tổng chỉ tiêu còn nhận</div>
+            <div className="text-xs text-[#64748B]">{isEn ? 'Confirmed open seats' : 'Tổng chỉ tiêu còn nhận'}</div>
             <div className="font-serif text-xl sm:text-2xl font-bold text-[#0B3B8C] mt-0.5">
               {(() => {
                 const confirmedSum = schoolCourses.reduce((acc, c) => {
                   const s = getRemainingSeats(c);
                   return acc + (s.status === 'available' && typeof s.count === 'number' ? s.count : 0);
                 }, 0);
-                return confirmedSum > 0 ? `${confirmedSum} suất` : 'Liên hệ trường';
+                return confirmedSum > 0
+                  ? `${confirmedSum} ${isEn ? 'seats' : 'suất'}`
+                  : isEn ? 'Contact school' : 'Liên hệ trường';
               })()}
             </div>
           </div>
           <div>
-            <div className="text-xs text-[#64748B]">Hệ đào tạo chính</div>
+            <div className="text-xs text-[#64748B]">{isEn ? 'Primary training tracks' : 'Hệ đào tạo chính'}</div>
             <div className="text-xs font-semibold text-[#0F172A] mt-1.5 leading-snug">
               {institution.systemsOffered.slice(0, 3).join(' · ')}
             </div>
@@ -529,10 +552,10 @@ export default function SchoolSubpage({
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 pb-3 border-b-2 border-[#0B3B8C]">
           <div>
             <p className="text-xs font-semibold text-[#DC2626] mb-0.5">
-              Lịch khai giảng chính thức
+              {isEn ? 'Scheduled intakes' : 'Lịch khai giảng tham khảo'}
             </p>
             <h2 className="font-serif text-xl sm:text-2xl font-bold text-[#0F172A]">
-              Các khóa học đang mở tại {institution.shortName}
+              {isEn ? `Open programs at ${institution.shortName}` : `Các khóa học đang mở tại ${institution.shortName}`}
             </h2>
           </div>
 
@@ -543,13 +566,13 @@ export default function SchoolSubpage({
                 type="text"
                 value={courseSearch}
                 onChange={(e) => setCourseSearch(e.target.value)}
-                placeholder="Tìm nhanh khóa trong trường..."
+                placeholder={isEn ? 'Filter courses at this school...' : 'Tìm nhanh khóa trong trường...'}
                 className="w-full h-9 pl-8 pr-3 text-xs bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#0B3B8C]"
               />
             </div>
 
             <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F1F5F9] rounded-lg">
-              {TABS.map((tab) => {
+              {tabs.map((tab) => {
                 const active = programFilter === tab.id;
                 return (
                   <button
@@ -573,7 +596,7 @@ export default function SchoolSubpage({
         {filteredCourses.length === 0 ? (
           <div className="mt-4 bg-white border border-[#E2E8F0] rounded-xl p-8 text-center">
             <p className="text-sm text-[#475569]">
-              Chưa có lớp khai giảng phù hợp tại {institution.shortName}.
+              {isEn ? `No matching intakes found at ${institution.shortName}.` : `Chưa có lớp khai giảng phù hợp tại ${institution.shortName}.`}
             </p>
             {(programFilter !== 'all' || courseSearch) && (
               <button
@@ -584,7 +607,7 @@ export default function SchoolSubpage({
                 }}
                 className="mt-3 text-xs font-semibold text-[#DC2626] hover:underline cursor-pointer"
               >
-                Xem tất cả khóa học của trường
+                {isEn ? 'View all courses at this school' : 'Xem tất cả khóa học của trường'}
               </button>
             )}
           </div>
@@ -602,7 +625,7 @@ export default function SchoolSubpage({
                 >
                   <div className="w-16 sm:w-[68px] border border-[#CBD5E1] rounded-lg bg-[#F8FAFC] text-center overflow-hidden shrink-0 self-start">
                     <div className="bg-[#0B3B8C] text-white text-[10px] font-semibold py-0.5">
-                      Khai giảng
+                      {isEn ? 'Starts' : 'Khai giảng'}
                     </div>
                     <div className="py-1.5 px-1">
                       <div className="font-serif text-xl sm:text-2xl font-bold leading-none text-[#0F172A] tabular-nums">
@@ -622,9 +645,9 @@ export default function SchoolSubpage({
                             {course.trainingSystem}
                           </span>
                           <span aria-hidden="true"> · </span>
-                          <span>{PROGRAM_TYPE_LABELS[course.programType]}</span>
+                          <span>{isEn ? PROGRAM_TYPE_LABELS_EN[course.programType] : PROGRAM_TYPE_LABELS[course.programType]}</span>
                           <span aria-hidden="true"> · </span>
-                          <span>Mã lớp {course.code}</span>
+                          <span>{isEn ? `Code ${course.code}` : `Mã lớp ${course.code}`}</span>
                         </p>
                         <h3 className="font-serif text-base sm:text-lg font-bold text-[#0F172A] mt-0.5">
                           <button
@@ -648,12 +671,12 @@ export default function SchoolSubpage({
                           }`}
                         >
                           <GitCompare className="w-3.5 h-3.5" />
-                          {isCompared ? 'Đã chọn' : 'So sánh'}
+                          {isCompared ? (isEn ? 'Selected' : 'Đã chọn') : (isEn ? 'Compare' : 'So sánh')}
                         </button>
                         <button
                           type="button"
                           onClick={() => onToggleSave(course.id)}
-                          aria-label={isSaved ? 'Bỏ lưu' : 'Lưu khóa học'}
+                          aria-label={isSaved ? (isEn ? 'Unsave course' : 'Bỏ lưu') : (isEn ? 'Save course' : 'Lưu khóa học')}
                           className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
                             isSaved
                               ? 'border-[#FECACA] text-[#DC2626] bg-[#FEF2F2]'
@@ -676,7 +699,7 @@ export default function SchoolSubpage({
                     <div className="mt-3 pt-2.5 border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3 text-xs">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#475569]">
                         <span>
-                          Lịch học: <strong className="text-[#0F172A]">{course.scheduleText}</strong> ({course.duration})
+                          {isEn ? 'Schedule:' : 'Lịch học:'} <strong className="text-[#0F172A]">{course.scheduleText}</strong> ({course.duration})
                         </span>
                         <span aria-hidden="true">·</span>
                         <span>{getRemainingSeats(course).label}</span>
@@ -684,14 +707,14 @@ export default function SchoolSubpage({
 
                       <div className="flex items-center gap-3.5 shrink-0">
                         <span className="font-mono text-sm font-bold text-[#DC2626] tabular-nums">
-                          {formatVnd(course.tuitionVnd)}
+                          {course.tuitionVnd > 0 ? formatVndByLocale(course.tuitionVnd, lang) : formatVnd(course.tuitionVnd)}
                         </span>
                         <button
                           type="button"
                           onClick={() => onSelectCourse(course)}
                           className="px-3.5 py-2 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                         >
-                          Đăng ký giữ chỗ
+                          {isEn ? 'Reserve seat' : 'Đăng ký giữ chỗ'}
                         </button>
                       </div>
                     </div>
@@ -709,10 +732,12 @@ export default function SchoolSubpage({
           <div>
             <h2 className="font-serif text-lg sm:text-xl font-bold text-[#0F172A] inline-flex items-center gap-2">
               <MessageSquare className="w-4 h-4 text-[#0B3B8C]" />
-              Hỏi đáp trực tiếp với Phòng Tuyển sinh {institution.shortName}
+              {isEn ? `Direct Q&A with ${institution.shortName} Admissions` : `Hỏi đáp trực tiếp với Phòng Tuyển sinh ${institution.shortName}`}
             </h2>
             <p className="text-xs text-[#64748B] mt-0.5">
-              Câu hỏi của bạn sẽ được gửi thẳng về Cổng Đối tác của trường để nhận phản hồi chính thức.
+              {isEn
+                ? 'Your question is routed to the Partner Portal queue for an official school response.'
+                : 'Câu hỏi của bạn sẽ được gửi về Cổng Đối tác của trường để nhận phản hồi chính thức.'}
             </p>
           </div>
         </div>
@@ -722,7 +747,7 @@ export default function SchoolSubpage({
             type="text"
             value={qaAuthor}
             onChange={(e) => setQaAuthor(e.target.value)}
-            placeholder="Tên của bạn (tùy chọn)"
+            placeholder={isEn ? 'Your name (optional)' : 'Tên của bạn (tùy chọn)'}
             className="sm:col-span-3 h-10 px-3 text-xs bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg"
           />
           <input
@@ -730,7 +755,7 @@ export default function SchoolSubpage({
             type="text"
             value={qaQuestion}
             onChange={(e) => setQaQuestion(e.target.value)}
-            placeholder={`Đặt câu hỏi về học phí, chứng chỉ, lịch học tại ${institution.shortName}...`}
+            placeholder={isEn ? `Ask about tuition, certificate, or schedule at ${institution.shortName}...` : `Đặt câu hỏi về học phí, chứng chỉ, lịch học tại ${institution.shortName}...`}
             className="sm:col-span-7 h-10 px-3 text-xs bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#0B3B8C] focus:bg-white"
           />
           <button
@@ -738,7 +763,7 @@ export default function SchoolSubpage({
             className="sm:col-span-2 h-10 px-4 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#DC2626] rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             <Send className="w-3.5 h-3.5" />
-            Gửi câu hỏi
+            {isEn ? 'Send' : 'Gửi câu hỏi'}
           </button>
         </form>
 
@@ -754,7 +779,7 @@ export default function SchoolSubpage({
                 {q.reply && (
                   <div className="p-3 bg-[#EEF4FF]/70 border border-[#BFDBFE] rounded-lg text-xs text-[#0F172A]">
                     <strong className="text-[#0B3B8C]">
-                      {institution.shortName} trả lời:
+                      {institution.shortName} {isEn ? 'replied:' : 'trả lời:'}
                     </strong>{' '}
                     {q.reply}
                   </div>
@@ -768,7 +793,7 @@ export default function SchoolSubpage({
       {/* Switch to Nearby Partner School Storefronts */}
       <section className="pt-4 border-t border-[#E2E8F0]">
         <h2 className="font-serif text-lg sm:text-xl font-bold text-[#0F172A]">
-          Hồ sơ các trường &amp; trung tâm gần bạn khác
+          {isEn ? 'Other nearby schools & training centers' : 'Hồ sơ các trường & trung tâm gần bạn khác'}
         </h2>
         <div className="mt-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {otherSchools.map((school) => (

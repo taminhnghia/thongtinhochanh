@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v15.0.0-rc1';
-export const APP_RELEASE_DATE = '26/12/2026';
+export const APP_VERSION = 'v16.0.0-rc1';
+export const APP_RELEASE_DATE = '27/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v16.0.0-rc1',
+    date: '27/12/2026',
+    summary: 'Học Hành Asia V16.0 (Pre-Commercial Release Candidate — chưa tuyên bố Commercial GA): Đồng bộ phiên bản v16.0.0-rc1 trên package.json, API health/readiness, UI, E2E và 10 tài liệu V16; gia cố PayOS webhook engine (HMAC-SHA256 timingSafeEqual, idempotency chống xử lý lặp, kiểm tra số tiền & orderCode, chống webhook sai thứ tự/hạ trạng thái, xử lý hủy đơn và audit log không PII); chuẩn hóa 5 trạng thái READY / NOT_CONFIGURED / DEGRADED / FAILED / UNVERIFIED trên Production Control Center 17 hạng mục; mở rộng song ngữ VI/EN cho B2BTrainingHub, AffiliatePortalHub và Production Control Center; hoàn thiện .env.example phân loại đầy đủ 7 nhãn biến môi trường. Vẫn khóa cứng thanh toán thật và 8 cờ thương mại = false.',
+  },
   {
     version: 'v15.0.0-rc1',
     date: '26/12/2026',

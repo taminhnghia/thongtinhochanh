@@ -14,7 +14,8 @@ import {
   CourseProgram,
   Institution,
 } from '../types/education';
-import { formatVnd } from '../utils/distance';
+import { useLanguage } from '../i18n/LanguageContext';
+import { formatVndByLocale } from '../i18n/formatters';
 
 interface AffiliatePortalHubProps {
   profile: AffiliatePartnerProfile;
@@ -29,6 +30,8 @@ export default function AffiliatePortalHub({
   institutions,
   onUpdateProfile,
 }: AffiliatePortalHubProps) {
+  const { lang } = useLanguage();
+  const isEn = lang === 'en';
   const [selectedCourseId, setSelectedCourseId] = useState(
     courses[0]?.id || 'c-ueh-01'
   );
@@ -38,7 +41,6 @@ export default function AffiliatePortalHub({
   );
   const [copiedLink, setCopiedLink] = useState(false);
 
-  // Add lead modal/inline form
   const [leadName, setLeadName] = useState('');
   const [leadCourseId, setLeadCourseId] = useState(courses[0]?.id || 'c-ueh-01');
   const [payoutNotice, setPayoutNotice] = useState<string | null>(null);
@@ -56,13 +58,25 @@ export default function AffiliatePortalHub({
 
   const tierInfo = useMemo(() => {
     if (enrolledCount >= 10) {
-      return { name: 'Đại sứ Tuyển sinh', rate: 0.1, nextTarget: null };
+      return {
+        name: isEn ? 'Admissions Ambassador' : 'Đại sứ Tuyển sinh',
+        rate: 0.1,
+        nextTarget: null,
+      };
     }
     if (enrolledCount >= 4) {
-      return { name: 'Đối tác Bạc', rate: 0.07, nextTarget: 10 - enrolledCount };
+      return {
+        name: isEn ? 'Silver Partner' : 'Đối tác Bạc',
+        rate: 0.07,
+        nextTarget: 10 - enrolledCount,
+      };
     }
-    return { name: 'Cộng tác viên Chuẩn', rate: 0.05, nextTarget: 4 - enrolledCount };
-  }, [enrolledCount]);
+    return {
+      name: isEn ? 'Standard Affiliate' : 'Cộng tác viên Chuẩn',
+      rate: 0.05,
+      nextTarget: 4 - enrolledCount,
+    };
+  }, [enrolledCount, isEn]);
 
   const totalEarnedVnd = useMemo(
     () =>
@@ -91,9 +105,9 @@ export default function AffiliatePortalHub({
     const origin =
       typeof window !== 'undefined'
         ? window.location.origin
-        : 'https://thongtinhochanh.vn';
+        : 'https://hochanh.asia';
     if (linkMode === 'school') {
-      return `${origin}/#/truong/${selectedSchoolId}?ref=${encodeURIComponent(
+      return `${origin}/truong/${selectedSchoolId}?ref=${encodeURIComponent(
         profile.code
       )}`;
     }
@@ -106,7 +120,7 @@ export default function AffiliatePortalHub({
     try {
       await navigator.clipboard.writeText(generatedLink);
     } catch {
-      // Fallback silent
+      // Clipboard API may be blocked in restricted contexts
     }
     setCopiedLink(true);
     onUpdateProfile({
@@ -147,11 +161,11 @@ export default function AffiliatePortalHub({
           id: `ref-${Date.now()}`,
           learnerName: leadName.trim(),
           courseTitle: course.title,
-          institutionName: inst?.shortName || 'Trường đối tác',
+          institutionName: inst?.shortName || (isEn ? 'Partner institution' : 'Trường đối tác'),
           tuitionVnd: course.tuitionVnd,
           commissionVnd,
           status: 'Đã nhập học',
-          referredAt: new Date().toLocaleDateString('vi-VN'),
+          referredAt: new Date().toLocaleDateString(isEn ? 'en-GB' : 'vi-VN'),
         },
         ...profile.referrals,
       ],
@@ -161,7 +175,11 @@ export default function AffiliatePortalHub({
 
   const handleRequestPayout = () => {
     if (availableBalanceVnd < 200000) {
-      setPayoutNotice('Số dư khả dụng tối thiểu để rút hoa hồng là 200.000đ.');
+      setPayoutNotice(
+        isEn
+          ? 'Minimum available balance for a payout request is VND 200,000.'
+          : 'Số dư khả dụng tối thiểu để rút hoa hồng là 200.000đ.'
+      );
       return;
     }
     onUpdateProfile({
@@ -172,38 +190,45 @@ export default function AffiliatePortalHub({
           amountVnd: availableBalanceVnd,
           bankInfo: profile.bankAccount,
           status: 'Đang xử lý',
-          requestedAt: new Date().toLocaleDateString('vi-VN'),
+          requestedAt: new Date().toLocaleDateString(isEn ? 'en-GB' : 'vi-VN'),
         },
         ...profile.payouts,
       ],
     });
     setPayoutNotice(
-      `Đã tạo lệnh đối soát rút ${formatVnd(availableBalanceVnd)} về tài khoản ${profile.bankAccount}.`
+      isEn
+        ? `Simulated payout request recorded for ${formatVndByLocale(availableBalanceVnd, lang)} to ${profile.bankAccount}. Live payouts are locked in v16.0.0-rc1.`
+        : `Đã tạo lệnh đối soát mô phỏng rút ${formatVndByLocale(availableBalanceVnd, lang)} về ${profile.bankAccount}. Chi trả thật đang khóa trong v16.0.0-rc1.`
     );
   };
 
   return (
     <section className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-6">
       <div className="editorial-panel rounded-xl overflow-hidden">
-        {/* Header */}
         <div className="p-5 sm:p-6 border-b border-[#E2E8F0] bg-white flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div className="max-w-2xl">
             <p className="text-[11px] font-semibold uppercase tracking-widest text-[#0B3B8C] flex items-center gap-1.5">
               <Share2 className="w-3.5 h-3.5 text-[#DC2626]" />
-              Cổng Cộng tác viên Tuyển sinh (Affiliate Portal)
+              {isEn
+                ? 'Admissions Affiliate Portal (Demo Mode)'
+                : 'Cổng Cộng tác viên Tuyển sinh (Chế độ mô phỏng)'}
             </p>
             <h2 className="font-serif text-xl sm:text-2xl font-bold text-[#0F172A] mt-1 text-balance">
-              Chia sẻ khóa học uy tín &amp; nhận hoa hồng giới thiệu minh bạch 5%–10%
+              {isEn
+                ? 'Share verified courses & track transparent 5%–10% commission tiers'
+                : 'Chia sẻ khóa học uy tín & nhận hoa hồng giới thiệu minh bạch 5%–10%'}
             </h2>
             <p className="text-xs sm:text-sm text-[#475569] mt-1.5 leading-relaxed">
-              Dành cho cựu học viên, sinh viên, chuyên viên nhân sự và nhà sáng tạo nội dung giáo dục: tạo link giới thiệu gắn mã cá nhân, theo dõi học viên ghi danh theo thời gian thực và đối soát tự động.
+              {isEn
+                ? 'For alumni, students, HR specialists, and education creators: generate personal referral links and preview commission reconciliation. Real payouts are locked off until commercial launch.'
+                : 'Dành cho cựu học viên, sinh viên, chuyên viên nhân sự và nhà sáng tạo nội dung giáo dục: tạo link giới thiệu gắn mã cá nhân và xem trước quy trình đối soát. Chi trả thật đang khóa cho tới khi mở thương mại.'}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-4 shrink-0 border-t lg:border-t-0 pt-3 lg:pt-0 border-[#E2E8F0] tabular-nums">
             <div>
               <div className="text-[11px] uppercase tracking-wider text-[#64748B]">
-                Hạng CTV · Hoa hồng
+                {isEn ? 'Tier · Rate' : 'Hạng CTV · Hoa hồng'}
               </div>
               <div className="font-serif text-xl font-bold text-[#0B3B8C]">
                 {tierInfo.name} ({Math.round(tierInfo.rate * 100)}%)
@@ -212,66 +237,66 @@ export default function AffiliatePortalHub({
             <div className="h-8 w-px bg-[#E2E8F0]" />
             <div>
               <div className="text-[11px] uppercase tracking-wider text-[#64748B]">
-                Số dư khả dụng
+                {isEn ? 'Simulated balance' : 'Số dư mô phỏng'}
               </div>
               <div className="font-serif text-xl font-bold text-[#DC2626]">
-                {formatVnd(availableBalanceVnd)}
+                {formatVndByLocale(availableBalanceVnd, lang)}
               </div>
             </div>
           </div>
         </div>
 
-        {/* 4 Clean KPI Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#E2E8F0] bg-[#F8FAFC] border-b border-[#E2E8F0] tabular-nums">
           <div className="p-4">
             <div className="text-[11px] uppercase tracking-wider text-[#64748B]">
-              Mã CTV cá nhân
+              {isEn ? 'Personal code' : 'Mã CTV cá nhân'}
             </div>
             <div className="mt-1 flex items-center justify-between gap-2">
-              <span className="font-mono text-sm font-bold text-[#0B3B8C]">
-                {profile.code}
-              </span>
+              <span className="font-mono text-sm font-bold text-[#0B3B8C]">{profile.code}</span>
               <button
                 type="button"
                 onClick={() => setEditingCode((v) => !v)}
                 className="text-[11px] font-semibold text-[#DC2626] hover:underline cursor-pointer"
               >
-                {editingCode ? 'Đóng' : 'Tùy chỉnh'}
+                {editingCode ? (isEn ? 'Close' : 'Đóng') : isEn ? 'Edit' : 'Tùy chỉnh'}
               </button>
             </div>
           </div>
           <div className="p-4">
             <div className="text-[11px] uppercase tracking-wider text-[#64748B]">
-              Lượt nhấn link giới thiệu
+              {isEn ? 'Referral clicks' : 'Lượt nhấn link giới thiệu'}
             </div>
             <div className="font-serif text-xl font-bold text-[#0F172A] mt-0.5">
-              {profile.clicks.toLocaleString('vi-VN')}
+              {profile.clicks.toLocaleString(isEn ? 'en-US' : 'vi-VN')}
             </div>
           </div>
           <div className="p-4">
             <div className="text-[11px] uppercase tracking-wider text-[#64748B]">
-              Học viên đã nhập học
+              {isEn ? 'Enrolled learners' : 'Học viên đã nhập học'}
             </div>
             <div className="font-serif text-xl font-bold text-[#0B3B8C] mt-0.5">
               {enrolledCount}{' '}
               <span className="font-sans text-xs font-normal text-[#64748B]">
                 {tierInfo.nextTarget
-                  ? `(còn ${tierInfo.nextTarget} để lên hạng)`
+                  ? isEn
+                    ? `(${tierInfo.nextTarget} more to upgrade)`
+                    : `(còn ${tierInfo.nextTarget} để lên hạng)`
+                  : isEn
+                  ? '(Top tier)'
                   : '(Hạng cao nhất)'}
               </span>
             </div>
           </div>
           <div className="p-4">
             <div className="text-[11px] uppercase tracking-wider text-[#64748B]">
-              Hoa hồng chờ đối soát
+              {isEn ? 'Pending commission' : 'Hoa hồng chờ đối soát'}
             </div>
             <div className="font-serif text-xl font-bold text-[#0F172A] mt-0.5">
-              {formatVnd(pendingCommissionVnd)}
+              {formatVndByLocale(pendingCommissionVnd, lang)}
             </div>
           </div>
         </div>
 
-        {/* Inline Edit Code & Bank Info */}
         {editingCode && (
           <form
             onSubmit={handleSaveProfileMeta}
@@ -279,7 +304,7 @@ export default function AffiliatePortalHub({
           >
             <div className="md:col-span-4">
               <label className="block text-xs font-semibold text-[#0B3B8C] mb-1">
-                Mã CTV riêng (in hoa, không dấu)
+                {isEn ? 'Custom affiliate code (A–Z, 0–9)' : 'Mã CTV riêng (in hoa, không dấu)'}
               </label>
               <input
                 type="text"
@@ -290,7 +315,7 @@ export default function AffiliatePortalHub({
             </div>
             <div className="md:col-span-6">
               <label className="block text-xs font-semibold text-[#0B3B8C] mb-1">
-                Tài khoản ngân hàng nhận hoa hồng
+                {isEn ? 'Receiving bank account' : 'Tài khoản ngân hàng nhận hoa hồng'}
               </label>
               <input
                 type="text"
@@ -304,21 +329,21 @@ export default function AffiliatePortalHub({
                 type="submit"
                 className="w-full h-10 px-3 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#092C6B] rounded-lg cursor-pointer"
               >
-                Lưu cấu hình
+                {isEn ? 'Save' : 'Lưu cấu hình'}
               </button>
             </div>
           </form>
         )}
 
         <div className="p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left 7 cols: Referral Link Generator + Referral Table */}
           <div className="lg:col-span-7 space-y-5">
-            {/* Link Generator */}
             <div className="p-4 sm:p-5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-[#0B3B8C] flex items-center gap-1.5">
                   <Link2 className="w-4 h-4" />
-                  Trình tạo Link Giới thiệu gắn mã {profile.code}
+                  {isEn
+                    ? `Referral link generator (${profile.code})`
+                    : `Trình tạo Link Giới thiệu gắn mã ${profile.code}`}
                 </h3>
 
                 <div className="flex items-center gap-1 p-0.5 bg-white border border-[#E2E8F0] rounded-md text-xs">
@@ -326,44 +351,39 @@ export default function AffiliatePortalHub({
                     type="button"
                     onClick={() => setLinkMode('course')}
                     className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
-                      linkMode === 'course'
-                        ? 'bg-[#0B3B8C] text-white'
-                        : 'text-[#475569]'
+                      linkMode === 'course' ? 'bg-[#0B3B8C] text-white' : 'text-[#475569]'
                     }`}
                   >
-                    Theo Khóa học
+                    {isEn ? 'By course' : 'Theo Khóa học'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setLinkMode('school')}
                     className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
-                      linkMode === 'school'
-                        ? 'bg-[#0B3B8C] text-white'
-                        : 'text-[#475569]'
+                      linkMode === 'school' ? 'bg-[#0B3B8C] text-white' : 'text-[#475569]'
                     }`}
                   >
-                    Theo Hồ sơ Trường
+                    {isEn ? 'By institution' : 'Theo Hồ sơ Trường'}
                   </button>
                 </div>
               </div>
 
               {linkMode === 'course' ? (
                 <select
-                  aria-label="Chọn khóa học tạo link giới thiệu"
+                  aria-label={isEn ? 'Select course for referral link' : 'Chọn khóa học tạo link giới thiệu'}
                   value={selectedCourseId}
                   onChange={(e) => setSelectedCourseId(e.target.value)}
                   className="w-full h-11 px-3 text-sm bg-white border border-[#CBD5E1] rounded-lg text-[#0F172A] cursor-pointer"
                 >
                   {courses.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.title} ({formatVnd(c.tuitionVnd)} · Hoa hồng ~
-                      {formatVnd(Math.round(c.tuitionVnd * tierInfo.rate))})
+                      {c.title} ({formatVndByLocale(c.tuitionVnd, lang)} · ~{formatVndByLocale(Math.round(c.tuitionVnd * tierInfo.rate), lang)})
                     </option>
                   ))}
                 </select>
               ) : (
                 <select
-                  aria-label="Chọn trường tạo link giới thiệu"
+                  aria-label={isEn ? 'Select institution for referral link' : 'Chọn trường tạo link giới thiệu'}
                   value={selectedSchoolId}
                   onChange={(e) => setSelectedSchoolId(e.target.value)}
                   className="w-full h-11 px-3 text-sm bg-white border border-[#CBD5E1] rounded-lg text-[#0F172A] cursor-pointer"
@@ -381,7 +401,7 @@ export default function AffiliatePortalHub({
                   type="text"
                   readOnly
                   value={generatedLink}
-                  aria-label="Đường dẫn giới thiệu cá nhân"
+                  aria-label={isEn ? 'Personal referral URL' : 'Đường dẫn giới thiệu cá nhân'}
                   className="flex-1 h-10 px-3 text-xs font-mono bg-white border border-[#CBD5E1] rounded-lg text-[#0F172A]"
                 />
                 <button
@@ -392,23 +412,24 @@ export default function AffiliatePortalHub({
                   {copiedLink ? (
                     <>
                       <Check className="w-3.5 h-3.5" />
-                      Đã sao chép link
+                      {isEn ? 'Copied' : 'Đã sao chép link'}
                     </>
                   ) : (
                     <>
                       <Copy className="w-3.5 h-3.5" />
-                      Sao chép Link CTV
+                      {isEn ? 'Copy link' : 'Sao chép Link CTV'}
                     </>
                   )}
                 </button>
               </div>
             </div>
 
-            {/* Referral Records */}
             <div>
               <h3 className="font-serif text-base sm:text-lg font-bold text-[#0F172A] mb-3 flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-[#0B3B8C]" />
-                Lịch sử học viên ghi danh qua mã của bạn ({profile.referrals.length})
+                {isEn
+                  ? `Referral enrollment history (${profile.referrals.length})`
+                  : `Lịch sử học viên ghi danh qua mã của bạn (${profile.referrals.length})`}
               </h3>
               <div className="border border-[#E2E8F0] rounded-xl overflow-hidden bg-white divide-y divide-[#E2E8F0]">
                 {profile.referrals.map((ref) => (
@@ -428,7 +449,7 @@ export default function AffiliatePortalHub({
 
                     <div className="flex sm:flex-col items-center sm:items-end justify-between gap-1 shrink-0 tabular-nums">
                       <span className="font-mono font-bold text-[#0B3B8C]">
-                        +{formatVnd(ref.commissionVnd)}
+                        +{formatVndByLocale(ref.commissionVnd, lang)}
                       </span>
                       <span
                         className={`text-[11px] font-semibold ${
@@ -448,19 +469,19 @@ export default function AffiliatePortalHub({
             </div>
           </div>
 
-          {/* Right 5 cols: Log Direct Referral + Commission Payout */}
           <div className="lg:col-span-5 space-y-5">
-            {/* Quick Lead Referral Registration */}
             <form
               onSubmit={handleAddReferralLead}
               className="p-5 bg-white border border-[#E2E8F0] border-t-2 border-t-[#0B3B8C] rounded-xl space-y-3"
             >
               <h3 className="font-serif text-base sm:text-lg font-bold text-[#0F172A] flex items-center gap-2">
                 <UserPlus className="w-4 h-4 text-[#0B3B8C]" />
-                Ghi nhận học viên giới thiệu trực tiếp
+                {isEn ? 'Log a direct referral (demo)' : 'Ghi nhận học viên giới thiệu trực tiếp'}
               </h3>
               <p className="text-xs text-[#64748B]">
-                Nhập tên học viên bạn vừa tư vấn trực tiếp để gắn vào mã {profile.code} và tính ngay mức hoa hồng {Math.round(tierInfo.rate * 100)}%.
+                {isEn
+                  ? `Enter a learner name to attach code ${profile.code} and preview the ${Math.round(tierInfo.rate * 100)}% commission estimate.`
+                  : `Nhập tên học viên bạn vừa tư vấn trực tiếp để gắn vào mã ${profile.code} và tính ngay mức hoa hồng ${Math.round(tierInfo.rate * 100)}%.`}
               </p>
 
               <input
@@ -468,19 +489,19 @@ export default function AffiliatePortalHub({
                 required
                 value={leadName}
                 onChange={(e) => setLeadName(e.target.value)}
-                placeholder="Họ và tên học viên được giới thiệu"
+                placeholder={isEn ? 'Referred learner full name' : 'Họ và tên học viên được giới thiệu'}
                 className="w-full h-10 px-3 text-xs bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#0B3B8C] focus:bg-white"
               />
 
               <select
-                aria-label="Chọn khóa học học viên đăng ký"
+                aria-label={isEn ? 'Select course' : 'Chọn khóa học học viên đăng ký'}
                 value={leadCourseId}
                 onChange={(e) => setLeadCourseId(e.target.value)}
                 className="w-full h-10 px-3 text-xs bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#0B3B8C] focus:bg-white cursor-pointer"
               >
                 {courses.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.title} ({formatVnd(c.tuitionVnd)})
+                    {c.title} ({formatVndByLocale(c.tuitionVnd, lang)})
                   </option>
                 ))}
               </select>
@@ -490,24 +511,24 @@ export default function AffiliatePortalHub({
                 className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-[#092C6B] rounded-lg transition-colors cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                Ghi nhận &amp; cộng hoa hồng
+                {isEn ? 'Record & estimate commission' : 'Ghi nhận & cộng hoa hồng'}
               </button>
             </form>
 
-            {/* Payout Panel */}
             <div className="p-5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-3.5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-serif text-base font-bold text-[#0F172A] flex items-center gap-1.5">
                   <Wallet className="w-4 h-4 text-[#DC2626]" />
-                  Đối soát &amp; Rút hoa hồng
+                  {isEn ? 'Reconciliation & Payout (Demo)' : 'Đối soát & Rút hoa hồng'}
                 </h3>
                 <span className="font-mono text-sm font-bold text-[#DC2626] tabular-nums">
-                  {formatVnd(availableBalanceVnd)}
+                  {formatVndByLocale(availableBalanceVnd, lang)}
                 </span>
               </div>
 
               <p className="text-xs text-[#475569]">
-                Tài khoản nhận: <strong className="text-[#0F172A]">{profile.bankAccount}</strong>
+                {isEn ? 'Receiving account:' : 'Tài khoản nhận:'}{' '}
+                <strong className="text-[#0F172A]">{profile.bankAccount}</strong>
               </p>
 
               {payoutNotice && (
@@ -521,13 +542,13 @@ export default function AffiliatePortalHub({
                 onClick={handleRequestPayout}
                 className="w-full min-h-[40px] px-4 text-xs font-semibold text-[#0B3B8C] bg-white hover:bg-[#EEF4FF] border border-[#0B3B8C] rounded-lg transition-colors cursor-pointer"
               >
-                Tạo lệnh rút hoa hồng về ngân hàng
+                {isEn ? 'Simulate payout request' : 'Tạo lệnh rút hoa hồng (mô phỏng)'}
               </button>
 
               {profile.payouts.length > 0 && (
                 <div className="pt-2 border-t border-[#E2E8F0] space-y-2">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
-                    Lịch sử chi trả ({profile.payouts.length})
+                    {isEn ? `Payout history (${profile.payouts.length})` : `Lịch sử chi trả (${profile.payouts.length})`}
                   </p>
                   {profile.payouts.slice(0, 3).map((p) => (
                     <div
@@ -536,7 +557,7 @@ export default function AffiliatePortalHub({
                     >
                       <div>
                         <span className="font-semibold text-[#0F172A]">
-                          {formatVnd(p.amountVnd)}
+                          {formatVndByLocale(p.amountVnd, lang)}
                         </span>
                         <span className="text-[#64748B] ml-1.5">· {p.requestedAt}</span>
                       </div>

@@ -21,12 +21,11 @@ import { sanitizeNaturalSearchResult } from '../utils/naturalSearchParser';
 import { checkPlanEntitlement } from '../utils/partnerPlans';
 import {
   buildSystemReadinessReport,
-  isLivePaymentsEnabled,
-  verifyPayosWebhookSignature,
+  processHardenedPayosWebhook,
   type PayosWebhookPayload,
 } from './providerInterfaces';
 
-export const APP_RELEASE_TAG = 'v15.0.0-rc1';
+export const APP_RELEASE_TAG = 'v16.0.0-rc1';
 
 export type ServerLocale = 'vi' | 'en';
 
@@ -381,14 +380,18 @@ export function handleHealthCheck(
     body: {
       status: 'ok',
       version: APP_RELEASE_TAG,
-      pilotStage: 'production_readiness_candidate',
+      pilotStage: 'pre_commercial_rc',
       environment: process.env.VITE_APP_ENV?.trim() || process.env.NODE_ENV || 'development',
       source,
       requestId: reqId,
       serverNowIso: new Date().toISOString(),
       timezone: 'Asia/Ho_Chi_Minh',
       aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
-      livePaymentsEnabled: isLivePaymentsEnabled(),
+      livePaymentsEnabled:
+        process.env.LIVE_PAYMENTS_ENABLED?.trim().toLowerCase() === 'true' &&
+        Boolean(process.env.PAYOS_CLIENT_ID?.trim()) &&
+        Boolean(process.env.PAYOS_API_KEY?.trim()) &&
+        Boolean(process.env.PAYOS_CHECKSUM_KEY?.trim()),
       rateLimiterMode: getRateLimiterMode(),
       rateLimiterRuntimeStatus: getRedisRuntimeStatus(),
       uptimeSec: typeof process !== 'undefined' && typeof process.uptime === 'function'
@@ -421,45 +424,18 @@ export function handleSystemReadiness(
 }
 
 /**
- * PayOS webhook endpoint (strictly disabled while live payments are locked off).
- * Never trusts browser-reported payment success; always verifies HMAC-SHA256 signature.
+ * Hardened PayOS webhook endpoint (V16.0).
+ * Strictly locked OFF (503 PAYMENTS_DISABLED) unless LIVE_PAYMENTS_ENABLED === 'true'
+ * AND all 3 PayOS keys exist. Enforces constant-time HMAC-SHA256, idempotency,
+ * orderCode/amount validation, monotonic anti out-of-order guards, and non-PII audit log.
  */
 export function handlePayosWebhook(rawBody: unknown): HandlerResult {
   const body = parseJsonBody(rawBody) as PayosWebhookPayload;
-  if (!isLivePaymentsEnabled()) {
-    return {
-      status: 503,
-      headers: { 'Cache-Control': 'no-store' },
-      body: {
-        accepted: false,
-        errorCode: 'PAYMENTS_DISABLED',
-        error: 'Live payments are strictly locked off until owner approval and production configuration.',
-      },
-    };
-  }
-  const checksumKey = process.env.PAYOS_CHECKSUM_KEY?.trim() || '';
-  const verified = verifyPayosWebhookSignature(body, checksumKey);
-  if (!verified.valid) {
-    return {
-      status: 401,
-      headers: { 'Cache-Control': 'no-store' },
-      body: {
-        accepted: false,
-        errorCode: 'INVALID_WEBHOOK_SIGNATURE',
-        reason: verified.reason,
-      },
-    };
-  }
-  const orderCode = Number((body.data as Record<string, unknown> | undefined)?.orderCode);
+  const result = processHardenedPayosWebhook(body);
   return {
-    status: 200,
+    status: result.httpStatus,
     headers: { 'Cache-Control': 'no-store' },
-    body: {
-      accepted: true,
-      orderCode: Number.isFinite(orderCode) ? orderCode : null,
-      verifiedAtIso: new Date().toISOString(),
-      reconciliationPending: true,
-    },
+    body: result.body,
   };
 }
 

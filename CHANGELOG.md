@@ -1,5 +1,24 @@
 # Changelog — Học Hành Asia
 
+## `v16.0.0-rc1` (2026-12-27) — Total Completion, Hardened PayOS Webhook & 17-Point Production Control Center
+
+### P0 — Version Sync, Hardened PayOS Engine & 17-Point Readiness Dashboard
+- Synchronized version to **`v16.0.0-rc1`** (`package.json` `16.0.0-rc.1`, `src/data/appVersion.ts`, `APP_RELEASE_TAG`, `/api/health` with `pilotStage: 'pre_commercial_rc'`, `/api/system/readiness`, `/api/v6/taxonomy`, Playwright E2E, and unit tests).
+- Upgraded **`src/server/providerInterfaces.ts`** with **`processHardenedPayosWebhook()`**: master lock (`503 PAYMENTS_DISABLED`), constant-time HMAC-SHA256 (`crypto.timingSafeEqual`, `401 INVALID_WEBHOOK_SIGNATURE`), `orderCode`/amount validation (`400`), optional `expectedAmountVnd` reconciliation (`409 AMOUNT_MISMATCH`), bounded idempotency ledger (`MAX_LEDGER_ENTRIES = 5_000`, `200 DUPLICATE_IGNORED`), monotonic anti out-of-order state transition guard (`PENDING: 0`, `CANCELLED/EXPIRED: 1`, `PAID: 2`, `200 OUT_OF_ORDER_IGNORED`), and non-PII structured audit log (`getPaymentAuditLogSummary`).
+- Expanded `buildSystemReadinessReport` and `PilotOperationsPanel.tsx` to a **17-checkpoint Production Control Center** using standardized statuses **`READY / NOT_CONFIGURED / DEGRADED / FAILED / UNVERIFIED`**, live `summaryCounts`, `webhookAuditCount`, and formula-injection-safe CSV export (`csvSafeCell`).
+- Upgraded **`.env.example`** classifying every variable with `[REQUIRED]`, `[OPTIONAL]`, `[DEMO]`, `[STAGING]`, `[PRODUCTION]`, `[PUBLIC]`, and `[SERVER-ONLY]`.
+
+### P0 — Bilingual Localization Progress & Bug Fixes
+- Rewrote **`B2BTrainingHub.tsx`**, **`AffiliatePortalHub.tsx`**, and **`SchoolSubpage.tsx`** for full bilingual VI/EN UI using `useLanguage()` and `formatVndByLocale()`.
+- Fixed **`SchoolSubpage.tsx`** badge honesty bug (`institution.verified !== false` → `institution.verified === true`) so unverified/reference listings no longer display a false verified badge, fixed `estimateCommuteText(distanceKm, false, lang)` signature, and normalized share links to `/truong/:id`.
+- `bun run audit:i18n` stayed strict (**25/25 namespaces, 470 keys, 0 errors**); Category E reduced **`2,400 → 2,269` (`-131` lines in V16; `-359` lines since V14)**.
+
+### P0 — Tests, Verification & V16 Deliverables
+- `tests/catalogAndGuards.test.ts` expanded to **`40 / 40 PASS`** (`2.53s`), including 9-case V16 PayOS hardened webhook test.
+- `tests/e2e/app.spec.ts` updated to `V16.0` (`8` tests listed; Chromium unavailable in container).
+- `bun run build`: **`1.41s`** (`1787` modules); `tsc --noEmit`: **`0` errors**; `eslint firestore.rules`: exit `0`; `firestore.rules.test.ts`: `1 PASS / 1 SKIP` (`NO_JAVA`).
+- Updated/added V16 documentation: `CHANGELOG.md`, `LANGUAGE_AUDIT_REPORT.md`, `I18N_TEST_REPORT.md`, `E2E_TEST_REPORT.md`, `V16_COMPLETION_REPORT.md`, `PRODUCTION_READINESS_REPORT.md`, `SECURITY_AUDIT_REPORT.md`, `SERVICE_SETUP_GUIDE.md`, `GO_LIVE_CHECKLIST.md`, `MASTER_DATA_DICTIONARY.md`.
+
 ## `v15.0.0-rc1` (2026-12-26) — Full System Completion & Production Readiness Candidate
 
 ### P0 — Version Sync, Provider Interfaces & Locked PayOS Webhook

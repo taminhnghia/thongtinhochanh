@@ -13,7 +13,8 @@ import {
   B2B_TRAINING_TOPICS,
 } from '../data/ecosystemData';
 import { B2BTrainingRequest } from '../types/education';
-import { formatVnd } from '../utils/distance';
+import { useLanguage } from '../i18n/LanguageContext';
+import { formatVndByLocale } from '../i18n/formatters';
 
 interface B2BTrainingHubProps {
   requests: B2BTrainingRequest[];
@@ -23,23 +24,31 @@ interface B2BTrainingHubProps {
 
 const FORMAT_OPTIONS: {
   label: B2BTrainingRequest['format'];
+  labelEn: string;
   multiplier: number;
-  note: string;
+  noteVi: string;
+  noteEn: string;
 }[] = [
   {
     label: 'Tại doanh nghiệp (In-house)',
+    labelEn: 'On-site (In-house)',
     multiplier: 1.0,
-    note: 'Giảng viên giảng dạy trực tiếp tại văn phòng công ty',
+    noteVi: 'Giảng viên giảng dạy trực tiếp tại văn phòng công ty',
+    noteEn: 'Instructors deliver sessions directly at your office',
   },
   {
     label: 'Trực tuyến tương tác (Online Live)',
+    labelEn: 'Live Online Cohort',
     multiplier: 0.82,
-    note: 'Tiết kiệm chi phí hội trường, linh hoạt nhiều chi nhánh',
+    noteVi: 'Tiết kiệm chi phí hội trường, linh hoạt nhiều chi nhánh',
+    noteEn: 'Lower venue cost and flexible multi-branch access',
   },
   {
     label: 'Kết hợp (Hybrid)',
+    labelEn: 'Hybrid Delivery',
     multiplier: 0.92,
-    note: '50% thực hành trực tiếp + 50% cố vấn dự án trực tuyến',
+    noteVi: '50% thực hành trực tiếp + 50% cố vấn dự án trực tuyến',
+    noteEn: '50% hands-on workshop + 50% live online mentoring',
   },
 ];
 
@@ -48,6 +57,8 @@ export default function B2BTrainingHub({
   onSubmitRequest,
   onOpenSchoolSubpage,
 }: B2BTrainingHubProps) {
+  const { lang } = useLanguage();
+  const isEn = lang === 'en';
   const [topicId, setTopicId] = useState(B2B_TRAINING_TOPICS[0].id);
   const [headcount, setHeadcount] = useState(25);
   const [durationDays, setDurationDays] = useState(B2B_TRAINING_TOPICS[0].recommendedDays);
@@ -59,7 +70,6 @@ export default function B2BTrainingHub({
     'hcmus-csc',
   ]);
 
-  // RFP submission form
   const [companyName, setCompanyName] = useState('');
   const [contactName, setContactName] = useState('');
   const [phone, setPhone] = useState('');
@@ -92,7 +102,7 @@ export default function B2BTrainingHub({
         formatMeta.multiplier;
       const materialsFee =
         selectedTopic.perHeadMaterialVnd * headcount * durationDays * 0.65;
-      const totalVnd = Math.round((instructionFee + materialsFee) * volumeDiscount / 100000) * 100000;
+      const totalVnd = Math.round(((instructionFee + materialsFee) * volumeDiscount) / 100000) * 100000;
       const perHeadVnd = Math.round(totalVnd / Math.max(1, headcount) / 10000) * 10000;
 
       return {
@@ -148,12 +158,14 @@ export default function B2BTrainingHub({
       estimatedTotalVnd: avgEstimatedVnd,
       note: note.trim(),
       status: 'Mới tiếp nhận',
-      createdAt: new Date().toLocaleDateString('vi-VN'),
+      createdAt: new Date().toLocaleDateString(isEn ? 'en-GB' : 'vi-VN'),
     };
 
     onSubmitRequest(newReq);
     setSubmittedNotice(
-      `Đã gửi yêu cầu báo giá chính thức tới ${pickedNames.join(', ')} cho ${companyName.trim()}. Bộ phận Đào tạo Doanh nghiệp sẽ gửi đề cương chi tiết trong 4 giờ làm việc.`
+      isEn
+        ? `Quote request saved locally for ${pickedNames.join(', ')} (${companyName.trim()}). Live partner delivery requires connected mode.`
+        : `Đã lưu yêu cầu báo giá dự thảo tới ${pickedNames.join(', ')} cho ${companyName.trim()}. Gửi thật tới đối tác cần chế độ đã kết nối.`
     );
     setCompanyName('');
     setContactName('');
@@ -165,50 +177,55 @@ export default function B2BTrainingHub({
   return (
     <section className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-6">
       <div className="editorial-panel rounded-xl overflow-hidden">
-        {/* Header */}
         <div className="p-5 sm:p-6 border-b border-[#E2E8F0] bg-white flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div className="max-w-2xl">
             <p className="text-[11px] font-semibold uppercase tracking-widest text-[#0B3B8C] flex items-center gap-1.5">
               <Building2 className="w-3.5 h-3.5 text-[#DC2626]" />
-              Đào tạo Doanh nghiệp (B2B In-house) &amp; Báo giá Tự động
+              {isEn
+                ? 'Corporate Training (B2B In-house) & Quote Estimator'
+                : 'Đào tạo Doanh nghiệp (B2B In-house) & Báo giá Tự động'}
             </p>
             <h2 className="font-serif text-xl sm:text-2xl font-bold text-[#0F172A] mt-1 text-balance">
-              Ước tính ngân sách đào tạo đội ngũ &amp; so sánh báo giá nhiều trường cùng lúc
+              {isEn
+                ? 'Estimate team training budgets & compare multi-institution quotes'
+                : 'Ước tính ngân sách đào tạo đội ngũ & so sánh báo giá nhiều trường cùng lúc'}
             </h2>
             <p className="text-xs sm:text-sm text-[#475569] mt-1.5 leading-relaxed">
-              Dành cho phòng Nhân sự (HR/L&amp;D) và Ban Giám đốc: cấu hình quy mô nhân sự, so sánh chi phí đầu người minh bạch và gửi yêu cầu thiết kế chương trình riêng chỉ trong 1 phút.
+              {isEn
+                ? 'Built for HR/L&D teams and leadership: configure headcount, review estimated cost per learner, and prepare a custom RFP in one minute. Figures are reference estimates only.'
+                : 'Dành cho phòng Nhân sự (HR/L&D) và Ban Giám đốc: cấu hình quy mô nhân sự, xem chi phí ước tính đầu người và chuẩn bị yêu cầu thiết kế chương trình riêng trong 1 phút. Số liệu chỉ mang tính tham khảo.'}
             </p>
           </div>
 
           <div className="text-left lg:text-right tabular-nums shrink-0 border-t lg:border-t-0 pt-3 lg:pt-0 border-[#E2E8F0]">
             <div className="text-[11px] uppercase tracking-wider text-[#64748B]">
-              Ngân sách ước tính trung bình
+              {isEn ? 'Estimated average budget' : 'Ngân sách ước tính trung bình'}
             </div>
             <div className="font-serif text-2xl sm:text-3xl font-bold text-[#0B3B8C]">
-              {formatVnd(avgEstimatedVnd)}
+              {formatVndByLocale(avgEstimatedVnd, lang)}
             </div>
             <div className="text-xs text-[#DC2626] font-medium">
-              ~{formatVnd(Math.round(avgEstimatedVnd / headcount))} / nhân sự
-              {volumeDiscount < 1 ? ` · Đã giảm ${Math.round((1 - volumeDiscount) * 100)}% nhóm lớn` : ''}
+              ~{formatVndByLocale(Math.round(avgEstimatedVnd / headcount), lang)} / {isEn ? 'learner' : 'nhân sự'}
+              {volumeDiscount < 1
+                ? isEn
+                  ? ` · ${Math.round((1 - volumeDiscount) * 100)}% group discount`
+                  : ` · Đã giảm ${Math.round((1 - volumeDiscount) * 100)}% nhóm lớn`
+                : ''}
             </div>
           </div>
         </div>
 
         <div className="p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left 7 cols: Interactive Configurator + Multi-School Comparison */}
           <div className="lg:col-span-7 space-y-5">
             <div className="p-4 sm:p-5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-4">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#0B3B8C]">
                 <Calculator className="w-4 h-4" />
-                1. Cấu hình nhu cầu đào tạo
+                {isEn ? '1. Configure training requirements' : '1. Cấu hình nhu cầu đào tạo'}
               </div>
 
               <div>
-                <label
-                  htmlFor="b2b-topic"
-                  className="block text-xs font-semibold text-[#0F172A] mb-1.5"
-                >
-                  Chuyên đề đào tạo trọng tâm
+                <label htmlFor="b2b-topic" className="block text-xs font-semibold text-[#0F172A] mb-1.5">
+                  {isEn ? 'Core training topic' : 'Chuyên đề đào tạo trọng tâm'}
                 </label>
                 <select
                   id="b2b-topic"
@@ -233,10 +250,10 @@ export default function B2BTrainingHub({
                 <div>
                   <div className="flex items-center justify-between text-xs mb-1.5">
                     <label htmlFor="b2b-headcount" className="font-semibold text-[#0F172A]">
-                      Quy mô nhân sự tham gia
+                      {isEn ? 'Team headcount' : 'Quy mô nhân sự tham gia'}
                     </label>
                     <span className="font-mono font-bold text-[#0B3B8C] tabular-nums">
-                      {headcount} người
+                      {headcount} {isEn ? 'staff' : 'người'}
                     </span>
                   </div>
                   <input
@@ -260,10 +277,10 @@ export default function B2BTrainingHub({
                 <div>
                   <div className="flex items-center justify-between text-xs mb-1.5">
                     <label htmlFor="b2b-days" className="font-semibold text-[#0F172A]">
-                      Thời lượng chương trình
+                      {isEn ? 'Program duration' : 'Thời lượng chương trình'}
                     </label>
                     <span className="font-mono font-bold text-[#0B3B8C] tabular-nums">
-                      {durationDays} ngày ({durationDays * 6} giờ)
+                      {durationDays} {isEn ? 'days' : 'ngày'} ({durationDays * 6}h)
                     </span>
                   </div>
                   <input
@@ -277,16 +294,16 @@ export default function B2BTrainingHub({
                     className="w-full accent-[#0B3B8C] cursor-pointer"
                   />
                   <div className="flex justify-between text-[11px] text-[#64748B] tabular-nums mt-0.5">
-                    <span>2 ngày</span>
-                    <span>4 ngày</span>
-                    <span>6 ngày</span>
+                    <span>{isEn ? '2 days' : '2 ngày'}</span>
+                    <span>{isEn ? '4 days' : '4 ngày'}</span>
+                    <span>{isEn ? '6 days' : '6 ngày'}</span>
                   </div>
                 </div>
               </div>
 
               <div>
                 <span className="block text-xs font-semibold text-[#0F172A] mb-1.5">
-                  Hình thức tổ chức
+                  {isEn ? 'Delivery format' : 'Hình thức tổ chức'}
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {FORMAT_OPTIONS.map((opt) => {
@@ -303,10 +320,10 @@ export default function B2BTrainingHub({
                         }`}
                       >
                         <div className="text-xs font-semibold leading-snug">
-                          {opt.label}
+                          {isEn ? opt.labelEn : opt.label}
                         </div>
                         <div className="text-[11px] text-[#64748B] mt-0.5">
-                          {opt.note}
+                          {isEn ? opt.noteEn : opt.noteVi}
                         </div>
                       </button>
                     );
@@ -314,10 +331,9 @@ export default function B2BTrainingHub({
                 </div>
               </div>
 
-              {/* Deliverables summary */}
               <div className="pt-3 border-t border-[#E2E8F0]">
                 <p className="text-xs font-semibold text-[#0F172A] mb-2">
-                  Đầu ra cam kết trong gói đào tạo:
+                  {isEn ? 'Expected deliverables:' : 'Đầu ra cam kết trong gói đào tạo:'}
                 </p>
                 <ul className="space-y-1.5 text-xs text-[#334155]">
                   {selectedTopic.deliverables.map((item) => (
@@ -330,14 +346,13 @@ export default function B2BTrainingHub({
               </div>
             </div>
 
-            {/* Multi-School Auto Quote Comparison */}
             <div>
               <div className="flex items-baseline justify-between gap-2 mb-3">
                 <h3 className="font-serif text-base sm:text-lg font-bold text-[#0F172A]">
-                  2. So sánh báo giá dự kiến từ 3 đơn vị đối tác
+                  {isEn ? '2. Compare estimates across 3 partner units' : '2. So sánh báo giá dự kiến từ 3 đơn vị đối tác'}
                 </h3>
                 <span className="text-xs text-[#64748B]">
-                  Chọn trường muốn nhận hồ sơ năng lực
+                  {isEn ? 'Select institutions to request syllabus' : 'Chọn trường muốn nhận hồ sơ năng lực'}
                 </span>
               </div>
 
@@ -359,7 +374,7 @@ export default function B2BTrainingHub({
                             type="checkbox"
                             checked={checked}
                             onChange={() => toggleSchool(q.institutionId)}
-                            aria-label={`Chọn báo giá từ ${q.institutionName}`}
+                            aria-label={isEn ? `Select quote from ${q.institutionName}` : `Chọn báo giá từ ${q.institutionName}`}
                             className="mt-1 w-4 h-4 accent-[#0B3B8C] cursor-pointer"
                           />
                           <div>
@@ -372,17 +387,17 @@ export default function B2BTrainingHub({
                             </button>
                             <p className="text-xs text-[#475569] mt-0.5">{q.strengths}</p>
                             <p className="text-[11px] text-[#64748B] mt-1">
-                              {q.certificationNote} · Chuẩn bị {q.leadTimeDays} ngày · {q.classGroups} lớp
+                              {q.certificationNote} · {isEn ? `Lead time ${q.leadTimeDays}d · ${q.classGroups} cohort(s)` : `Chuẩn bị ${q.leadTimeDays} ngày · ${q.classGroups} lớp`}
                             </p>
                           </div>
                         </div>
 
                         <div className="text-left sm:text-right pl-7 sm:pl-0 shrink-0 tabular-nums">
                           <div className="font-serif text-lg font-bold text-[#0B3B8C]">
-                            {formatVnd(q.totalVnd)}
+                            {formatVndByLocale(q.totalVnd, lang)}
                           </div>
                           <div className="text-xs text-[#DC2626] font-semibold">
-                            {formatVnd(q.perHeadVnd)} / học viên
+                            {formatVndByLocale(q.perHeadVnd, lang)} / {isEn ? 'learner' : 'học viên'}
                           </div>
                         </div>
                       </div>
@@ -393,7 +408,6 @@ export default function B2BTrainingHub({
             </div>
           </div>
 
-          {/* Right 5 cols: Formal RFP Submission Form + Recent Requests */}
           <div className="lg:col-span-5 space-y-5">
             <form
               onSubmit={handleSubmitRfp}
@@ -402,10 +416,12 @@ export default function B2BTrainingHub({
               <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#E2E8F0]">
                 <div>
                   <h3 className="font-serif text-lg font-bold text-[#0F172A]">
-                    Nhận đề cương &amp; Báo giá chính thức
+                    {isEn ? 'Request syllabus & official quote' : 'Nhận đề cương & Báo giá chính thức'}
                   </h3>
                   <p className="text-xs text-[#64748B] mt-0.5">
-                    Đồng bộ trực tiếp tới Cổng Đối tác của {selectedSchoolIds.length} trường đã chọn
+                    {isEn
+                      ? `Prepared for ${selectedSchoolIds.length} selected institution(s)`
+                      : `Gửi yêu cầu tới ${selectedSchoolIds.length} trường đã chọn`}
                   </p>
                 </div>
                 <FileSpreadsheet className="w-5 h-5 text-[#0B3B8C] shrink-0" />
@@ -420,14 +436,14 @@ export default function B2BTrainingHub({
 
               <div>
                 <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                  Tên doanh nghiệp / Đơn vị *
+                  {isEn ? 'Company / Organization name *' : 'Tên doanh nghiệp / Đơn vị *'}
                 </label>
                 <input
                   type="text"
                   required
                   value={companyName}
                   onChange={(e) => setCompanyName(e.target.value)}
-                  placeholder="VD: Công ty TNHH Công nghệ Minh Long"
+                  placeholder={isEn ? 'e.g., Minh Long Tech Co., Ltd.' : 'VD: Công ty TNHH Công nghệ Minh Long'}
                   className="w-full h-10 px-3 text-xs bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#0B3B8C] focus:bg-white"
                 />
               </div>
@@ -435,20 +451,20 @@ export default function B2BTrainingHub({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                    Người phụ trách (HR/L&amp;D) *
+                    {isEn ? 'Contact person (HR/L&D) *' : 'Người phụ trách (HR/L&D) *'}
                   </label>
                   <input
                     type="text"
                     required
                     value={contactName}
                     onChange={(e) => setContactName(e.target.value)}
-                    placeholder="Họ tên & chức danh"
+                    placeholder={isEn ? 'Full name & title' : 'Họ tên & chức danh'}
                     className="w-full h-10 px-3 text-xs bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#0B3B8C] focus:bg-white"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                    Số điện thoại *
+                    {isEn ? 'Phone number *' : 'Số điện thoại *'}
                   </label>
                   <input
                     type="tel"
@@ -464,19 +480,19 @@ export default function B2BTrainingHub({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                    Email công ty
+                    {isEn ? 'Work email' : 'Email công ty'}
                   </label>
                   <input
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="hr@doanhnghiep.vn"
+                    placeholder="hr@company.vn"
                     className="w-full h-10 px-3 text-xs bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#0B3B8C] focus:bg-white"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                    Khu vực triển khai
+                    {isEn ? 'Delivery location' : 'Khu vực triển khai'}
                   </label>
                   <select
                     value={city}
@@ -487,20 +503,24 @@ export default function B2BTrainingHub({
                     <option value="Hà Nội">Hà Nội</option>
                     <option value="Đà Nẵng">Đà Nẵng</option>
                     <option value="Bình Dương / Đồng Nai">Bình Dương / Đồng Nai</option>
-                    <option value="Toàn quốc (Online)">Toàn quốc (Online)</option>
+                    <option value="Toàn quốc (Online)">{isEn ? 'Nationwide (Online)' : 'Toàn quốc (Online)'}</option>
                   </select>
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                  Yêu cầu tùy chỉnh đề cương / Lịch dự kiến
+                  {isEn ? 'Custom syllabus / schedule notes' : 'Yêu cầu tùy chỉnh đề cương / Lịch dự kiến'}
                 </label>
                 <textarea
                   rows={3}
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="VD: Mong muốn dùng bộ số liệu bán hàng nội bộ của công ty, dạy cuối tuần..."
+                  placeholder={
+                    isEn
+                      ? 'e.g., Use internal sales datasets, weekend schedule...'
+                      : 'VD: Mong muốn dùng bộ số liệu bán hàng nội bộ của công ty, dạy cuối tuần...'
+                  }
                   className="w-full p-3 text-xs bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#0B3B8C] focus:bg-white"
                 />
               </div>
@@ -510,19 +530,20 @@ export default function B2BTrainingHub({
                 className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#0B3B8C] hover:bg-[#092C6B] rounded-lg transition-colors cursor-pointer"
               >
                 <Send className="w-4 h-4" />
-                Gửi yêu cầu báo giá ({selectedSchoolIds.length} trường)
+                {isEn
+                  ? `Submit quote request (${selectedSchoolIds.length} institutions)`
+                  : `Gửi yêu cầu báo giá (${selectedSchoolIds.length} trường)`}
               </button>
             </form>
 
-            {/* Recent B2B RFPs */}
             <div className="p-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl">
               <div className="flex items-center justify-between text-xs font-semibold text-[#0F172A] mb-3">
                 <span className="inline-flex items-center gap-1.5">
                   <Users className="w-3.5 h-3.5 text-[#0B3B8C]" />
-                  Hồ sơ B2B đã gửi ({requests.length})
+                  {isEn ? `Submitted B2B requests (${requests.length})` : `Hồ sơ B2B đã gửi (${requests.length})`}
                 </span>
                 <span className="text-[11px] font-normal text-[#64748B]">
-                  Lưu trữ tự động
+                  {isEn ? 'Saved locally' : 'Lưu trữ tự động'}
                 </span>
               </div>
               <div className="space-y-2.5 max-h-[260px] overflow-y-auto">
@@ -532,20 +553,16 @@ export default function B2BTrainingHub({
                     className="p-3 bg-white border border-[#E2E8F0] rounded-lg text-xs"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="font-semibold text-[#0F172A]">
-                        {req.companyName}
-                      </span>
+                      <span className="font-semibold text-[#0F172A]">{req.companyName}</span>
                       <span className="font-mono text-[11px] font-semibold text-[#0B3B8C] shrink-0">
                         {req.status}
                       </span>
                     </div>
-                    <p className="text-[#475569] mt-0.5 line-clamp-1">
-                      {req.topicTitle}
-                    </p>
+                    <p className="text-[#475569] mt-0.5 line-clamp-1">{req.topicTitle}</p>
                     <p className="text-[11px] text-[#64748B] mt-1 tabular-nums">
-                      {req.headcount} nhân sự · {req.durationDays} ngày · Dự toán{' '}
+                      {req.headcount} {isEn ? 'staff' : 'nhân sự'} · {req.durationDays} {isEn ? 'days' : 'ngày'} · {isEn ? 'Est.' : 'Dự toán'}{' '}
                       <strong className="text-[#0F172A]">
-                        {formatVnd(req.estimatedTotalVnd)}
+                        {formatVndByLocale(req.estimatedTotalVnd, lang)}
                       </strong>
                     </p>
                   </div>

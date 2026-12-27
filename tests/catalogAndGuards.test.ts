@@ -45,7 +45,10 @@ import {
   buildPaymentIdempotencyKey,
   buildSystemReadinessReport,
   generateUniqueOrderCode,
+  getPaymentAuditLogSummary,
   isLivePaymentsEnabled,
+  processHardenedPayosWebhook,
+  resetPaymentWebhookLedgerForTest,
   signPayosPayload,
   verifyPayosWebhookSignature,
 } from '../src/server/providerInterfaces';
@@ -1146,8 +1149,8 @@ test('v8.6–v13.0 /api/health non-sensitive payload, zero-fake pilot KPIs & mod
   assert.equal(health.status, 200);
   const body = health.body as Record<string, unknown>;
   assert.equal(body.status, 'ok');
-  assert.equal(body.version, 'v15.0.0-rc1');
-  assert.equal(body.pilotStage, 'production_readiness_candidate');
+  assert.equal(body.version, 'v16.0.0-rc1');
+  assert.equal(body.pilotStage, 'pre_commercial_rc');
   assert.equal(body.livePaymentsEnabled, false);
   assert.equal(body.requestId, 'HLTH-TEST-1');
   assert.equal('GEMINI_API_KEY' in body, false);
@@ -1805,26 +1808,27 @@ test('v15.0.0-rc1 providerInterfaces: PayOS HMAC-SHA256 verification, idempotenc
     process.env.PAYOS_CHECKSUM_KEY = 'ckey';
     assert.equal(isLivePaymentsEnabled(), true);
 
-    // System readiness report never leaks secrets and reports 13 honest services
+    // System readiness report never leaks secrets and reports 17 honest checkpoints
     process.env.GEMINI_API_KEY = 'GEMINI_SECRET_DO_NOT_LEAK';
     const report = buildSystemReadinessReport({
-      version: 'v15.0.0-rc1',
+      version: 'v16.0.0-rc1',
       rateLimiterRuntimeStatus: 'not_configured',
     });
     const serialized = JSON.stringify(report);
     assert.equal(serialized.includes('SUPER_SECRET_DO_NOT_LEAK'), false);
     assert.equal(serialized.includes('GEMINI_SECRET_DO_NOT_LEAK'), false);
-    assert.equal(report.version, 'v15.0.0-rc1');
-    assert.ok(report.services.length >= 13);
+    assert.equal(report.version, 'v16.0.0-rc1');
+    assert.equal(report.services.length, 17);
+    assert.ok(report.summaryCounts && typeof report.summaryCounts.READY === 'number');
     for (const s of report.services) {
-      assert.ok(['READY', 'NOT CONFIGURED', 'DEMO', 'FAILED', 'UNVERIFIED'].includes(s.status));
+      assert.ok(['READY', 'NOT_CONFIGURED', 'DEGRADED', 'FAILED', 'UNVERIFIED'].includes(s.status));
     }
 
     // Shared handler responses with payments locked OFF
     process.env.LIVE_PAYMENTS_ENABLED = 'false';
     const readyRes = handleSystemReadiness('RDY-1');
     assert.equal(readyRes.status, 200);
-    assert.equal((readyRes.body as { version: string; livePaymentsEnabled: boolean }).version, 'v15.0.0-rc1');
+    assert.equal((readyRes.body as { version: string; livePaymentsEnabled: boolean }).version, 'v16.0.0-rc1');
     assert.equal((readyRes.body as { version: string; livePaymentsEnabled: boolean }).livePaymentsEnabled, false);
 
     const lockedHook = handlePayosWebhook({ data, signature: sig });
@@ -1837,5 +1841,99 @@ test('v15.0.0-rc1 providerInterfaces: PayOS HMAC-SHA256 verification, idempotenc
     }
   }
 });
+
+test('v16.0.0-rc1 PayOS hardened webhook: HMAC, order/amount reconciliation, idempotency, anti-downgrade & non-PII audit', () => {
+  resetPaymentWebhookLedgerForTest();
+  const secret = 'v16-test-checksum-key-only-for-unit-tests';
+
+  const makePayload = (orderCode: number, amount: number, extra: Record<string, unknown> = {}) => {
+    const data = { orderCode, amount, description: 'Pilot plan', ...extra };
+    return { data, signature: signPayosPayload(data, secret) };
+  };
+
+  // 1. Master lock OFF -> 503
+  const locked = processHardenedPayosWebhook(makePayload(9001001, 500000), {
+    checksumKey: secret,
+    liveEnabledOverride: false,
+  });
+  assert.equal(locked.httpStatus, 503);
+  assert.equal(locked.body.errorCode, 'PAYMENTS_DISABLED');
+
+  // 2. Invalid HMAC signature -> 401
+  const badSig = processHardenedPayosWebhook(
+    { data: { orderCode: 9001001, amount: 500000 }, signature: '0'.repeat(64) },
+    { checksumKey: secret, liveEnabledOverride: true }
+  );
+  assert.equal(badSig.httpStatus, 401);
+  assert.equal(badSig.body.errorCode, 'INVALID_WEBHOOK_SIGNATURE');
+
+  // 3. Invalid orderCode -> 400
+  const badOrder = processHardenedPayosWebhook(makePayload(0, 500000), {
+    checksumKey: secret,
+    liveEnabledOverride: true,
+  });
+  assert.equal(badOrder.httpStatus, 400);
+  assert.equal(badOrder.body.errorCode, 'INVALID_ORDER_CODE');
+
+  // 4. Amount mismatch reconciliation -> 409
+  const mismatch = processHardenedPayosWebhook(makePayload(9001001, 1000), {
+    checksumKey: secret,
+    liveEnabledOverride: true,
+    expectedAmountVnd: 500000,
+  });
+  assert.equal(mismatch.httpStatus, 409);
+  assert.equal(mismatch.body.errorCode, 'AMOUNT_MISMATCH');
+
+  // 5. Valid PAID webhook -> 200 ACCEPTED
+  const paidPayload = makePayload(9001001, 500000, { code: '00' });
+  const accepted = processHardenedPayosWebhook(paidPayload, {
+    checksumKey: secret,
+    liveEnabledOverride: true,
+    expectedAmountVnd: 500000,
+  });
+  assert.equal(accepted.httpStatus, 200);
+  assert.equal(accepted.body.accepted, true);
+  assert.equal(accepted.body.outcome, 'ACCEPTED');
+  assert.equal(accepted.body.state, 'PAID');
+  assert.equal(accepted.body.reconciliationPending, true);
+
+  // 6. Exact replay -> 200 DUPLICATE_IGNORED
+  const replay = processHardenedPayosWebhook(paidPayload, {
+    checksumKey: secret,
+    liveEnabledOverride: true,
+    expectedAmountVnd: 500000,
+  });
+  assert.equal(replay.httpStatus, 200);
+  assert.equal(replay.body.outcome, 'DUPLICATE_IGNORED');
+  assert.equal(replay.body.duplicate, true);
+
+  // 7. Out-of-order CANCELLED after PAID -> 200 OUT_OF_ORDER_IGNORED (never downgrades PAID)
+  const lateCancel = processHardenedPayosWebhook(
+    makePayload(9001001, 500000, { status: 'CANCELLED', event: 'late_cancel' }),
+    { checksumKey: secret, liveEnabledOverride: true }
+  );
+  assert.equal(lateCancel.httpStatus, 200);
+  assert.equal(lateCancel.body.outcome, 'OUT_OF_ORDER_IGNORED');
+  assert.equal(lateCancel.body.state, 'PAID');
+
+  // 8. Independent order cancelled cleanly -> 200 ACCEPTED, state CANCELLED
+  const cleanCancel = processHardenedPayosWebhook(
+    makePayload(9001002, 250000, { status: 'CANCELLED' }),
+    { checksumKey: secret, liveEnabledOverride: true }
+  );
+  assert.equal(cleanCancel.httpStatus, 200);
+  assert.equal(cleanCancel.body.accepted, true);
+  assert.equal(cleanCancel.body.state, 'CANCELLED');
+
+  // 9. Non-PII audit log records events without leaking secret/signature
+  const auditSummary = getPaymentAuditLogSummary();
+  assert.ok(auditSummary.totalEvents >= 5);
+  const auditSerialized = JSON.stringify(auditSummary);
+  assert.equal(auditSerialized.includes(secret), false);
+  assert.equal(auditSerialized.includes(paidPayload.signature), false);
+  assert.equal(auditSerialized.includes('@'), false);
+  resetPaymentWebhookLedgerForTest();
+});
+
 
 

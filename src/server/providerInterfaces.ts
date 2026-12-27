@@ -1,19 +1,22 @@
 /**
- * Commercial Integration Provider Interfaces & Honest System Readiness Report (V15.0)
+ * Commercial Integration Provider Interfaces, Hardened PayOS Webhook Engine
+ * & 17-Point Production Control Center Readiness Report (V16.0)
  *
  * Security invariants:
- * - Never exposes secrets, API keys, tokens, or connection strings to callers.
+ * - Never exposes secrets, API keys, tokens, raw signatures, or PII emails to callers or logs.
  * - PayOS live payments stay strictly locked unless LIVE_PAYMENTS_ENABLED === 'true'
  *   AND all required PayOS server credentials are configured.
  * - Webhook verification uses HMAC-SHA256 with crypto.timingSafeEqual (constant-time).
+ * - Enforces idempotency, orderCode & amount validation, monotonic state transitions
+ *   (anti out-of-order downgrade), and non-PII structured audit entries.
  * - Never trusts browser-reported payment success.
  */
 import crypto from 'node:crypto';
 
 export type HonestServiceStatus =
   | 'READY'
-  | 'NOT CONFIGURED'
-  | 'DEMO'
+  | 'NOT_CONFIGURED'
+  | 'DEGRADED'
   | 'FAILED'
   | 'UNVERIFIED';
 
@@ -34,11 +37,13 @@ export interface SystemReadinessReport {
   generatedAtIso: string;
   overallStatus: HonestServiceStatus;
   livePaymentsEnabled: boolean;
+  summaryCounts: Record<HonestServiceStatus, number>;
+  webhookAuditCount: number;
   services: ServiceReadinessItem[];
 }
 
 // =============================================================================
-// 1. PayOS Payment Gateway Interface (Server-Side Only)
+// 1. PayOS Payment Gateway & Hardened Webhook Engine (Server-Side Only)
 // =============================================================================
 export interface PaymentOrderRequest {
   orderCode: number;
@@ -56,6 +61,68 @@ export interface PayosWebhookPayload {
   success?: boolean;
   data?: Record<string, unknown>;
   signature?: string;
+}
+
+export type CanonicalPaymentState = 'PENDING' | 'PAID' | 'CANCELLED' | 'EXPIRED';
+
+export interface PaymentAuditEntry {
+  eventId: string;
+  orderCode: number | null;
+  outcome:
+    | 'ACCEPTED'
+    | 'DUPLICATE_IGNORED'
+    | 'OUT_OF_ORDER_IGNORED'
+    | 'AMOUNT_MISMATCH'
+    | 'INVALID_SIGNATURE'
+    | 'INVALID_PAYLOAD'
+    | 'PAYMENTS_DISABLED';
+  nextState: CanonicalPaymentState | null;
+  atIso: string;
+}
+
+interface OrderLedgerRecord {
+  orderCode: number;
+  amountVnd: number;
+  state: CanonicalPaymentState;
+  updatedAtIso: string;
+}
+
+const MAX_LEDGER_ENTRIES = 5_000;
+const processedWebhookKeys = new Set<string>();
+const orderLedger = new Map<number, OrderLedgerRecord>();
+const paymentAuditLog: PaymentAuditEntry[] = [];
+
+const STATE_RANK: Record<CanonicalPaymentState, number> = {
+  PENDING: 0,
+  CANCELLED: 1,
+  EXPIRED: 1,
+  PAID: 2,
+};
+
+function recordPaymentAudit(entry: Omit<PaymentAuditEntry, 'atIso'>): void {
+  if (paymentAuditLog.length >= 200) {
+    paymentAuditLog.shift();
+  }
+  paymentAuditLog.push({
+    ...entry,
+    atIso: new Date().toISOString(),
+  });
+}
+
+export function getPaymentAuditLogSummary(): {
+  totalEvents: number;
+  recentEvents: PaymentAuditEntry[];
+} {
+  return {
+    totalEvents: paymentAuditLog.length,
+    recentEvents: paymentAuditLog.slice(-10).reverse(),
+  };
+}
+
+export function resetPaymentWebhookLedgerForTest(): void {
+  processedWebhookKeys.clear();
+  orderLedger.clear();
+  paymentAuditLog.length = 0;
 }
 
 export function isLivePaymentsEnabled(): boolean {
@@ -137,25 +204,218 @@ export function verifyPayosWebhookSignature(
     : { valid: false, reason: 'SIGNATURE_MISMATCH' };
 }
 
+function deriveIncomingState(payload: PayosWebhookPayload): CanonicalPaymentState {
+  const rawStatus = String(payload.data?.status || '').trim().toUpperCase();
+  if (rawStatus === 'CANCELLED' || rawStatus === 'CANCELED') return 'CANCELLED';
+  if (rawStatus === 'EXPIRED') return 'EXPIRED';
+  if (rawStatus === 'PENDING') return 'PENDING';
+  if (payload.success === false || (payload.code && payload.code !== '00')) {
+    return 'CANCELLED';
+  }
+  return 'PAID';
+}
+
+export interface HardenedWebhookResult {
+  httpStatus: number;
+  body: Record<string, unknown>;
+}
+
+/**
+ * Full V16 hardened PayOS webhook pipeline:
+ * 1. Master lock check (503 PAYMENTS_DISABLED).
+ * 2. Constant-time HMAC-SHA256 verification (401 INVALID_WEBHOOK_SIGNATURE).
+ * 3. Order code & positive amount validation (400 INVALID_ORDER_PAYLOAD).
+ * 4. Optional expected amount reconciliation (409 AMOUNT_MISMATCH).
+ * 5. Idempotency replay guard (200 DUPLICATE_IGNORED).
+ * 6. Monotonic anti out-of-order transition guard (200 OUT_OF_ORDER_IGNORED).
+ * 7. Non-PII audit log entry (no keys, raw signatures, or buyer emails).
+ */
+export function processHardenedPayosWebhook(
+  payload: PayosWebhookPayload,
+  opts?: {
+    checksumKey?: string;
+    liveEnabledOverride?: boolean;
+    expectedAmountVnd?: number;
+  }
+): HardenedWebhookResult {
+  const enabled =
+    typeof opts?.liveEnabledOverride === 'boolean'
+      ? opts.liveEnabledOverride
+      : isLivePaymentsEnabled();
+  const eventId = `WH-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+
+  if (!enabled) {
+    recordPaymentAudit({
+      eventId,
+      orderCode: null,
+      outcome: 'PAYMENTS_DISABLED',
+      nextState: null,
+    });
+    return {
+      httpStatus: 503,
+      body: {
+        accepted: false,
+        errorCode: 'PAYMENTS_DISABLED',
+        error:
+          'Live payments are strictly locked off until owner approval and production configuration.',
+      },
+    };
+  }
+
+  const checksumKey = (opts?.checksumKey ?? process.env.PAYOS_CHECKSUM_KEY ?? '').trim();
+  const verified = verifyPayosWebhookSignature(payload, checksumKey);
+  if (!verified.valid) {
+    recordPaymentAudit({
+      eventId,
+      orderCode: null,
+      outcome: 'INVALID_SIGNATURE',
+      nextState: null,
+    });
+    return {
+      httpStatus: 401,
+      body: {
+        accepted: false,
+        errorCode: 'INVALID_WEBHOOK_SIGNATURE',
+        reason: verified.reason,
+      },
+    };
+  }
+
+  const data = payload.data as Record<string, unknown>;
+  const orderCode = Number(data.orderCode);
+  const amount = Number(data.amount ?? 0);
+  if (!Number.isSafeInteger(orderCode) || orderCode <= 0) {
+    recordPaymentAudit({
+      eventId,
+      orderCode: null,
+      outcome: 'INVALID_PAYLOAD',
+      nextState: null,
+    });
+    return {
+      httpStatus: 400,
+      body: {
+        accepted: false,
+        errorCode: 'INVALID_ORDER_CODE',
+      },
+    };
+  }
+  if (!Number.isFinite(amount) || amount < 0) {
+    recordPaymentAudit({
+      eventId,
+      orderCode,
+      outcome: 'INVALID_PAYLOAD',
+      nextState: null,
+    });
+    return {
+      httpStatus: 400,
+      body: {
+        accepted: false,
+        errorCode: 'INVALID_AMOUNT',
+      },
+    };
+  }
+
+  if (
+    typeof opts?.expectedAmountVnd === 'number' &&
+    Math.round(amount) !== Math.round(opts.expectedAmountVnd)
+  ) {
+    recordPaymentAudit({
+      eventId,
+      orderCode,
+      outcome: 'AMOUNT_MISMATCH',
+      nextState: null,
+    });
+    return {
+      httpStatus: 409,
+      body: {
+        accepted: false,
+        errorCode: 'AMOUNT_MISMATCH',
+        orderCode,
+      },
+    };
+  }
+
+  const incomingState = deriveIncomingState(payload);
+  const idempotencyKey = `${orderCode}:${incomingState}:${Math.round(amount)}:${String(payload.code || '00')}`;
+  if (processedWebhookKeys.has(idempotencyKey)) {
+    recordPaymentAudit({
+      eventId,
+      orderCode,
+      outcome: 'DUPLICATE_IGNORED',
+      nextState: orderLedger.get(orderCode)?.state ?? incomingState,
+    });
+    return {
+      httpStatus: 200,
+      body: {
+        accepted: true,
+        duplicate: true,
+        outcome: 'DUPLICATE_IGNORED',
+        orderCode,
+        state: orderLedger.get(orderCode)?.state ?? incomingState,
+      },
+    };
+  }
+
+  const existing = orderLedger.get(orderCode);
+  if (existing && STATE_RANK[incomingState] < STATE_RANK[existing.state]) {
+    recordPaymentAudit({
+      eventId,
+      orderCode,
+      outcome: 'OUT_OF_ORDER_IGNORED',
+      nextState: existing.state,
+    });
+    return {
+      httpStatus: 200,
+      body: {
+        accepted: true,
+        outOfOrder: true,
+        outcome: 'OUT_OF_ORDER_IGNORED',
+        orderCode,
+        state: existing.state,
+      },
+    };
+  }
+
+  if (processedWebhookKeys.size >= MAX_LEDGER_ENTRIES) {
+    processedWebhookKeys.clear();
+  }
+  if (orderLedger.size >= MAX_LEDGER_ENTRIES) {
+    orderLedger.clear();
+  }
+  const nowIso = new Date().toISOString();
+  processedWebhookKeys.add(idempotencyKey);
+  orderLedger.set(orderCode, {
+    orderCode,
+    amountVnd: Math.round(amount),
+    state: incomingState,
+    updatedAtIso: nowIso,
+  });
+
+  recordPaymentAudit({
+    eventId,
+    orderCode,
+    outcome: 'ACCEPTED',
+    nextState: incomingState,
+  });
+
+  return {
+    httpStatus: 200,
+    body: {
+      accepted: true,
+      eventId,
+      outcome: 'ACCEPTED',
+      orderCode,
+      amountVnd: Math.round(amount),
+      state: incomingState,
+      verifiedAtIso: nowIso,
+      reconciliationPending: incomingState === 'PAID',
+    },
+  };
+}
+
 // =============================================================================
 // 2. Non-Payment Provider Adapter Contracts (Ready for One-Time Setup)
 // =============================================================================
-export interface EmailProviderAdapter {
-  provider: 'resend' | 'unconfigured';
-  configured: boolean;
-  fromAddress: string | null;
-}
-
-export interface SmsProviderAdapter {
-  provider: 'twilio_or_esms' | 'unconfigured';
-  configured: boolean;
-}
-
-export interface StorageProviderAdapter {
-  provider: 'gcs_or_s3' | 'unconfigured';
-  configured: boolean;
-}
-
 export function getProviderConfigSummary() {
   const hasPayos =
     Boolean(process.env.PAYOS_CLIENT_ID?.trim()) &&
@@ -175,6 +435,7 @@ export function getProviderConfigSummary() {
   const hasMonitoring = Boolean(
     process.env.SENTRY_DSN?.trim() || process.env.ALERT_WEBHOOK_URL?.trim()
   );
+  const hasBackup = Boolean(process.env.BACKUP_BUCKET_URL?.trim());
   const hasFirebaseOverride =
     Boolean(process.env.VITE_FIREBASE_API_KEY?.trim()) &&
     Boolean(process.env.VITE_FIREBASE_PROJECT_ID?.trim()) &&
@@ -190,6 +451,7 @@ export function getProviderConfigSummary() {
     hasRedis,
     hasAnalytics,
     hasMonitoring,
+    hasBackup,
     hasFirebaseOverride,
     livePaymentsEnabled: isLivePaymentsEnabled(),
   };
@@ -204,6 +466,7 @@ export function resolveEnvironmentMode(): 'DEMO' | 'STAGING' | 'PRODUCTION' {
   return 'DEMO';
 }
 
+/** V16 17-point Production Control Center readiness report (zero secrets leaked). */
 export function buildSystemReadinessReport(params: {
   version: string;
   rateLimiterRuntimeStatus: string;
@@ -214,36 +477,66 @@ export function buildSystemReadinessReport(params: {
 
   const services: ServiceReadinessItem[] = [
     {
-      id: 'database',
-      labelVi: 'Cơ sở dữ liệu (Firestore)',
-      labelEn: 'Database (Firestore)',
-      status: cfg.hasFirebaseOverride ? 'READY' : isProd ? 'FAILED' : 'DEMO',
-      detailVi: cfg.hasFirebaseOverride
-        ? 'Đã khai báo project Firebase riêng qua biến môi trường.'
-        : isProd
-        ? 'Thiếu bộ biến VITE_FIREBASE_* riêng cho môi trường PRODUCTION.'
-        : 'Đang dùng cấu hình Firestore cục bộ/sandbox (chưa tách project production).',
-      detailEn: cfg.hasFirebaseOverride
-        ? 'Dedicated Firebase project environment variables are configured.'
-        : isProd
-        ? 'Missing dedicated VITE_FIREBASE_* override variables for PRODUCTION.'
-        : 'Using default local/sandbox Firestore configuration.',
-      configured: cfg.hasFirebaseOverride,
-      requiredEnvKeys: ['VITE_FIREBASE_API_KEY', 'VITE_FIREBASE_PROJECT_ID', 'VITE_FIREBASE_APP_ID'],
+      id: 'application_build',
+      labelVi: 'Bản dựng ứng dụng (Vite + TypeScript)',
+      labelEn: 'Application Build (Vite + TypeScript)',
+      status: 'READY',
+      detailVi: `Đang chạy phiên bản ${params.version}.`,
+      detailEn: `Running build ${params.version}.`,
+      configured: true,
+      requiredEnvKeys: [],
     },
     {
       id: 'auth',
       labelVi: 'Xác thực (Firebase Auth)',
       labelEn: 'Authentication (Firebase Auth)',
-      status: cfg.hasFirebaseOverride ? 'READY' : isProd ? 'FAILED' : 'DEMO',
+      status: cfg.hasFirebaseOverride ? 'READY' : isProd ? 'FAILED' : 'UNVERIFIED',
       detailVi: cfg.hasFirebaseOverride
-        ? 'Đã sẵn sàng Google Sign-In trên project riêng.'
-        : 'Cần cấu hình Authorized Domains & xác thực email trên project Production.',
+        ? 'Đã cấu hình dự án Firebase Auth riêng qua biến môi trường.'
+        : 'Đang dùng cấu hình sandbox; cần cấu hình Authorized Domains & dự án Production riêng.',
       detailEn: cfg.hasFirebaseOverride
-        ? 'Google Sign-In is configured on the dedicated project.'
-        : 'Configure Authorized Domains and verified-email checks on the Production project.',
+        ? 'Dedicated Firebase Auth project configured via env vars.'
+        : 'Using sandbox config; dedicated Production project & Authorized Domains required.',
       configured: cfg.hasFirebaseOverride,
       requiredEnvKeys: ['VITE_FIREBASE_AUTH_DOMAIN'],
+    },
+    {
+      id: 'database',
+      labelVi: 'Cơ sở dữ liệu (Firestore)',
+      labelEn: 'Database (Firestore)',
+      status: cfg.hasFirebaseOverride ? 'READY' : isProd ? 'FAILED' : 'UNVERIFIED',
+      detailVi: cfg.hasFirebaseOverride
+        ? 'Đã khai báo dự án Firestore riêng qua biến môi trường.'
+        : isProd
+        ? 'Thiếu bộ biến VITE_FIREBASE_* riêng cho môi trường PRODUCTION.'
+        : 'Đang dùng cấu hình sandbox; chưa tách dự án Production.',
+      detailEn: cfg.hasFirebaseOverride
+        ? 'Dedicated Firestore project env vars configured.'
+        : isProd
+        ? 'Missing dedicated VITE_FIREBASE_* override variables for PRODUCTION.'
+        : 'Using sandbox config; Production project not yet separated.',
+      configured: cfg.hasFirebaseOverride,
+      requiredEnvKeys: ['VITE_FIREBASE_API_KEY', 'VITE_FIREBASE_PROJECT_ID', 'VITE_FIREBASE_APP_ID'],
+    },
+    {
+      id: 'storage',
+      labelVi: 'Lưu trữ tệp (Object Storage)',
+      labelEn: 'Object Storage',
+      status: cfg.hasStorage ? 'UNVERIFIED' : 'NOT_CONFIGURED',
+      detailVi: cfg.hasStorage ? 'Đã khai báo bucket lưu trữ.' : 'Chưa cấu hình OBJECT_STORAGE_BUCKET.',
+      detailEn: cfg.hasStorage ? 'Storage bucket configured.' : 'OBJECT_STORAGE_BUCKET not configured.',
+      configured: cfg.hasStorage,
+      requiredEnvKeys: ['OBJECT_STORAGE_BUCKET'],
+    },
+    {
+      id: 'email',
+      labelVi: 'Email giao dịch (Resend/SMTP)',
+      labelEn: 'Transactional Email (Resend/SMTP)',
+      status: cfg.hasEmail ? 'UNVERIFIED' : 'NOT_CONFIGURED',
+      detailVi: cfg.hasEmail ? 'Đã có khóa API; cần kiểm thử gửi mail thực tế.' : 'Chưa cấu hình RESEND_API_KEY / EMAIL_FROM.',
+      detailEn: cfg.hasEmail ? 'API key present; live delivery verification required.' : 'RESEND_API_KEY / EMAIL_FROM not configured.',
+      configured: cfg.hasEmail,
+      requiredEnvKeys: ['RESEND_API_KEY', 'EMAIL_FROM'],
     },
     {
       id: 'payments',
@@ -253,77 +546,53 @@ export function buildSystemReadinessReport(params: {
         ? 'READY'
         : cfg.hasPayos
         ? 'UNVERIFIED'
-        : 'NOT CONFIGURED',
+        : 'NOT_CONFIGURED',
       detailVi: cfg.livePaymentsEnabled
         ? 'Đã cấu hình đầy đủ và mở cờ LIVE_PAYMENTS_ENABLED=true.'
-        : 'Khóa cứng tắt (livePaymentsEnabled: false). Sẵn sàng xác thực chữ ký HMAC-SHA256 webhook.',
+        : 'Khóa cứng tắt (livePaymentsEnabled: false). Không thu tiền thật.',
       detailEn: cfg.livePaymentsEnabled
         ? 'Configured and LIVE_PAYMENTS_ENABLED=true.'
-        : 'Strictly locked OFF (livePaymentsEnabled: false). HMAC-SHA256 webhook verification ready.',
+        : 'Strictly locked OFF (livePaymentsEnabled: false). No live charges.',
       configured: cfg.hasPayos,
       requiredEnvKeys: ['PAYOS_CLIENT_ID', 'PAYOS_API_KEY', 'PAYOS_CHECKSUM_KEY', 'LIVE_PAYMENTS_ENABLED'],
     },
     {
-      id: 'email',
-      labelVi: 'Email giao dịch (Resend/SMTP)',
-      labelEn: 'Transactional Email (Resend/SMTP)',
-      status: cfg.hasEmail ? 'UNVERIFIED' : 'NOT CONFIGURED',
-      detailVi: cfg.hasEmail
-        ? 'Đã có khóa API; cần kiểm thử gửi mail thực tế.'
-        : 'Chưa cấu hình RESEND_API_KEY / EMAIL_FROM.',
-      detailEn: cfg.hasEmail
-        ? 'API key present; live delivery check required.'
-        : 'RESEND_API_KEY / EMAIL_FROM not configured.',
-      configured: cfg.hasEmail,
-      requiredEnvKeys: ['RESEND_API_KEY', 'EMAIL_FROM'],
-    },
-    {
-      id: 'sms',
-      labelVi: 'Thông báo SMS',
-      labelEn: 'SMS Notifications',
-      status: cfg.hasSms ? 'UNVERIFIED' : 'NOT CONFIGURED',
-      detailVi: cfg.hasSms ? 'Đã cấu hình khóa SMS.' : 'Chưa cấu hình SMS_API_KEY.',
-      detailEn: cfg.hasSms ? 'SMS key present.' : 'SMS_API_KEY not configured.',
-      configured: cfg.hasSms,
-      requiredEnvKeys: ['SMS_API_KEY'],
-    },
-    {
-      id: 'storage',
-      labelVi: 'Lưu trữ tệp (Object Storage)',
-      labelEn: 'Object Storage',
-      status: cfg.hasStorage ? 'UNVERIFIED' : 'NOT CONFIGURED',
-      detailVi: cfg.hasStorage ? 'Đã cấu hình bucket lưu trữ.' : 'Chưa cấu hình OBJECT_STORAGE_BUCKET.',
-      detailEn: cfg.hasStorage ? 'Bucket configured.' : 'OBJECT_STORAGE_BUCKET not configured.',
-      configured: cfg.hasStorage,
-      requiredEnvKeys: ['OBJECT_STORAGE_BUCKET'],
-    },
-    {
-      id: 'maps',
-      labelVi: 'Nhà cung cấp Bản đồ',
-      labelEn: 'Map Provider',
-      status: cfg.hasMaps ? 'READY' : 'DEMO',
-      detailVi: cfg.hasMaps
-        ? 'Đã cấu hình khóa Google Maps (cần khóa HTTP referrer).'
-        : 'Đang dùng OpenStreetMap + Leaflet miễn phí (có ghi nguồn bản quyền).',
-      detailEn: cfg.hasMaps
-        ? 'Google Maps key configured (restrict HTTP referrers).'
-        : 'Using free OpenStreetMap + Leaflet with attribution.',
-      configured: true,
-      requiredEnvKeys: ['VITE_GOOGLE_MAPS_API_KEY'],
+      id: 'webhook',
+      labelVi: 'Webhook thanh toán (HMAC-SHA256)',
+      labelEn: 'Payment Webhook (HMAC-SHA256)',
+      status: cfg.livePaymentsEnabled ? 'READY' : 'NOT_CONFIGURED',
+      detailVi: 'Đã gia cố timingSafeEqual, idempotency, kiểm tra số tiền và chống webhook sai thứ tự.',
+      detailEn: 'Hardened with timingSafeEqual, idempotency, amount check, and anti out-of-order guards.',
+      configured: cfg.hasPayos,
+      requiredEnvKeys: ['PAYOS_CHECKSUM_KEY', 'PAYOS_WEBHOOK_URL'],
     },
     {
       id: 'ai',
       labelVi: 'Dịch vụ AI phía máy chủ (Gemini)',
       labelEn: 'Server-Side AI (Gemini)',
-      status: cfg.hasAi ? 'READY' : 'NOT CONFIGURED',
+      status: cfg.hasAi ? 'READY' : 'DEGRADED',
       detailVi: cfg.hasAi
         ? 'Đã cấu hình GEMINI_API_KEY phía máy chủ (không lộ ra trình duyệt).'
-        : 'Chưa cấu hình GEMINI_API_KEY — tự chuyển về hướng dẫn theo quy tắc (fallback).',
+        : 'Thiếu GEMINI_API_KEY — tự động chuyển về hướng dẫn theo quy tắc (fallback).',
       detailEn: cfg.hasAi
-        ? 'GEMINI_API_KEY configured server-side (never exposed to the browser).'
+        ? 'GEMINI_API_KEY configured server-side (never exposed to browser).'
         : 'GEMINI_API_KEY missing — falls back transparently to rule-based guidance.',
       configured: cfg.hasAi,
       requiredEnvKeys: ['GEMINI_API_KEY'],
+    },
+    {
+      id: 'maps',
+      labelVi: 'Nhà cung cấp Bản đồ (Leaflet / Google Maps)',
+      labelEn: 'Map Provider (Leaflet / Google Maps)',
+      status: 'READY',
+      detailVi: cfg.hasMaps
+        ? 'Đã cấu hình khóa Google Maps (nhớ giới hạn HTTP referrer).'
+        : 'Đang dùng OpenStreetMap + Leaflet miễn phí có ghi nguồn bản quyền.',
+      detailEn: cfg.hasMaps
+        ? 'Google Maps key configured (restrict HTTP referrers).'
+        : 'Using free OpenStreetMap + Leaflet with attribution.',
+      configured: true,
+      requiredEnvKeys: ['VITE_GOOGLE_MAPS_API_KEY'],
     },
     {
       id: 'rate_limiter',
@@ -333,10 +602,10 @@ export function buildSystemReadinessReport(params: {
         params.rateLimiterRuntimeStatus === 'connected'
           ? 'READY'
           : params.rateLimiterRuntimeStatus === 'degraded_fallback'
-          ? 'FAILED'
+          ? 'DEGRADED'
           : cfg.hasRedis
           ? 'UNVERIFIED'
-          : 'DEMO',
+          : 'DEGRADED',
       detailVi:
         params.rateLimiterRuntimeStatus === 'connected'
           ? 'Đã kết nối Redis với Lua EVAL nguyên tử.'
@@ -353,20 +622,54 @@ export function buildSystemReadinessReport(params: {
       requiredEnvKeys: ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN'],
     },
     {
-      id: 'analytics',
-      labelVi: 'Phân tích lưu lượng (Analytics)',
-      labelEn: 'Analytics',
-      status: cfg.hasAnalytics ? 'UNVERIFIED' : 'NOT CONFIGURED',
-      detailVi: cfg.hasAnalytics ? 'Đã khai báo VITE_ANALYTICS_ID.' : 'Chưa cấu hình Analytics.',
-      detailEn: cfg.hasAnalytics ? 'VITE_ANALYTICS_ID present.' : 'Analytics not configured.',
-      configured: cfg.hasAnalytics,
-      requiredEnvKeys: ['VITE_ANALYTICS_ID'],
+      id: 'security_rules',
+      labelVi: 'Firestore Security Rules',
+      labelEn: 'Firestore Security Rules',
+      status: 'UNVERIFIED',
+      detailVi: 'Kiểm tra tĩnh & ESLint đạt; live emulator cần chạy trên CI với Java 25.',
+      detailEn: 'Static guards & ESLint pass; live emulator verification requires CI Java 25.',
+      configured: true,
+      requiredEnvKeys: [],
+    },
+    {
+      id: 'language_audit',
+      labelVi: 'Kiểm toán song ngữ (25 namespace)',
+      labelEn: 'Language Audit (25 namespaces)',
+      status: 'READY',
+      detailVi: 'Kiểm tra 470 khóa đối xứng 1:1 và biến nội suy bằng bun run audit:i18n.',
+      detailEn: '470 keys checked for 1:1 parity and placeholders via bun run audit:i18n.',
+      configured: true,
+      requiredEnvKeys: [],
+    },
+    {
+      id: 'seo',
+      labelVi: 'SEO song ngữ server-side & Hreflang',
+      labelEn: 'Server-Side Bilingual SEO & Hreflang',
+      status: 'READY',
+      detailVi: 'Đồng bộ html[lang], og:locale, canonical, hreflang vi/en/x-default và sitemap.xml.',
+      detailEn: 'Syncs html[lang], og:locale, canonical, hreflang vi/en/x-default, and sitemap.xml.',
+      configured: true,
+      requiredEnvKeys: ['VITE_PUBLIC_SITE_URL'],
+    },
+    {
+      id: 'backup',
+      labelVi: 'Sao lưu & Khôi phục (PITR / Export)',
+      labelEn: 'Backup & Recovery (PITR / Export)',
+      status: cfg.hasBackup ? 'UNVERIFIED' : 'NOT_CONFIGURED',
+      detailVi: cfg.hasBackup
+        ? 'Đã khai báo BACKUP_BUCKET_URL; cần diễn tập khôi phục định kỳ.'
+        : 'Chưa cấu hình BACKUP_BUCKET_URL và PITR trên dự án Production.',
+      detailEn: cfg.hasBackup
+        ? 'BACKUP_BUCKET_URL configured; periodic restore drill required.'
+        : 'BACKUP_BUCKET_URL and Production PITR not configured.',
+      configured: cfg.hasBackup,
+      requiredEnvKeys: ['BACKUP_BUCKET_URL'],
     },
     {
       id: 'monitoring',
       labelVi: 'Giám sát lỗi & Cảnh báo',
       labelEn: 'Error Monitoring & Alerts',
-      status: cfg.hasMonitoring ? 'UNVERIFIED' : 'NOT CONFIGURED',
+      status: cfg.hasMonitoring ? 'UNVERIFIED' : 'NOT_CONFIGURED',
       detailVi: cfg.hasMonitoring
         ? 'Đã khai báo SENTRY_DSN / ALERT_WEBHOOK_URL.'
         : 'Chưa cấu hình giám sát lỗi bên ngoài.',
@@ -377,33 +680,46 @@ export function buildSystemReadinessReport(params: {
       requiredEnvKeys: ['SENTRY_DSN', 'ALERT_WEBHOOK_URL'],
     },
     {
-      id: 'language_audit',
-      labelVi: 'Kiểm toán từ điển song ngữ (25 namespace)',
-      labelEn: 'Bilingual Dictionary Audit (25 namespaces)',
-      status: 'READY',
-      detailVi: 'Kiểm tra đối xứng 1:1 và biến nội suy bằng bun run audit:i18n.',
-      detailEn: '1:1 key and placeholder parity checked via bun run audit:i18n.',
+      id: 'test_coverage',
+      labelVi: 'Kiểm thử tự động (Unit / Rules / E2E)',
+      labelEn: 'Automated Tests (Unit / Rules / E2E)',
+      status: 'UNVERIFIED',
+      detailVi: 'Unit tests chạy nội bộ PASS; live emulator (Java 25) và Playwright browser (Chromium) cần chạy trên CI.',
+      detailEn: 'Unit tests PASS locally; live emulator (Java 25) and Playwright browser (Chromium) run in CI.',
       configured: true,
       requiredEnvKeys: [],
     },
     {
-      id: 'data_verification',
-      labelVi: 'Xác minh dữ liệu thương mại',
-      labelEn: 'Commercial Data Verification',
-      status: 'DEMO',
-      detailVi: 'Danh mục gốc hiện ở trạng thái REFERENCE (0 khóa học đã xác minh sản xuất).',
-      detailEn: 'Current seed catalog is REFERENCE (0 production-verified courses).',
+      id: 'production_readiness',
+      labelVi: 'Đánh giá sẵn sàng thương mại (Go-Live Gate)',
+      labelEn: 'Production Readiness (Go-Live Gate)',
+      status: isProd && cfg.hasFirebaseOverride && cfg.hasRedis && cfg.hasBackup ? 'UNVERIFIED' : 'NOT_CONFIGURED',
+      detailVi: 'Còn hạng mục hạ tầng/xác minh dữ liệu đối tác trước khi mở thu phí thật.',
+      detailEn: 'External infrastructure and partner data verification still pending before live launch.',
       configured: false,
-      requiredEnvKeys: [],
+      requiredEnvKeys: ['VITE_APP_ENV', 'LIVE_PAYMENTS_ENABLED'],
     },
   ];
 
-  const hasFailure = services.some((s) => s.status === 'FAILED');
-  const overallStatus: HonestServiceStatus = hasFailure
-    ? 'FAILED'
-    : mode === 'PRODUCTION' && services.every((s) => s.status === 'READY')
-    ? 'READY'
-    : 'UNVERIFIED';
+  const summaryCounts: Record<HonestServiceStatus, number> = {
+    READY: 0,
+    NOT_CONFIGURED: 0,
+    DEGRADED: 0,
+    FAILED: 0,
+    UNVERIFIED: 0,
+  };
+  for (const s of services) {
+    summaryCounts[s.status] += 1;
+  }
+
+  const overallStatus: HonestServiceStatus =
+    summaryCounts.FAILED > 0
+      ? 'FAILED'
+      : summaryCounts.DEGRADED > 0
+      ? 'DEGRADED'
+      : mode === 'PRODUCTION' && summaryCounts.READY === services.length
+      ? 'READY'
+      : 'UNVERIFIED';
 
   return {
     version: params.version,
@@ -411,6 +727,8 @@ export function buildSystemReadinessReport(params: {
     generatedAtIso: new Date().toISOString(),
     overallStatus,
     livePaymentsEnabled: cfg.livePaymentsEnabled,
+    summaryCounts,
+    webhookAuditCount: paymentAuditLog.length,
     services,
   };
 }

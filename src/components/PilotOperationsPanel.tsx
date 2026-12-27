@@ -27,7 +27,10 @@ import {
   SIX_CORE_VERTICALS,
   type ModuleReadinessStatus,
 } from '../utils/pilotMetrics';
-import { buildMasterDataCompletenessReport } from '../utils/masterDataLocalization';
+import {
+  buildMasterDataCompletenessReport,
+  csvSafeCell,
+} from '../utils/masterDataLocalization';
 import { EDUCATION_ECOSYSTEM_CATEGORIES } from '../data/v6EcosystemData';
 import { useLanguage } from '../i18n/LanguageContext';
 
@@ -37,7 +40,7 @@ interface PilotOperationsPanelProps {
   userUid: string | null;
 }
 
-type HonestStatus = 'READY' | 'NOT CONFIGURED' | 'DEMO' | 'FAILED' | 'UNVERIFIED';
+type HonestStatus = 'READY' | 'NOT_CONFIGURED' | 'DEGRADED' | 'FAILED' | 'UNVERIFIED';
 
 interface ReadinessService {
   id: string;
@@ -56,13 +59,15 @@ interface SystemReadinessPayload {
   generatedAtIso: string;
   overallStatus: HonestStatus;
   livePaymentsEnabled: boolean;
+  summaryCounts?: Record<HonestStatus, number>;
+  webhookAuditCount?: number;
   services: ReadinessService[];
 }
 
 const HONEST_STATUS_BADGE: Record<HonestStatus, { vi: string; en: string; cls: string }> = {
   READY: { vi: 'SẴN SÀNG', en: 'READY', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
-  'NOT CONFIGURED': { vi: 'CHƯA CẤU HÌNH', en: 'NOT CONFIGURED', cls: 'bg-slate-100 text-slate-700 border-slate-300' },
-  DEMO: { vi: 'CHẾ ĐỘ THỬ NGHIỆM', en: 'DEMO', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  NOT_CONFIGURED: { vi: 'CHƯA CẤU HÌNH', en: 'NOT_CONFIGURED', cls: 'bg-slate-100 text-slate-700 border-slate-300' },
+  DEGRADED: { vi: 'GIẢM CẤP / FALLBACK', en: 'DEGRADED', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
   FAILED: { vi: 'LỖI / THIẾU BẮT BUỘC', en: 'FAILED', cls: 'bg-red-50 text-red-800 border-red-200' },
   UNVERIFIED: { vi: 'CHƯA XÁC MINH', en: 'UNVERIFIED', cls: 'bg-sky-50 text-sky-800 border-sky-200' },
 };
@@ -162,7 +167,7 @@ export default function PilotOperationsPanel({
   const handleExportJson = () => {
     const payload = {
       exportedAtIso: new Date().toISOString(),
-      release: 'v15.0.0-rc1',
+      release: 'v16.0.0-rc1',
       livePaymentsEnabled: readiness?.livePaymentsEnabled ?? false,
       readiness,
       pilotPlanTargets: PILOT_PLAN_TARGETS,
@@ -179,7 +184,7 @@ export default function PilotOperationsPanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `hochanh-control-center-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `hochanh-control-center-v16-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -187,9 +192,10 @@ export default function PilotOperationsPanel({
   const handleExportCsv = () => {
     const rows = [
       ['metric', 'value', 'source'],
-      ['release', 'v15.0.0-rc1', 'appVersion'],
+      ['release', 'v16.0.0-rc1', 'appVersion'],
       ['environmentMode', readiness?.environmentMode || 'UNVERIFIED', 'api/system/readiness'],
       ['overallStatus', readiness?.overallStatus || 'UNVERIFIED', 'api/system/readiness'],
+      ['webhookAuditCount', String(readiness?.webhookAuditCount ?? 0), 'api/system/readiness'],
       ['verifiedPartners', String(kpis.verifiedPartners), 'partnerApplications'],
       ['pendingPartners', String(kpis.pendingPartners), 'partnerApplications'],
       ['verifiedCourses', String(kpis.verifiedCourses), 'courses'],
@@ -204,12 +210,12 @@ export default function PilotOperationsPanel({
       ['completedBookings', String(kpis.completedBookings), 'educationBookings'],
       ['errorLogsCount', String(kpis.errorLogsCount), 'runtime+incidents'],
     ];
-    const csv = rows.map((r) => r.map((v) => `"${v.replace(/"/g, '""')}"`).join(',')).join('\n');
+    const csv = rows.map((r) => r.map(csvSafeCell).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `hochanh-control-center-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `hochanh-control-center-v16-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -233,8 +239,8 @@ export default function PilotOperationsPanel({
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-serif text-xl font-bold text-[#18181B]">
               {isEn
-                ? 'Production Control Center (v15.0.0-rc1)'
-                : 'Trung tâm Kiểm soát Vận hành (v15.0.0-rc1)'}
+                ? 'Production Control Center (v16.0.0-rc1)'
+                : 'Trung tâm Nghiệm thu Vận hành (v16.0.0-rc1)'}
             </h2>
             <span className={`text-[10px] font-bold px-2 py-0.5 border ${overallBadge.cls}`}>
               {isEn ? overallBadge.en : overallBadge.vi}
@@ -300,9 +306,28 @@ export default function PilotOperationsPanel({
           )}
         </div>
         {readiness ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
-            {readiness.services.map((svc) => {
-              const badge = HONEST_STATUS_BADGE[svc.status];
+          <>
+            {readiness.summaryCounts && (
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px] tabular-nums">
+                {(['READY', 'NOT_CONFIGURED', 'DEGRADED', 'FAILED', 'UNVERIFIED'] as HonestStatus[]).map((st) => {
+                  const b = HONEST_STATUS_BADGE[st];
+                  return (
+                    <div key={st} className={`border px-2.5 py-1.5 flex items-center justify-between ${b.cls}`}>
+                      <span className="font-semibold truncate">{isEn ? b.en : b.vi}</span>
+                      <strong className="ml-1.5">{readiness.summaryCounts?.[st] ?? 0}</strong>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <div className="text-[11px] text-[#475569] tabular-nums">
+              {isEn
+                ? `Acceptance checkpoints: ${readiness.services.length} · Non-PII webhook audit events: ${readiness.webhookAuditCount ?? 0}`
+                : `Tổng hạng mục nghiệm thu: ${readiness.services.length} · Sự kiện audit webhook (không PII): ${readiness.webhookAuditCount ?? 0}`}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+              {readiness.services.map((svc) => {
+                const badge = HONEST_STATUS_BADGE[svc.status] || HONEST_STATUS_BADGE.UNVERIFIED;
               return (
                 <div key={svc.id} className="border border-[#E2E8F0] p-3 bg-[#FAF9F6] space-y-1">
                   <div className="flex items-start justify-between gap-2">
@@ -324,7 +349,8 @@ export default function PilotOperationsPanel({
                 </div>
               );
             })}
-          </div>
+            </div>
+          </>
         ) : (
           <p className="text-xs text-[#64748B]">
             {isEn
@@ -486,7 +512,7 @@ export default function PilotOperationsPanel({
       <div className="border border-[#E2E8F0] p-4 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-[#0F172A]">
-            {isEn ? 'Commercial readiness flags (v15.0.0-rc1)' : 'Cấu hình thương mại hóa (v15.0.0-rc1)'}
+            {isEn ? 'Commercial readiness flags (v16.0.0-rc1)' : 'Cấu hình thương mại hóa (v16.0.0-rc1)'}
           </h3>
           <span className="text-[11px] font-semibold px-2 py-0.5 bg-red-50 border border-red-200 text-red-800">
             {isEn ? 'All 8 flags locked false' : 'Tất cả 8 mục khóa false'}
@@ -557,8 +583,8 @@ export default function PilotOperationsPanel({
       <div className="overflow-x-auto">
         <h3 className="text-sm font-semibold text-[#0F172A] mb-2">
           {isEn
-            ? 'Module readiness inventory (v15.0.0-rc1)'
-            : 'Kiểm kê mức độ sẵn sàng phân hệ (v15.0.0-rc1)'}
+            ? 'Module readiness inventory (v16.0.0-rc1)'
+            : 'Kiểm kê mức độ sẵn sàng phân hệ (v16.0.0-rc1)'}
         </h3>
         <table className="w-full text-left border-collapse text-xs min-w-[640px]">
           <thead>

@@ -241,7 +241,7 @@ function scanResidualVietnamese(): ResidualFileReport[] {
 const dictResult = runStrictDictionaryAudit();
 const residual = scanResidualVietnamese();
 
-console.log('=== Học Hành Asia — V15.0 i18n & Language Purity Audit ===');
+console.log('=== Học Hành Asia — V16.0 i18n & Language Purity Audit ===');
 console.log(`Namespaces verified: ${dictResult.totalNamespaces} / 25`);
 console.log(`Parity keys verified: ${dictResult.totalKeys}`);
 
