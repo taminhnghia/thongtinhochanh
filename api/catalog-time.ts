@@ -1,1 +1,1 @@
-export { default } from './catalog/time';
+export { default } from './catalog/time.js';

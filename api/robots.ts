@@ -3,7 +3,7 @@ import {
   getBaseUrlFromHeaders,
   type SimpleRequestLike,
   type SimpleResponseLike,
-} from '../src/server/sharedHandlers';
+} from '../src/server/sharedHandlers.js';
 
 export default function handler(req: SimpleRequestLike, res: SimpleResponseLike) {
   const baseUrl = getBaseUrlFromHeaders(req);
