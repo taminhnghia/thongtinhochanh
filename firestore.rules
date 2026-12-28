@@ -150,6 +150,27 @@ service cloud.firestore {
     }
 
     // Course validation split into modular helpers to avoid Firestore Rules AST complexity limits
+    // Bind each value once instead of repeatedly evaluating document/map access.
+    function courseString(value, min, max) {
+      return value is string && value.size() >= min && value.size() <= max;
+    }
+
+    function courseMaxString(value, max) {
+      return value is string && value.size() <= max;
+    }
+
+    function courseNumber(value, min, max) {
+      return value is number && value >= min && value <= max;
+    }
+
+    function courseNonnegative(value) {
+      return value is number && value >= 0;
+    }
+
+    function courseCapacity(value) {
+      return value == null || courseNumber(value, 0, 10000);
+    }
+
     function hasValidCourseKeys(data) {
       // Every required field is validated without a default below; missing fields deny.
       // Avoid duplicating the required-key list in the runtime expression budget.
@@ -176,37 +197,37 @@ service cloud.firestore {
 
     function isValidCourseIdentity(data, courseId) {
       return data.id == courseId && isValidId(data.id) &&
-        data.title is string && data.title.size() >= 5 && data.title.size() <= 200 &&
-        data.code is string && data.code.size() >= 2 && data.code.size() <= 32 &&
+        courseString(data.title, 5, 200) &&
+        courseString(data.code, 2, 32) &&
         isValidId(data.institutionId) &&
-        data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 40 &&
-        data.subcategory is string && data.subcategory.size() >= 1 && data.subcategory.size() <= 80 &&
+        courseString(data.categoryId, 1, 40) &&
+        courseString(data.subcategory, 1, 80) &&
         data.programType in ['chung-chi', 'chuyen-de', 'he-dao-tao', 'ky-nang'] &&
         data.trainingSystem in ['Sau Đại học', 'Đại học - Cao đẳng', 'Trung cấp', 'Chứng chỉ quốc tế', 'Chứng chỉ nghề', 'Khóa chuyên đề', 'Bồi dưỡng kỹ năng'] &&
-        data.certificateName is string && data.certificateName.size() <= 200;
+        courseMaxString(data.certificateName, 200);
     }
 
     function isValidCourseScheduleAndFee(data) {
-      return data.startDate is string && data.startDate.size() >= 8 && data.startDate.size() <= 20 &&
-        data.scheduleText is string && data.scheduleText.size() >= 2 && data.scheduleText.size() <= 140 &&
+      return courseString(data.startDate, 8, 20) &&
+        courseString(data.scheduleText, 2, 140) &&
         data.timeSlot in ['Sáng', 'Chiều', 'Tối', 'Cuối tuần', 'Linh hoạt'] &&
-        data.duration is string && data.duration.size() >= 2 && data.duration.size() <= 80 &&
-        data.tuitionVnd is number && data.tuitionVnd >= 0 && data.tuitionVnd <= 500000000 &&
-        (!('tuitionNote' in data) || (data.tuitionNote is string && data.tuitionNote.size() <= 240)) &&
+        courseString(data.duration, 2, 80) &&
+        courseNumber(data.tuitionVnd, 0, 500000000) &&
+        courseMaxString(data.get('tuitionNote', ''), 240) &&
         data.get('tuitionKnown', false) is bool &&
         data.get('feeConfirmed', false) is bool &&
-        data.targetAudience is string && data.targetAudience.size() <= 260 &&
-        data.summary is string && data.summary.size() >= 10 && data.summary.size() <= 800 &&
+        courseMaxString(data.targetAudience, 260) &&
+        courseString(data.summary, 10, 800) &&
         isValidBoundedStringList(data.modules, 12, 220);
     }
 
     function isValidCourseLocation(data) {
-      return data.campusName is string && data.campusName.size() <= 140 &&
-        data.address is string && data.address.size() <= 240 &&
-        data.district is string && data.district.size() <= 60 &&
-        data.city is string && data.city.size() <= 60 &&
-        data.lat is number && data.lat >= -90 && data.lat <= 90 &&
-        data.lng is number && data.lng >= -180 && data.lng <= 180;
+      return courseMaxString(data.campusName, 140) &&
+        courseMaxString(data.address, 240) &&
+        courseMaxString(data.district, 60) &&
+        courseMaxString(data.city, 60) &&
+        courseNumber(data.lat, -90, 90) &&
+        courseNumber(data.lng, -180, 180);
     }
 
     function isValidCourseFlags(data) {
@@ -224,50 +245,51 @@ service cloud.firestore {
     }
 
     function isValidCourseHierarchy(data) {
-      return (!('programId' in data) || (data.programId is string && isValidId(data.programId))) &&
-        (!('cohortId' in data) || (data.cohortId is string && isValidId(data.cohortId))) &&
-        (!('branchId' in data) || (data.branchId is string && isValidId(data.branchId))) &&
-        (!('classCount' in data) || (data.classCount is number && data.classCount >= 0 && data.classCount <= 100)) &&
-        (!('capacity' in data) || data.capacity == null || (data.capacity is number && data.capacity >= 0 && data.capacity <= 10000)) &&
-        (!('activeHoldCount' in data) || (data.activeHoldCount is number && data.activeHoldCount >= 0 && data.activeHoldCount <= 10000)) &&
-        (!('confirmedCount' in data) || (data.confirmedCount is number && data.confirmedCount >= 0 && data.confirmedCount <= 10000)) &&
-        (!('viewEventCount' in data) || (data.viewEventCount is number && data.viewEventCount >= 0)) &&
-        (!('reviewCount' in data) || (data.reviewCount is number && data.reviewCount >= 0)) &&
-        (!('openAt' in data) || (data.openAt is string && data.openAt.size() <= 40)) &&
-        (!('closeAt' in data) || (data.closeAt is string && data.closeAt.size() <= 40));
+      return isValidId(data.get('programId', '_default')) &&
+        isValidId(data.get('cohortId', '_default')) &&
+        isValidId(data.get('branchId', '_default')) &&
+        courseNumber(data.get('classCount', 0), 0, 100) &&
+        courseCapacity(data.get('capacity', null)) &&
+        courseNumber(data.get('activeHoldCount', 0), 0, 10000) &&
+        courseNumber(data.get('confirmedCount', 0), 0, 10000) &&
+        courseNonnegative(data.get('viewEventCount', 0)) &&
+        courseNonnegative(data.get('reviewCount', 0)) &&
+        courseMaxString(data.get('openAt', ''), 40) &&
+        courseMaxString(data.get('closeAt', ''), 40);
     }
 
     function isValidCourseMeta(data) {
-      return (!('educationLevel' in data) || (data.educationLevel is string && data.educationLevel.size() <= 32)) &&
-        (!('dataSource' in data) || data.dataSource in ['firestore', 'editorial_seed', 'partner_import', 'demo']) &&
-        (!('verificationStatus' in data) || data.verificationStatus in ['verified', 'pending', 'unverified', 'expired']) &&
-        (!('verificationRecordId' in data) || (data.verificationRecordId is string && data.verificationRecordId.size() <= 128)) &&
-        (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 400)) &&
-        data.views is number && data.views >= 0 &&
-        data.rating is number && data.rating >= 0 && data.rating <= 5 &&
-        data.seatsLeft is number && data.seatsLeft >= 0 && data.seatsLeft <= 1000 &&
-        (!('image' in data) || (data.image is string && data.image.size() <= 240)) &&
-        data.postedDate is string && data.postedDate.size() <= 20 &&
+      return courseMaxString(data.get('educationLevel', ''), 32) &&
+        data.get('dataSource', 'firestore') in ['firestore', 'editorial_seed', 'partner_import', 'demo'] &&
+        data.get('verificationStatus', 'pending') in ['verified', 'pending', 'unverified', 'expired'] &&
+        courseMaxString(data.get('verificationRecordId', ''), 128) &&
+        courseMaxString(data.get('rejectionReason', ''), 400) &&
+        courseNonnegative(data.views) &&
+        courseNumber(data.rating, 0, 5) &&
+        courseNumber(data.seatsLeft, 0, 1000) &&
+        courseMaxString(data.get('image', ''), 240) &&
+        courseMaxString(data.postedDate, 20) &&
         data.approvalStatus in ['approved', 'pending', 'rejected', 'draft', 'expired', 'flagged'] &&
-        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        courseString(data.createdBy, 1, 128) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
     function isValidCourseDisclosure(data) {
-      return (!('openAtMs' in data) || data.openAtMs is number) &&
-        (!('closeAtMs' in data) || data.closeAtMs is number) &&
-        (!('openAtTs' in data) || data.openAtTs is timestamp) &&
-        (!('closeAtTs' in data) || data.closeAtTs is timestamp) &&
-        (!('windowEvidenceNote' in data) || (data.windowEvidenceNote is string && data.windowEvidenceNote.size() <= 400)) &&
-        (!('officialSourceUrl' in data) || (data.officialSourceUrl is string && data.officialSourceUrl.size() <= 300)) &&
-        (!('windowVerifiedBy' in data) || (data.windowVerifiedBy is string && data.windowVerifiedBy.size() <= 128)) &&
-        (!('windowVerifiedAtIso' in data) || (data.windowVerifiedAtIso is string && data.windowVerifiedAtIso.size() <= 40)) &&
-        (!('dataUpdatedAtIso' in data) || (data.dataUpdatedAtIso is string && data.dataUpdatedAtIso.size() <= 40)) &&
-        (!('feeRefundPolicy' in data) || (data.feeRefundPolicy is string && data.feeRefundPolicy.size() <= 400)) &&
-        (!('extraFeesNote' in data) || (data.extraFeesNote is string && data.extraFeesNote.size() <= 300)) &&
-        (!('instructorSummary' in data) || (data.instructorSummary is string && data.instructorSummary.size() <= 300)) &&
-        (!('outcomeSummary' in data) || (data.outcomeSummary is string && data.outcomeSummary.size() <= 400));
+      return !data.keys().hasAny(['openAtMs', 'closeAtMs', 'openAtTs', 'closeAtTs', 'windowEvidenceNote', 'officialSourceUrl', 'windowVerifiedBy', 'windowVerifiedAtIso', 'dataUpdatedAtIso', 'feeRefundPolicy', 'extraFeesNote', 'instructorSummary', 'outcomeSummary']) || (
+        data.get('openAtMs', 0) is number &&
+        data.get('closeAtMs', 0) is number &&
+        data.get('openAtTs', request.time) is timestamp &&
+        data.get('closeAtTs', request.time) is timestamp &&
+        courseMaxString(data.get('windowEvidenceNote', ''), 400) &&
+        courseMaxString(data.get('officialSourceUrl', ''), 300) &&
+        courseMaxString(data.get('windowVerifiedBy', ''), 128) &&
+        courseMaxString(data.get('windowVerifiedAtIso', ''), 40) &&
+        courseMaxString(data.get('dataUpdatedAtIso', ''), 40) &&
+        courseMaxString(data.get('feeRefundPolicy', ''), 400) &&
+        courseMaxString(data.get('extraFeesNote', ''), 300) &&
+        courseMaxString(data.get('instructorSummary', ''), 300) &&
+        courseMaxString(data.get('outcomeSummary', ''), 400));
     }
 
     function isValidCourse(data, courseId) {
