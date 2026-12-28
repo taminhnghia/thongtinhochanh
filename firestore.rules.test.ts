@@ -229,6 +229,20 @@ test('Firestore Emulator live enforcement: all 16 adversarial cases + first-time
     const mgrOther = testEnv.authenticatedContext('mgr-other', { email_verified: true }).firestore();
     const admin = testEnv.authenticatedContext('admin-1', { email: 'tmn26101980@gmail.com', email_verified: true }).firestore();
 
+    // Authorized writes must succeed, not merely deny adversarial writes.
+    await assertSucceeds(editor.doc('courses/editor-valid').set(makeCoursePayload({ id: 'editor-valid' })));
+    await assertSucceeds(editor.doc('courses/editor-valid').update({ title: 'Khóa học đã cập nhật', updatedAt: serverTimestamp() }));
+    await assertSucceeds(mgrUeh.doc('courses/manager-valid').set(makeCoursePayload({
+      id: 'manager-valid', createdBy: 'mgr-ueh', approvalStatus: 'pending',
+    })));
+    await assertSucceeds(mgrUeh.doc('courses/manager-valid').update({ title: 'Khóa học chờ duyệt cập nhật', updatedAt: serverTimestamp() }));
+    await assertFails(mgrUeh.doc('courses/manager-valid').update({ approvalStatus: 'approved', updatedAt: serverTimestamp() }));
+    await assertFails(editor.doc('courses/editor-valid').update({ title: 'x', updatedAt: serverTimestamp() }));
+    await assertFails(editor.doc('courses/editor-valid').update({ unexpectedField: true, updatedAt: serverTimestamp() }));
+    const { title: omittedTitle, ...missingRequiredCourse } = makeCoursePayload({ id: 'missing-required' });
+    await assertFails(editor.doc('courses/missing-required').set(missingRequiredCourse));
+    await assertFails(editor.doc('courses/invalid-flag').set(makeCoursePayload({ id: 'invalid-flag', windowConfirmed: 'yes' })));
+
     // Case 1: Self-assign super_admin
     await assertFails(learner1.doc('userRoles/learner-1').set({ uid: 'learner-1', email: 'h@e.test', displayName: 'H', role: 'super_admin', managedInstitutionId: '', status: 'active', updatedBy: 'learner-1', updatedAt: serverTimestamp() }));
     // Case 2: Spoofed unverified admin email

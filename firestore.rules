@@ -36,9 +36,9 @@ service cloud.firestore {
 
     function isBootstrappedSuperAdmin() {
       return isVerifiedUser() &&
-        request.auth.token.email is string && (
-          request.auth.token.email.lower() == 'taminhnghia.com@gmail.com' ||
-          request.auth.token.email.lower() == 'tmn26101980@gmail.com'
+        request.auth.token.get('email', '') is string && (
+          request.auth.token.get('email', '').lower() == 'taminhnghia.com@gmail.com' ||
+          request.auth.token.get('email', '').lower() == 'tmn26101980@gmail.com'
         );
     }
 
@@ -151,15 +151,9 @@ service cloud.firestore {
 
     // Course validation split into modular helpers to avoid Firestore Rules AST complexity limits
     function hasValidCourseKeys(data) {
-      return data.keys().hasAll([
-          'id', 'title', 'code', 'institutionId', 'categoryId', 'subcategory',
-          'programType', 'trainingSystem', 'certificateName', 'startDate',
-          'scheduleText', 'timeSlot', 'duration', 'tuitionVnd', 'targetAudience',
-          'summary', 'modules', 'campusName', 'address', 'district', 'city',
-          'lat', 'lng', 'views', 'rating', 'seatsLeft', 'postedDate',
-          'approvalStatus', 'createdBy', 'createdAt', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
+      // Every required field is validated without a default below; missing fields deny.
+      // Avoid duplicating the required-key list in the runtime expression budget.
+      return data.keys().hasOnly([
           'id', 'title', 'code', 'institutionId', 'categoryId', 'subcategory',
           'programType', 'trainingSystem', 'certificateName', 'startDate',
           'scheduleText', 'timeSlot', 'duration', 'tuitionVnd', 'tuitionNote',
@@ -181,10 +175,10 @@ service cloud.firestore {
     }
 
     function isValidCourseIdentity(data, courseId) {
-      return data.id is string && data.id == courseId && isValidId(data.id) &&
+      return data.id == courseId && isValidId(data.id) &&
         data.title is string && data.title.size() >= 5 && data.title.size() <= 200 &&
         data.code is string && data.code.size() >= 2 && data.code.size() <= 32 &&
-        data.institutionId is string && isValidId(data.institutionId) &&
+        isValidId(data.institutionId) &&
         data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 40 &&
         data.subcategory is string && data.subcategory.size() >= 1 && data.subcategory.size() <= 80 &&
         data.programType in ['chung-chi', 'chuyen-de', 'he-dao-tao', 'ky-nang'] &&
@@ -199,8 +193,8 @@ service cloud.firestore {
         data.duration is string && data.duration.size() >= 2 && data.duration.size() <= 80 &&
         data.tuitionVnd is number && data.tuitionVnd >= 0 && data.tuitionVnd <= 500000000 &&
         (!('tuitionNote' in data) || (data.tuitionNote is string && data.tuitionNote.size() <= 240)) &&
-        (!('tuitionKnown' in data) || data.tuitionKnown is bool) &&
-        (!('feeConfirmed' in data) || data.feeConfirmed is bool) &&
+        data.get('tuitionKnown', false) is bool &&
+        data.get('feeConfirmed', false) is bool &&
         data.targetAudience is string && data.targetAudience.size() <= 260 &&
         data.summary is string && data.summary.size() >= 10 && data.summary.size() <= 800 &&
         isValidBoundedStringList(data.modules, 12, 220);
@@ -216,17 +210,17 @@ service cloud.firestore {
     }
 
     function isValidCourseFlags(data) {
-      return (!('isOnline' in data) || data.isOnline is bool) &&
-        (!('featured' in data) || data.featured is bool) &&
-        (!('mostViewed' in data) || data.mostViewed is bool) &&
-        (!('isSponsored' in data) || data.isSponsored is bool) &&
-        (!('isContinuous' in data) || data.isContinuous is bool) &&
-        (!('windowConfirmed' in data) || data.windowConfirmed is bool) &&
-        (!('isPaused' in data) || data.isPaused is bool) &&
-        (!('isHidden' in data) || data.isHidden is bool) &&
-        (!('isDeleted' in data) || data.isDeleted is bool) &&
-        (!('isDemo' in data) || data.isDemo is bool) &&
-        (!('waitlistEnabled' in data) || data.waitlistEnabled is bool);
+      return data.get('isOnline', false) is bool &&
+        data.get('featured', false) is bool &&
+        data.get('mostViewed', false) is bool &&
+        data.get('isSponsored', false) is bool &&
+        data.get('isContinuous', false) is bool &&
+        data.get('windowConfirmed', false) is bool &&
+        data.get('isPaused', false) is bool &&
+        data.get('isHidden', false) is bool &&
+        data.get('isDeleted', false) is bool &&
+        data.get('isDemo', false) is bool &&
+        data.get('waitlistEnabled', false) is bool;
     }
 
     function isValidCourseHierarchy(data) {
@@ -532,7 +526,6 @@ service cloud.firestore {
         isSchoolManagerFor(existing().institutionId);
       allow create: if isVerifiedUser() &&
         isValidId(courseId) &&
-        isValidCourse(incoming(), courseId) &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
@@ -541,10 +534,9 @@ service cloud.firestore {
           isSuperAdmin() ||
           isEditor() ||
           (isSchoolManagerFor(incoming().institutionId) && incoming().approvalStatus == 'pending')
-        );
+        ) && isValidCourse(incoming(), courseId);
       allow update: if isVerifiedUser() &&
         isValidId(courseId) &&
-        isValidCourse(incoming(), courseId) &&
         incoming().id == existing().id &&
         incoming().institutionId == existing().institutionId &&
         incoming().createdBy == existing().createdBy &&
@@ -569,7 +561,7 @@ service cloud.firestore {
               'seatsLeft', 'approvalStatus', 'updatedAt'
             ])
           )
-        );
+        ) && isValidCourse(incoming(), courseId);
       allow delete: if isValidId(courseId) && (
         isSuperAdmin() ||
         isEditor() ||

@@ -120,7 +120,8 @@ export function getInstitutionLogoCandidates(inst?: Institution): string[] {
   }
 
   // 2. Explicit custom logoUrl provided in Institution profile (skip legacy s2/favicons if we can try FaviconV2 first)
-  const isLegacyFavicon = inst.logoUrl?.includes('google.com/s2/favicons');
+  const isLegacyFavicon = inst.logoUrl?.includes('google.com/s2/favicons') ||
+    inst.logoUrl?.includes('t2.gstatic.com/faviconV2');
   if (inst.logoUrl && !isLegacyFavicon && !candidates.includes(inst.logoUrl)) {
     candidates.unshift(inst.logoUrl);
   }
