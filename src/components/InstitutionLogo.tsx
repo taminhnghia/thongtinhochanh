@@ -120,7 +120,8 @@ export function getInstitutionLogoCandidates(inst?: Institution): string[] {
   }
 
   // 2. Explicit custom logoUrl provided in Institution profile (skip legacy s2/favicons if we can try FaviconV2 first)
-  const isLegacyFavicon = inst.logoUrl?.includes('google.com/s2/favicons');
+  const isLegacyFavicon = inst.logoUrl?.includes('google.com/s2/favicons') ||
+    inst.logoUrl?.includes('t2.gstatic.com/faviconV2');
   if (inst.logoUrl && !isLegacyFavicon && !candidates.includes(inst.logoUrl)) {
     candidates.unshift(inst.logoUrl);
   }
@@ -128,7 +129,9 @@ export function getInstitutionLogoCandidates(inst?: Institution): string[] {
   const domain =
     OFFICIAL_SCHOOL_DOMAINS[inst.id] || extractDomainFromUrl(inst.website);
 
-  if (domain) {
+  // This domain's generated favicon returns HTTP 404. Keep explicit logos above,
+  // but use the existing monogram when no verified logo is available.
+  if (domain && domain !== 'dalecarnegie.com.vn') {
     // 3. Google High-Res FaviconV2 (extracts high-res apple-touch-icon / SVG / PNG directly from school site)
     candidates.push(
       `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(

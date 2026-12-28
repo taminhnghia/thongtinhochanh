@@ -319,6 +319,28 @@ async function startServer() {
     next();
   });
 
+  // Reject malformed encoded paths before Express route matching or SEO decoding.
+  // Do not reflect the original path in the response or fall through to a stack trace.
+  app.use((req, res, next) => {
+    const [rawPath, query = ''] = req.originalUrl.split('?');
+    try {
+      decodeURIComponent(rawPath);
+    } catch {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      res.setHeader('Cache-Control', 'no-store');
+      if (rawPath === '/api' || rawPath.startsWith('/api/')) {
+        return res.status(400).json({ error: 'INVALID_URL_ENCODING' });
+      }
+      const isEn = (new URLSearchParams(query).get('lang') || '').toLowerCase().startsWith('en');
+      const heading = isEn ? '404 — Page not found' : '404 — Không tìm thấy trang';
+      const homeLabel = isEn ? 'Return to home' : 'Về trang chủ';
+      return res.status(404).type('html').send(
+        `<!doctype html><html lang="${isEn ? 'en' : 'vi'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${heading}</title></head><body><main><h1>${heading}</h1><a href="${isEn ? '/?lang=en' : '/'}">${homeLabel}</a></main></body></html>`
+      );
+    }
+    next();
+  });
+
   app.use(['/cms', '/api', '/ho-so-hoc-tap'], (_req, res, next) => {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     next();

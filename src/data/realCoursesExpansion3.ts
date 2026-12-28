@@ -699,7 +699,7 @@ export const EXTRA_REAL_INSTITUTIONS_3: Institution[] = [
     systemsOffered: ['Khóa chuyên đề', 'Bồi dưỡng kỹ năng'],
     description: 'Tổ chức huấn luyện năng lực lãnh đạo, nghệ thuật giao tiếp – thuyết trình, quản trị thay đổi và văn hóa doanh nghiệp chuẩn quốc tế cho tổ chức.',
     website: 'https://dalecarnegie.com.vn',
-    logoUrl: logoV2('dalecarnegie.com.vn'),
+    // No verified image available; use the institution monogram.
     campusImage: IMG3.corporateTraining,
     verified: true,
     dataSource: 'editorial_seed',

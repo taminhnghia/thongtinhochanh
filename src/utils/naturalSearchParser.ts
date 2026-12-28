@@ -1,5 +1,5 @@
-import type { EducationLevel, ProgramType } from '../types/education';
-import { normalizeVietnameseText } from './catalogCounting';
+import type { EducationLevel, ProgramType } from '../types/education.js';
+import { normalizeVietnameseText } from './catalogCounting.js';
 
 export interface ParsedNaturalSearchFilter {
   searchQuery: string;

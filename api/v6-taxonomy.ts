@@ -1,1 +1,1 @@
-export { default } from './v6/taxonomy';
+export { default } from './v6/taxonomy.js';

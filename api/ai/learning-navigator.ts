@@ -4,7 +4,7 @@ import {
   handleAiLearningNavigator,
   type SimpleRequestLike,
   type SimpleResponseLike,
-} from '../../src/server/sharedHandlers';
+} from '../../src/server/sharedHandlers.js';
 
 export default async function handler(req: SimpleRequestLike, res: SimpleResponseLike) {
   if (req.method !== 'POST') {

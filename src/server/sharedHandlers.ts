@@ -15,15 +15,15 @@ import { GoogleGenAI } from '@google/genai';
 import {
   DEFAULT_MONETIZATION_FLAGS,
   EDUCATION_ECOSYSTEM_CATEGORIES,
-} from '../data/v6EcosystemData';
-import type { PartnerPlanTier } from '../types/education';
-import { sanitizeNaturalSearchResult } from '../utils/naturalSearchParser';
-import { checkPlanEntitlement } from '../utils/partnerPlans';
+} from '../data/v6EcosystemData.js';
+import type { PartnerPlanTier } from '../types/education.js';
+import { sanitizeNaturalSearchResult } from '../utils/naturalSearchParser.js';
+import { checkPlanEntitlement } from '../utils/partnerPlans.js';
 import {
   buildSystemReadinessReport,
   processHardenedPayosWebhook,
   type PayosWebhookPayload,
-} from './providerInterfaces';
+} from './providerInterfaces.js';
 
 export const APP_RELEASE_TAG = 'v16.0.0-rc1';
 

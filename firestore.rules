@@ -36,9 +36,9 @@ service cloud.firestore {
 
     function isBootstrappedSuperAdmin() {
       return isVerifiedUser() &&
-        request.auth.token.email is string && (
-          request.auth.token.email.lower() == 'taminhnghia.com@gmail.com' ||
-          request.auth.token.email.lower() == 'tmn26101980@gmail.com'
+        request.auth.token.get('email', '') is string && (
+          request.auth.token.get('email', '').lower() == 'taminhnghia.com@gmail.com' ||
+          request.auth.token.get('email', '').lower() == 'tmn26101980@gmail.com'
         );
     }
 
@@ -150,16 +150,23 @@ service cloud.firestore {
     }
 
     // Course validation split into modular helpers to avoid Firestore Rules AST complexity limits
+    // Bind each value once instead of repeatedly evaluating document/map access.
+    function courseNumber(value, min, max) {
+      return value is number && value >= min && value <= max;
+    }
+
+    function courseNonnegative(value) {
+      return value is number && value >= 0;
+    }
+
+    function courseCapacity(value) {
+      return value == null || courseNumber(value, 0, 10000);
+    }
+
     function hasValidCourseKeys(data) {
-      return data.keys().hasAll([
-          'id', 'title', 'code', 'institutionId', 'categoryId', 'subcategory',
-          'programType', 'trainingSystem', 'certificateName', 'startDate',
-          'scheduleText', 'timeSlot', 'duration', 'tuitionVnd', 'targetAudience',
-          'summary', 'modules', 'campusName', 'address', 'district', 'city',
-          'lat', 'lng', 'views', 'rating', 'seatsLeft', 'postedDate',
-          'approvalStatus', 'createdBy', 'createdAt', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
+      // Every required field is validated without a default below; missing fields deny.
+      // Avoid duplicating the required-key list in the runtime expression budget.
+      return data.keys().hasOnly([
           'id', 'title', 'code', 'institutionId', 'categoryId', 'subcategory',
           'programType', 'trainingSystem', 'certificateName', 'startDate',
           'scheduleText', 'timeSlot', 'duration', 'tuitionVnd', 'tuitionNote',
@@ -181,99 +188,100 @@ service cloud.firestore {
     }
 
     function isValidCourseIdentity(data, courseId) {
-      return data.id is string && data.id == courseId && isValidId(data.id) &&
-        data.title is string && data.title.size() >= 5 && data.title.size() <= 200 &&
-        data.code is string && data.code.size() >= 2 && data.code.size() <= 32 &&
-        data.institutionId is string && isValidId(data.institutionId) &&
-        data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 40 &&
-        data.subcategory is string && data.subcategory.size() >= 1 && data.subcategory.size() <= 80 &&
+      return data.id == courseId &&
+        data.title.matches('(?s)^.{5,200}$') &&
+        data.code.matches('(?s)^.{2,32}$') &&
+        data.institutionId.matches('^[a-zA-Z0-9_\\-]{1,128}$') &&
+        data.categoryId.matches('(?s)^.{1,40}$') &&
+        data.subcategory.matches('(?s)^.{1,80}$') &&
         data.programType in ['chung-chi', 'chuyen-de', 'he-dao-tao', 'ky-nang'] &&
         data.trainingSystem in ['Sau Đại học', 'Đại học - Cao đẳng', 'Trung cấp', 'Chứng chỉ quốc tế', 'Chứng chỉ nghề', 'Khóa chuyên đề', 'Bồi dưỡng kỹ năng'] &&
-        data.certificateName is string && data.certificateName.size() <= 200;
+        data.certificateName.matches('(?s)^.{0,200}$');
     }
 
     function isValidCourseScheduleAndFee(data) {
-      return data.startDate is string && data.startDate.size() >= 8 && data.startDate.size() <= 20 &&
-        data.scheduleText is string && data.scheduleText.size() >= 2 && data.scheduleText.size() <= 140 &&
+      return data.startDate.matches('(?s)^.{8,20}$') &&
+        data.scheduleText.matches('(?s)^.{2,140}$') &&
         data.timeSlot in ['Sáng', 'Chiều', 'Tối', 'Cuối tuần', 'Linh hoạt'] &&
-        data.duration is string && data.duration.size() >= 2 && data.duration.size() <= 80 &&
-        data.tuitionVnd is number && data.tuitionVnd >= 0 && data.tuitionVnd <= 500000000 &&
-        (!('tuitionNote' in data) || (data.tuitionNote is string && data.tuitionNote.size() <= 240)) &&
-        (!('tuitionKnown' in data) || data.tuitionKnown is bool) &&
-        (!('feeConfirmed' in data) || data.feeConfirmed is bool) &&
-        data.targetAudience is string && data.targetAudience.size() <= 260 &&
-        data.summary is string && data.summary.size() >= 10 && data.summary.size() <= 800 &&
+        data.duration.matches('(?s)^.{2,80}$') &&
+        courseNumber(data.tuitionVnd, 0, 500000000) &&
+        data.get('tuitionNote', '').matches('(?s)^.{0,240}$') &&
+        data.get('tuitionKnown', false) is bool &&
+        data.get('feeConfirmed', false) is bool &&
+        data.targetAudience.matches('(?s)^.{0,260}$') &&
+        data.summary.matches('(?s)^.{10,800}$') &&
         isValidBoundedStringList(data.modules, 12, 220);
     }
 
     function isValidCourseLocation(data) {
-      return data.campusName is string && data.campusName.size() <= 140 &&
-        data.address is string && data.address.size() <= 240 &&
-        data.district is string && data.district.size() <= 60 &&
-        data.city is string && data.city.size() <= 60 &&
-        data.lat is number && data.lat >= -90 && data.lat <= 90 &&
-        data.lng is number && data.lng >= -180 && data.lng <= 180;
+      return data.campusName.matches('(?s)^.{0,140}$') &&
+        data.address.matches('(?s)^.{0,240}$') &&
+        data.district.matches('(?s)^.{0,60}$') &&
+        data.city.matches('(?s)^.{0,60}$') &&
+        courseNumber(data.lat, -90, 90) &&
+        courseNumber(data.lng, -180, 180);
     }
 
     function isValidCourseFlags(data) {
-      return (!('isOnline' in data) || data.isOnline is bool) &&
-        (!('featured' in data) || data.featured is bool) &&
-        (!('mostViewed' in data) || data.mostViewed is bool) &&
-        (!('isSponsored' in data) || data.isSponsored is bool) &&
-        (!('isContinuous' in data) || data.isContinuous is bool) &&
-        (!('windowConfirmed' in data) || data.windowConfirmed is bool) &&
-        (!('isPaused' in data) || data.isPaused is bool) &&
-        (!('isHidden' in data) || data.isHidden is bool) &&
-        (!('isDeleted' in data) || data.isDeleted is bool) &&
-        (!('isDemo' in data) || data.isDemo is bool) &&
-        (!('waitlistEnabled' in data) || data.waitlistEnabled is bool);
+      return data.get('isOnline', false) is bool &&
+        data.get('featured', false) is bool &&
+        data.get('mostViewed', false) is bool &&
+        data.get('isSponsored', false) is bool &&
+        data.get('isContinuous', false) is bool &&
+        data.get('windowConfirmed', false) is bool &&
+        data.get('isPaused', false) is bool &&
+        data.get('isHidden', false) is bool &&
+        data.get('isDeleted', false) is bool &&
+        data.get('isDemo', false) is bool &&
+        data.get('waitlistEnabled', false) is bool;
     }
 
     function isValidCourseHierarchy(data) {
-      return (!('programId' in data) || (data.programId is string && isValidId(data.programId))) &&
-        (!('cohortId' in data) || (data.cohortId is string && isValidId(data.cohortId))) &&
-        (!('branchId' in data) || (data.branchId is string && isValidId(data.branchId))) &&
-        (!('classCount' in data) || (data.classCount is number && data.classCount >= 0 && data.classCount <= 100)) &&
-        (!('capacity' in data) || data.capacity == null || (data.capacity is number && data.capacity >= 0 && data.capacity <= 10000)) &&
-        (!('activeHoldCount' in data) || (data.activeHoldCount is number && data.activeHoldCount >= 0 && data.activeHoldCount <= 10000)) &&
-        (!('confirmedCount' in data) || (data.confirmedCount is number && data.confirmedCount >= 0 && data.confirmedCount <= 10000)) &&
-        (!('viewEventCount' in data) || (data.viewEventCount is number && data.viewEventCount >= 0)) &&
-        (!('reviewCount' in data) || (data.reviewCount is number && data.reviewCount >= 0)) &&
-        (!('openAt' in data) || (data.openAt is string && data.openAt.size() <= 40)) &&
-        (!('closeAt' in data) || (data.closeAt is string && data.closeAt.size() <= 40));
+      return data.get('programId', '_default').matches('^[a-zA-Z0-9_\\-]{1,128}$') &&
+        data.get('cohortId', '_default').matches('^[a-zA-Z0-9_\\-]{1,128}$') &&
+        data.get('branchId', '_default').matches('^[a-zA-Z0-9_\\-]{1,128}$') &&
+        courseNumber(data.get('classCount', 0), 0, 100) &&
+        courseCapacity(data.get('capacity', null)) &&
+        courseNumber(data.get('activeHoldCount', 0), 0, 10000) &&
+        courseNumber(data.get('confirmedCount', 0), 0, 10000) &&
+        courseNonnegative(data.get('viewEventCount', 0)) &&
+        courseNonnegative(data.get('reviewCount', 0)) &&
+        data.get('openAt', '').matches('(?s)^.{0,40}$') &&
+        data.get('closeAt', '').matches('(?s)^.{0,40}$');
     }
 
     function isValidCourseMeta(data) {
-      return (!('educationLevel' in data) || (data.educationLevel is string && data.educationLevel.size() <= 32)) &&
-        (!('dataSource' in data) || data.dataSource in ['firestore', 'editorial_seed', 'partner_import', 'demo']) &&
-        (!('verificationStatus' in data) || data.verificationStatus in ['verified', 'pending', 'unverified', 'expired']) &&
-        (!('verificationRecordId' in data) || (data.verificationRecordId is string && data.verificationRecordId.size() <= 128)) &&
-        (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 400)) &&
-        data.views is number && data.views >= 0 &&
-        data.rating is number && data.rating >= 0 && data.rating <= 5 &&
-        data.seatsLeft is number && data.seatsLeft >= 0 && data.seatsLeft <= 1000 &&
-        (!('image' in data) || (data.image is string && data.image.size() <= 240)) &&
-        data.postedDate is string && data.postedDate.size() <= 20 &&
+      return data.get('educationLevel', '').matches('(?s)^.{0,32}$') &&
+        data.get('dataSource', 'firestore') in ['firestore', 'editorial_seed', 'partner_import', 'demo'] &&
+        data.get('verificationStatus', 'pending') in ['verified', 'pending', 'unverified', 'expired'] &&
+        data.get('verificationRecordId', '').matches('(?s)^.{0,128}$') &&
+        data.get('rejectionReason', '').matches('(?s)^.{0,400}$') &&
+        courseNonnegative(data.views) &&
+        courseNumber(data.rating, 0, 5) &&
+        courseNumber(data.seatsLeft, 0, 1000) &&
+        data.get('image', '').matches('(?s)^.{0,240}$') &&
+        data.postedDate.matches('(?s)^.{0,20}$') &&
         data.approvalStatus in ['approved', 'pending', 'rejected', 'draft', 'expired', 'flagged'] &&
-        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdBy.matches('(?s)^.{1,128}$') &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
     function isValidCourseDisclosure(data) {
-      return (!('openAtMs' in data) || data.openAtMs is number) &&
-        (!('closeAtMs' in data) || data.closeAtMs is number) &&
-        (!('openAtTs' in data) || data.openAtTs is timestamp) &&
-        (!('closeAtTs' in data) || data.closeAtTs is timestamp) &&
-        (!('windowEvidenceNote' in data) || (data.windowEvidenceNote is string && data.windowEvidenceNote.size() <= 400)) &&
-        (!('officialSourceUrl' in data) || (data.officialSourceUrl is string && data.officialSourceUrl.size() <= 300)) &&
-        (!('windowVerifiedBy' in data) || (data.windowVerifiedBy is string && data.windowVerifiedBy.size() <= 128)) &&
-        (!('windowVerifiedAtIso' in data) || (data.windowVerifiedAtIso is string && data.windowVerifiedAtIso.size() <= 40)) &&
-        (!('dataUpdatedAtIso' in data) || (data.dataUpdatedAtIso is string && data.dataUpdatedAtIso.size() <= 40)) &&
-        (!('feeRefundPolicy' in data) || (data.feeRefundPolicy is string && data.feeRefundPolicy.size() <= 400)) &&
-        (!('extraFeesNote' in data) || (data.extraFeesNote is string && data.extraFeesNote.size() <= 300)) &&
-        (!('instructorSummary' in data) || (data.instructorSummary is string && data.instructorSummary.size() <= 300)) &&
-        (!('outcomeSummary' in data) || (data.outcomeSummary is string && data.outcomeSummary.size() <= 400));
+      return !data.keys().hasAny(['openAtMs', 'closeAtMs', 'openAtTs', 'closeAtTs', 'windowEvidenceNote', 'officialSourceUrl', 'windowVerifiedBy', 'windowVerifiedAtIso', 'dataUpdatedAtIso', 'feeRefundPolicy', 'extraFeesNote', 'instructorSummary', 'outcomeSummary']) || (
+        data.get('openAtMs', 0) is number &&
+        data.get('closeAtMs', 0) is number &&
+        data.get('openAtTs', request.time) is timestamp &&
+        data.get('closeAtTs', request.time) is timestamp &&
+        data.get('windowEvidenceNote', '').matches('(?s)^.{0,400}$') &&
+        data.get('officialSourceUrl', '').matches('(?s)^.{0,300}$') &&
+        data.get('windowVerifiedBy', '').matches('(?s)^.{0,128}$') &&
+        data.get('windowVerifiedAtIso', '').matches('(?s)^.{0,40}$') &&
+        data.get('dataUpdatedAtIso', '').matches('(?s)^.{0,40}$') &&
+        data.get('feeRefundPolicy', '').matches('(?s)^.{0,400}$') &&
+        data.get('extraFeesNote', '').matches('(?s)^.{0,300}$') &&
+        data.get('instructorSummary', '').matches('(?s)^.{0,300}$') &&
+        data.get('outcomeSummary', '').matches('(?s)^.{0,400}$'));
     }
 
     function isValidCourse(data, courseId) {
@@ -530,46 +538,59 @@ service cloud.firestore {
         isSuperAdmin() ||
         isEditor() ||
         isSchoolManagerFor(existing().institutionId);
-      allow create: if isVerifiedUser() &&
-        isValidId(courseId) &&
-        isValidCourse(incoming(), courseId) &&
-        incoming().createdBy == request.auth.uid &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        exists(/databases/$(database)/documents/institutions/$(incoming().institutionId)) &&
-        (
-          isSuperAdmin() ||
-          isEditor() ||
-          (isSchoolManagerFor(incoming().institutionId) && incoming().approvalStatus == 'pending')
+      function courseRoleCanCreate(data) {
+        let role = userRoleData();
+        return role.status == 'active' && (
+          role.role in ['super_admin', 'editor'] ||
+          (role.role == 'school_manager' && role.managedInstitutionId == data.institutionId &&
+            data.approvalStatus == 'pending')
         );
-      allow update: if isVerifiedUser() &&
-        isValidId(courseId) &&
-        isValidCourse(incoming(), courseId) &&
-        incoming().id == existing().id &&
-        incoming().institutionId == existing().institutionId &&
-        incoming().createdBy == existing().createdBy &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        (
-          isSuperAdmin() ||
-          (isEditor() && incoming().diff(existing()).affectedKeys().hasOnly([
+      }
+
+      function courseRoleCanUpdate(data, old) {
+        let role = userRoleData();
+        let changed = data.diff(old).affectedKeys();
+        return role.status == 'active' && (
+          role.role == 'super_admin' ||
+          (role.role == 'editor' && changed.hasOnly([
             'title', 'code', 'categoryId', 'subcategory', 'programType', 'trainingSystem',
             'certificateName', 'startDate', 'scheduleText', 'timeSlot', 'duration',
             'tuitionVnd', 'tuitionNote', 'targetAudience', 'summary', 'modules',
             'campusName', 'address', 'district', 'city', 'lat', 'lng', 'isOnline',
             'featured', 'mostViewed', 'seatsLeft', 'image', 'approvalStatus', 'updatedAt'
           ])) ||
-          (isSchoolManagerFor(existing().institutionId) &&
-            (incoming().approvalStatus == existing().approvalStatus || incoming().approvalStatus == 'pending') &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
+          (role.role == 'school_manager' && role.managedInstitutionId == old.institutionId &&
+            (data.approvalStatus == old.approvalStatus || data.approvalStatus == 'pending') &&
+            changed.hasOnly([
               'title', 'code', 'categoryId', 'subcategory', 'programType', 'trainingSystem',
               'certificateName', 'startDate', 'scheduleText', 'timeSlot', 'duration',
               'tuitionVnd', 'tuitionNote', 'targetAudience', 'summary', 'modules',
               'campusName', 'address', 'district', 'city', 'lat', 'lng', 'isOnline',
               'seatsLeft', 'approvalStatus', 'updatedAt'
-            ])
-          )
+            ]))
         );
+      }
+
+      function validateCourseCreate(data) {
+        return data.createdBy == request.auth.uid &&
+          data.createdAt == request.time && data.updatedAt == request.time &&
+          exists(/databases/$(database)/documents/institutions/$(data.institutionId)) &&
+          (isBootstrappedSuperAdmin() || courseRoleCanCreate(data)) &&
+          isValidCourse(data, courseId);
+      }
+
+      function validateCourseUpdate(data, old) {
+        return data.id == old.id && data.institutionId == old.institutionId &&
+          data.createdBy == old.createdBy && data.createdAt == old.createdAt &&
+          data.updatedAt == request.time &&
+          (isBootstrappedSuperAdmin() || courseRoleCanUpdate(data, old)) &&
+          isValidCourse(data, courseId);
+      }
+
+      allow create: if isVerifiedUser() && isValidId(courseId) &&
+        validateCourseCreate(request.resource.data);
+      allow update: if isVerifiedUser() && isValidId(courseId) &&
+        validateCourseUpdate(request.resource.data, resource.data);
       allow delete: if isValidId(courseId) && (
         isSuperAdmin() ||
         isEditor() ||
