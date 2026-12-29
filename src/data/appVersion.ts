@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v16.0.0-rc1';
-export const APP_RELEASE_DATE = '27/12/2026';
+export const APP_VERSION = 'v17.0.0-rc1';
+export const APP_RELEASE_DATE = '29/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v17.0.0-rc1',
+    date: '29/12/2026',
+    summary: 'Học Hành Asia V17.0 (Supabase Production Migration RC — chưa cắt traffic production): Bổ sung 3 SQL migration được version hóa (29 bảng PostgreSQL, indexes, constraints, triggers, RLS default-deny, RPC bootstrap Super Admin xác minh email taminhnghia.com@gmail.com, RPC payOS webhook service_role-only, 4 Storage buckets & policies), seed demo tách biệt tuyệt đối và script rollback; tích hợp lớp client Supabase Auth/DB/Storage hỗ trợ đăng ký/đăng nhập/đăng xuất/quên mật khẩu/Google OAuth và công tắc rollback dự phòng VITE_BACKEND_PROVIDER=firebase; bổ sung API server-side /api/auth/me, /api/auth/bootstrap-admin, /api/admin/roles và nâng cấp webhook payOS bền vững qua PostgreSQL; nâng Production Control Center lên 18 hạng mục trung thực và loại bỏ phụ thuộc bắt buộc vào Gemini trả phí. Bảo toàn toàn bộ dữ liệu/file Firebase cũ và giữ khóa cứng thanh toán thật = false.',
+  },
   {
     version: 'v16.0.0-rc1',
     date: '27/12/2026',

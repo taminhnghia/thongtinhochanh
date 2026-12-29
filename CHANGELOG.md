@@ -1,5 +1,24 @@
 # Changelog — Học Hành Asia
 
+## `v17.0.0-rc1` (2026-12-29) — Supabase Production Migration RC (Dual-Provider Rollback Preserved)
+
+### P0 — Versioned Supabase Schema, RLS, Storage & Rollback
+- Added 3 versioned SQL migrations (`supabase/migrations/20261229000001_v17_core_schema.sql`, `20261229000002_v17_rls_and_functions.sql`, `20261229000003_v17_storage_buckets_policies.sql`): 29 PostgreSQL tables, indexes/GIN search, constraints (`https://` verified source URL, official driving booking `institution_id`), triggers (`updated_at`, immutable driving booking audit fields), default-deny RLS on all 29 tables, least-privilege `learner` signup trigger, one-time verified-email `claim_super_admin_bootstrap()` RPC (`taminhnghia.com@gmail.com`), `service_role`-only `process_payos_webhook_event()` RPC, and 4 Storage buckets (`public-catalog`, `course-media`, `partner-documents`, `learner-private`) with MIME/size/tenant policies.
+- Added isolated `supabase/seed.demo.sql` (`is_demo = TRUE`, never run in production) and `supabase/rollback/20261229000000_v17_rollback_down.sql`.
+- Preserved all legacy Firebase code, rules, and config intact with instant rollback switch `VITE_BACKEND_PROVIDER=firebase`.
+
+### P0 — Auth UI, Server-Side RBAC, Persistent PayOS Webhook & 18-Point Readiness
+- Added `src/supabase/{client,auth,storage,repository,index}.ts` and bilingual `src/components/AuthModal.tsx` (Sign in, Sign up with email verification, Forgot password, Google OAuth, and legacy Firebase Google fallback) wired into `src/App.tsx`.
+- Added zero-dependency `src/server/supabaseServer.ts`, `/api/auth/me`, `/api/auth/bootstrap-admin` (sanitized error response), `/api/admin/roles` (`super_admin`-only), and persistent `handlePayosWebhookPersistent` for `/api/payments/payos-webhook` (kept strictly locked OFF with `LIVE_PAYMENTS_ENABLED=false`).
+- Upgraded `/api/system/readiness` and `PilotOperationsPanel.tsx` to **18 honest checkpoints** (`ai` reported `READY` with free rule-based fallback; zero required paid Gemini dependency).
+- Added `scripts/migrateFirebaseToSupabase.ts` (`bun run migrate:supabase:dry-run`), updated `.env.example`, `ONE_TIME_SETUP.md`, `SUPABASE_MIGRATION_GUIDE.md`, and `V17_MIGRATION_REPORT.md`.
+
+### Verification Evidence (`v17.0.0-rc1`)
+- `tsc --noEmit` & `vite build` (`5.21s`): **PASS**; `bun run test`: **`41/41 PASS`** + **17 Vercel ESM entrypoints loaded (`200 v17.0.0-rc1`)**.
+- `bun run migrate:supabase:dry-run`: **PASS** (`70` institutions, `229` courses, `0` orphan, `0` demo); `bun run audit:i18n`: **PASS** (`25/25`, `470` keys, `0` errors).
+- `eslint firestore.rules && firestore.rules.test.ts`: `1 PASS / 1 SKIP` (`NO_JAVA`); Playwright `--list`: `8 tests` (`NO_SYSTEM_CHROMIUM`); `bun audit`: `0` issues in `@supabase/supabase-js` (`3` moderate in dev tooling).
+- Live HTTP checks (`127.0.0.1:3000`): **9/9 PASS** (including `503 PAYMENTS_DISABLED`, `401 MISSING_BEARER_TOKEN` on `/api/auth/me`, `/api/auth/bootstrap-admin`, `/api/admin/roles`, `18`-point readiness with `hasLeak: false`).
+
 ## `v16.0.0-rc1` (2026-12-27) — Total Completion, Hardened PayOS Webhook & 17-Point Production Control Center
 
 ### P0 — Version Sync, Hardened PayOS Engine & 17-Point Readiness Dashboard

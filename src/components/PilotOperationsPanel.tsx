@@ -167,7 +167,7 @@ export default function PilotOperationsPanel({
   const handleExportJson = () => {
     const payload = {
       exportedAtIso: new Date().toISOString(),
-      release: 'v16.0.0-rc1',
+      release: 'v17.0.0-rc1',
       livePaymentsEnabled: readiness?.livePaymentsEnabled ?? false,
       readiness,
       pilotPlanTargets: PILOT_PLAN_TARGETS,
@@ -184,7 +184,7 @@ export default function PilotOperationsPanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `hochanh-control-center-v16-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `hochanh-control-center-v17-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -192,7 +192,7 @@ export default function PilotOperationsPanel({
   const handleExportCsv = () => {
     const rows = [
       ['metric', 'value', 'source'],
-      ['release', 'v16.0.0-rc1', 'appVersion'],
+      ['release', 'v17.0.0-rc1', 'appVersion'],
       ['environmentMode', readiness?.environmentMode || 'UNVERIFIED', 'api/system/readiness'],
       ['overallStatus', readiness?.overallStatus || 'UNVERIFIED', 'api/system/readiness'],
       ['webhookAuditCount', String(readiness?.webhookAuditCount ?? 0), 'api/system/readiness'],
@@ -215,7 +215,7 @@ export default function PilotOperationsPanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `hochanh-control-center-v16-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `hochanh-control-center-v17-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -239,8 +239,8 @@ export default function PilotOperationsPanel({
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-serif text-xl font-bold text-[#18181B]">
               {isEn
-                ? 'Production Control Center (v16.0.0-rc1)'
-                : 'Trung tâm Nghiệm thu Vận hành (v16.0.0-rc1)'}
+                ? 'Production Control Center (v17.0.0-rc1)'
+                : 'Trung tâm Nghiệm thu Vận hành (v17.0.0-rc1)'}
             </h2>
             <span className={`text-[10px] font-bold px-2 py-0.5 border ${overallBadge.cls}`}>
               {isEn ? overallBadge.en : overallBadge.vi}
@@ -512,7 +512,7 @@ export default function PilotOperationsPanel({
       <div className="border border-[#E2E8F0] p-4 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-[#0F172A]">
-            {isEn ? 'Commercial readiness flags (v16.0.0-rc1)' : 'Cấu hình thương mại hóa (v16.0.0-rc1)'}
+            {isEn ? 'Commercial readiness flags (v17.0.0-rc1)' : 'Cấu hình thương mại hóa (v17.0.0-rc1)'}
           </h3>
           <span className="text-[11px] font-semibold px-2 py-0.5 bg-red-50 border border-red-200 text-red-800">
             {isEn ? 'All 8 flags locked false' : 'Tất cả 8 mục khóa false'}
@@ -583,8 +583,8 @@ export default function PilotOperationsPanel({
       <div className="overflow-x-auto">
         <h3 className="text-sm font-semibold text-[#0F172A] mb-2">
           {isEn
-            ? 'Module readiness inventory (v16.0.0-rc1)'
-            : 'Kiểm kê mức độ sẵn sàng phân hệ (v16.0.0-rc1)'}
+            ? 'Module readiness inventory (v17.0.0-rc1)'
+            : 'Kiểm kê mức độ sẵn sàng phân hệ (v17.0.0-rc1)'}
         </h3>
         <table className="w-full text-left border-collapse text-xs min-w-[640px]">
           <thead>

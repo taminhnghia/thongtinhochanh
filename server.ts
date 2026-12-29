@@ -9,14 +9,17 @@ import {
   buildSitemapXml,
   getBaseUrlFromHeaders,
   getClientIpFromReq,
+  handleAdminRoles,
   handleAiLearningNavigator,
   handleAiMockInterview,
   handleAiNaturalSearch,
   handleAiSkillGap,
+  handleAuthMe,
+  handleBootstrapPrimarySuperAdmin,
   handleCatalogTime,
   handleHealthCheck,
   handlePartnerEntitlement,
-  handlePayosWebhook,
+  handlePayosWebhookPersistent,
   handleSystemReadiness,
   handleTaxonomy,
   logStructuredApiEvent,
@@ -378,8 +381,24 @@ async function startServer() {
     applyHandlerResult(res, handleSystemReadiness(requestId));
   });
 
-  app.post('/api/payments/payos-webhook', (req, res) => {
-    applyHandlerResult(res, handlePayosWebhook(req.body));
+  app.post('/api/payments/payos-webhook', async (req, res) => {
+    applyHandlerResult(res, await handlePayosWebhookPersistent(req.body));
+  });
+
+  app.get('/api/auth/me', async (req, res) => {
+    applyHandlerResult(res, await handleAuthMe(req.headers));
+  });
+
+  app.post('/api/auth/bootstrap-admin', async (req, res) => {
+    applyHandlerResult(res, await handleBootstrapPrimarySuperAdmin(req.headers));
+  });
+
+  app.get('/api/admin/roles', async (req, res) => {
+    applyHandlerResult(res, await handleAdminRoles('GET', req.headers, req.body));
+  });
+
+  app.post('/api/admin/roles', async (req, res) => {
+    applyHandlerResult(res, await handleAdminRoles('POST', req.headers, req.body));
   });
 
   app.get('/api/catalog/time', (_req, res) => {

@@ -29,18 +29,24 @@ import {
   computeDegradedLimit,
   getRateLimiterMode,
   getRedisRuntimeStatus,
+  handleAdminRoles,
   handleAiLearningNavigator,
   handleAiMockInterview,
   handleAiNaturalSearch,
   handleAiSkillGap,
+  handleAuthMe,
+  handleBootstrapPrimarySuperAdmin,
   handleCatalogTime,
   handleHealthCheck,
   handlePartnerEntitlement,
   handlePayosWebhook,
+  handlePayosWebhookPersistent,
   handleSystemReadiness,
   handleTaxonomy,
   resetRateLimitsForTest,
 } from '../src/server/sharedHandlers';
+import { resolveSupabaseConfigStatus, SUPABASE_DEFAULT_REGION } from '../src/supabase/client';
+import { buildSafeStoragePath } from '../src/supabase/storage';
 import {
   buildPaymentIdempotencyKey,
   buildSystemReadinessReport,
@@ -1149,11 +1155,13 @@ test('v8.6–v13.0 /api/health non-sensitive payload, zero-fake pilot KPIs & mod
   assert.equal(health.status, 200);
   const body = health.body as Record<string, unknown>;
   assert.equal(body.status, 'ok');
-  assert.equal(body.version, 'v16.0.0-rc1');
-  assert.equal(body.pilotStage, 'pre_commercial_rc');
+  assert.equal(body.version, 'v17.0.0-rc1');
+  assert.equal(body.pilotStage, 'supabase_migration_rc');
   assert.equal(body.livePaymentsEnabled, false);
+  assert.equal(body.aiOptionalFallback, true);
   assert.equal(body.requestId, 'HLTH-TEST-1');
   assert.equal('GEMINI_API_KEY' in body, false);
+  assert.equal('SUPABASE_SERVICE_ROLE_KEY' in body, false);
   assert.equal('apiKey' in body, false);
 
   const emptyKpis = computePilotKpis({
@@ -1808,17 +1816,18 @@ test('v15.0.0-rc1 providerInterfaces: PayOS HMAC-SHA256 verification, idempotenc
     process.env.PAYOS_CHECKSUM_KEY = 'ckey';
     assert.equal(isLivePaymentsEnabled(), true);
 
-    // System readiness report never leaks secrets and reports 17 honest checkpoints
+    // System readiness report never leaks secrets and reports 18 honest V17 checkpoints
     process.env.GEMINI_API_KEY = 'GEMINI_SECRET_DO_NOT_LEAK';
     const report = buildSystemReadinessReport({
-      version: 'v16.0.0-rc1',
+      version: 'v17.0.0-rc1',
       rateLimiterRuntimeStatus: 'not_configured',
     });
     const serialized = JSON.stringify(report);
     assert.equal(serialized.includes('SUPER_SECRET_DO_NOT_LEAK'), false);
     assert.equal(serialized.includes('GEMINI_SECRET_DO_NOT_LEAK'), false);
-    assert.equal(report.version, 'v16.0.0-rc1');
-    assert.equal(report.services.length, 17);
+    assert.equal(report.version, 'v17.0.0-rc1');
+    assert.equal(report.services.length, 18);
+    assert.equal(report.services.find((s) => s.id === 'ai')?.status, 'READY');
     assert.ok(report.summaryCounts && typeof report.summaryCounts.READY === 'number');
     for (const s of report.services) {
       assert.ok(['READY', 'NOT_CONFIGURED', 'DEGRADED', 'FAILED', 'UNVERIFIED'].includes(s.status));
@@ -1828,7 +1837,7 @@ test('v15.0.0-rc1 providerInterfaces: PayOS HMAC-SHA256 verification, idempotenc
     process.env.LIVE_PAYMENTS_ENABLED = 'false';
     const readyRes = handleSystemReadiness('RDY-1');
     assert.equal(readyRes.status, 200);
-    assert.equal((readyRes.body as { version: string; livePaymentsEnabled: boolean }).version, 'v16.0.0-rc1');
+    assert.equal((readyRes.body as { version: string; livePaymentsEnabled: boolean }).version, 'v17.0.0-rc1');
     assert.equal((readyRes.body as { version: string; livePaymentsEnabled: boolean }).livePaymentsEnabled, false);
 
     const lockedHook = handlePayosWebhook({ data, signature: sig });
@@ -1935,5 +1944,193 @@ test('v16.0.0-rc1 PayOS hardened webhook: HMAC, order/amount reconciliation, ide
   resetPaymentWebhookLedgerForTest();
 });
 
+test('v17.0.0-rc1 Supabase migration guards: config write-lock, rollback switch, safe storage path, server auth/RBAC & persistent PayOS RPC', async () => {
+  // 1. Supabase client config status, Singapore default, production write-lock & Firebase rollback switch
+  const prodMissing = resolveSupabaseConfigStatus({
+    VITE_APP_ENV: 'production',
+    VITE_BACKEND_PROVIDER: 'supabase',
+    VITE_SUPABASE_URL: '',
+    VITE_SUPABASE_ANON_KEY: '',
+  });
+  assert.equal(prodMissing.provider, 'supabase');
+  assert.equal(prodMissing.configured, false);
+  assert.equal(prodMissing.writesLocked, true);
+  assert.equal(prodMissing.regionHint, SUPABASE_DEFAULT_REGION);
 
+  const rollbackFirebase = resolveSupabaseConfigStatus({
+    VITE_APP_ENV: 'production',
+    VITE_BACKEND_PROVIDER: 'firebase',
+    VITE_SUPABASE_URL: '',
+    VITE_SUPABASE_ANON_KEY: '',
+  });
+  assert.equal(rollbackFirebase.provider, 'firebase');
+  assert.equal(rollbackFirebase.writesLocked, false);
 
+  const configuredProd = resolveSupabaseConfigStatus({
+    VITE_APP_ENV: 'production',
+    VITE_BACKEND_PROVIDER: 'supabase',
+    VITE_SUPABASE_URL: 'https://example-sg.supabase.co',
+    VITE_SUPABASE_ANON_KEY: 'anon-key-length-more-than-20-chars',
+  });
+  assert.equal(configuredProd.provider, 'supabase');
+  assert.equal(configuredProd.configured, true);
+  assert.equal(configuredProd.writesLocked, false);
+
+  // 2. Storage path builder blocks traversal and sanitizes filenames
+  const safePath = buildSafeStoragePath('user_123/../evil', 'Báo cáo Hồ sơ.pdf');
+  assert.equal(safePath.includes('..'), false);
+  assert.match(safePath, /^user_123evil\/\d+-Bao-cao-Ho-so\.pdf$/);
+  assert.throws(() => buildSafeStoragePath('../..', 'test.pdf'), /INVALID_STORAGE_FOLDER/);
+
+  // 3. Server auth/RBAC & persistent payOS webhook with mocked fetch (zero external calls)
+  const envBackup = {
+    SUPABASE_URL: process.env.SUPABASE_URL,
+    SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
+    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    LIVE_PAYMENTS_ENABLED: process.env.LIVE_PAYMENTS_ENABLED,
+    PAYOS_CLIENT_ID: process.env.PAYOS_CLIENT_ID,
+    PAYOS_API_KEY: process.env.PAYOS_API_KEY,
+    PAYOS_CHECKSUM_KEY: process.env.PAYOS_CHECKSUM_KEY,
+  };
+  const secret = 'v17-test-checksum-key-do-not-use-in-prod';
+  try {
+    process.env.SUPABASE_URL = 'https://mock-sg.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'mock-anon-key-length-over-20-chars';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'mock-service-role-key-over-20-chars';
+
+    const makeMockFetch = (
+      user: { id: string; email: string; email_confirmed_at: string | null },
+      roleRow: { role: string; status: string; managed_institution_id?: string },
+      rpcStatus = 200,
+      rpcBody: unknown = { ok: true, outcome: 'ACCEPTED' }
+    ): typeof fetch => {
+      return (async (input: string | URL | Request) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.endsWith('/auth/v1/user')) {
+          return new Response(
+            JSON.stringify({
+              id: user.id,
+              email: user.email,
+              email_confirmed_at: user.email_confirmed_at,
+              user_metadata: { full_name: 'Test User' },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url.includes('/rest/v1/user_roles?') && url.includes('select=role,managed_institution_id,status')) {
+          return new Response(JSON.stringify([roleRow]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (url.includes('/rest/v1/user_roles?select=user_id')) {
+          return new Response(JSON.stringify([{ user_id: user.id, role: roleRow.role }]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('/rest/v1/rpc/')) {
+          return new Response(JSON.stringify(rpcBody), {
+            status: rpcStatus,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response('{}', { status: 404 });
+      }) as typeof fetch;
+    };
+
+    // Missing token -> 401
+    const noTokenMe = await handleAuthMe({});
+    assert.equal(noTokenMe.status, 401);
+    assert.equal((noTokenMe.body as { errorCode: string }).errorCode, 'MISSING_BEARER_TOKEN');
+
+    // Valid token -> 200 server-derived role
+    const verifiedAdmin = {
+      id: '11111111-1111-4111-8111-111111111111',
+      email: 'taminhnghia.com@gmail.com',
+      email_confirmed_at: '2026-12-29T00:00:00Z',
+    };
+    const authMeRes = await handleAuthMe(
+      { authorization: 'Bearer test-jwt-token-over-16-chars' },
+      makeMockFetch(verifiedAdmin, { role: 'learner', status: 'active' })
+    );
+    assert.equal(authMeRes.status, 200);
+    assert.equal((authMeRes.body as { role: string; eligibleForPrimaryAdminBootstrap: boolean }).role, 'learner');
+    assert.equal((authMeRes.body as { eligibleForPrimaryAdminBootstrap: boolean }).eligibleForPrimaryAdminBootstrap, true);
+
+    // Bootstrap rejects unverified email
+    const unverifiedRes = await handleBootstrapPrimarySuperAdmin(
+      { authorization: 'Bearer test-jwt-token-over-16-chars' },
+      makeMockFetch({ ...verifiedAdmin, email_confirmed_at: null }, { role: 'learner', status: 'active' })
+    );
+    assert.equal(unverifiedRes.status, 403);
+    assert.equal((unverifiedRes.body as { errorCode: string }).errorCode, 'EMAIL_NOT_VERIFIED');
+
+    // Bootstrap rejects wrong email even if verified
+    const wrongEmailRes = await handleBootstrapPrimarySuperAdmin(
+      { authorization: 'Bearer test-jwt-token-over-16-chars' },
+      makeMockFetch({ ...verifiedAdmin, email: 'attacker@example.com' }, { role: 'learner', status: 'active' })
+    );
+    assert.equal(wrongEmailRes.status, 403);
+    assert.equal((wrongEmailRes.body as { errorCode: string }).errorCode, 'NOT_ELIGIBLE');
+
+    // Bootstrap succeeds for verified taminhnghia.com@gmail.com
+    const okBootstrap = await handleBootstrapPrimarySuperAdmin(
+      { authorization: 'Bearer test-jwt-token-over-16-chars' },
+      makeMockFetch(verifiedAdmin, { role: 'learner', status: 'active' }, 200, { ok: true })
+    );
+    assert.equal(okBootstrap.status, 200);
+    assert.equal((okBootstrap.body as { role: string }).role, 'super_admin');
+
+    // Admin roles blocks non-admin and allows active verified super_admin
+    const deniedRoles = await handleAdminRoles(
+      'GET',
+      { authorization: 'Bearer test-jwt-token-over-16-chars' },
+      undefined,
+      makeMockFetch(verifiedAdmin, { role: 'learner', status: 'active' })
+    );
+    assert.equal(deniedRoles.status, 403);
+    assert.equal((deniedRoles.body as { errorCode: string }).errorCode, 'SUPER_ADMIN_REQUIRED');
+
+    const okRoles = await handleAdminRoles(
+      'GET',
+      { authorization: 'Bearer test-jwt-token-over-16-chars' },
+      undefined,
+      makeMockFetch(verifiedAdmin, { role: 'super_admin', status: 'active' })
+    );
+    assert.equal(okRoles.status, 200);
+    assert.ok(Array.isArray((okRoles.body as { roles: unknown[] }).roles));
+
+    // Persistent PayOS webhook persists via PostgreSQL RPC and handles AMOUNT_MISMATCH
+    resetPaymentWebhookLedgerForTest();
+    process.env.LIVE_PAYMENTS_ENABLED = 'true';
+    process.env.PAYOS_CLIENT_ID = 'cid';
+    process.env.PAYOS_API_KEY = 'akey';
+    process.env.PAYOS_CHECKSUM_KEY = secret;
+    const data = { orderCode: 9017001, amount: 300000, code: '00' };
+    const signedPayload = { data, signature: signPayosPayload(data, secret) };
+
+    const persistedOk = await handlePayosWebhookPersistent(
+      signedPayload,
+      makeMockFetch(verifiedAdmin, { role: 'super_admin', status: 'active' }, 200, {
+        outcome: 'ACCEPTED',
+        state: 'PAID',
+      })
+    );
+    assert.equal(persistedOk.status, 200);
+    assert.equal((persistedOk.body as { persisted: boolean }).persisted, true);
+
+    resetPaymentWebhookLedgerForTest();
+    const persistedMismatch = await handlePayosWebhookPersistent(
+      signedPayload,
+      makeMockFetch(verifiedAdmin, { role: 'super_admin', status: 'active' }, 200, {
+        outcome: 'AMOUNT_MISMATCH',
+      })
+    );
+    assert.equal(persistedMismatch.status, 409);
+    assert.equal((persistedMismatch.body as { errorCode: string }).errorCode, 'AMOUNT_MISMATCH');
+  } finally {
+    resetPaymentWebhookLedgerForTest();
+    for (const [k, v] of Object.entries(envBackup)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});

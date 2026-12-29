@@ -22,6 +22,7 @@ try {
   const apiEntries = await listTs(join(root, 'api'));
   const dependencies = [
     'src/server/sharedHandlers.ts', 'src/server/providerInterfaces.ts',
+    'src/server/supabaseServer.ts',
     'src/data/v6EcosystemData.ts', 'src/utils/naturalSearchParser.ts',
     'src/utils/catalogCounting.ts', 'src/utils/partnerPlans.ts',
   ];
@@ -38,9 +39,9 @@ try {
     json(value) { body = value; return this; }, end() { return this; } };
   await health({ method: 'GET', headers: {} }, response);
   assert.equal(status, 200);
-  assert.equal(body.version, 'v16.0.0-rc1');
+  assert.equal(body.version, 'v17.0.0-rc1');
   assert.equal(body.livePaymentsEnabled, false);
-  console.log(`Native Node ESM: ${apiEntries.length} Vercel entrypoints loaded; health returned 200`);
+  console.log(`Native Node ESM: ${apiEntries.length} Vercel entrypoints loaded; health returned 200 (${body.version})`);
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

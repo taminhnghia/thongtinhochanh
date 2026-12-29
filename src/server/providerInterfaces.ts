@@ -436,6 +436,11 @@ export function getProviderConfigSummary() {
     process.env.SENTRY_DSN?.trim() || process.env.ALERT_WEBHOOK_URL?.trim()
   );
   const hasBackup = Boolean(process.env.BACKUP_BUCKET_URL?.trim());
+  const supabaseUrl = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+  const hasSupabaseUrl = /^https:\/\//i.test(supabaseUrl) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(supabaseUrl);
+  const hasSupabaseAnonKey = String(process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim().length >= 20;
+  const hasSupabaseServiceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim().length >= 20;
+  const supabaseRegionHint = String(process.env.SUPABASE_REGION || process.env.VITE_SUPABASE_REGION || 'ap-southeast-1').trim();
   const hasFirebaseOverride =
     Boolean(process.env.VITE_FIREBASE_API_KEY?.trim()) &&
     Boolean(process.env.VITE_FIREBASE_PROJECT_ID?.trim()) &&
@@ -452,6 +457,12 @@ export function getProviderConfigSummary() {
     hasAnalytics,
     hasMonitoring,
     hasBackup,
+    hasSupabaseUrl,
+    hasSupabaseAnonKey,
+    hasSupabaseServiceRoleKey,
+    supabaseClientReady: hasSupabaseUrl && hasSupabaseAnonKey,
+    supabaseServerReady: hasSupabaseUrl && hasSupabaseServiceRoleKey,
+    supabaseRegionHint,
     hasFirebaseOverride,
     livePaymentsEnabled: isLivePaymentsEnabled(),
   };
@@ -466,7 +477,7 @@ export function resolveEnvironmentMode(): 'DEMO' | 'STAGING' | 'PRODUCTION' {
   return 'DEMO';
 }
 
-/** V16 17-point Production Control Center readiness report (zero secrets leaked). */
+/** V17 18-point Production Control Center readiness report (Supabase + PayOS, zero secrets leaked). */
 export function buildSystemReadinessReport(params: {
   version: string;
   rateLimiterRuntimeStatus: string;
@@ -487,54 +498,84 @@ export function buildSystemReadinessReport(params: {
       requiredEnvKeys: [],
     },
     {
-      id: 'auth',
-      labelVi: 'Xác thực (Firebase Auth)',
-      labelEn: 'Authentication (Firebase Auth)',
-      status: cfg.hasFirebaseOverride ? 'READY' : isProd ? 'FAILED' : 'UNVERIFIED',
-      detailVi: cfg.hasFirebaseOverride
-        ? 'Đã cấu hình dự án Firebase Auth riêng qua biến môi trường.'
-        : 'Đang dùng cấu hình sandbox; cần cấu hình Authorized Domains & dự án Production riêng.',
-      detailEn: cfg.hasFirebaseOverride
-        ? 'Dedicated Firebase Auth project configured via env vars.'
-        : 'Using sandbox config; dedicated Production project & Authorized Domains required.',
-      configured: cfg.hasFirebaseOverride,
-      requiredEnvKeys: ['VITE_FIREBASE_AUTH_DOMAIN'],
+      id: 'supabase_auth',
+      labelVi: 'Xác thực (Supabase Auth — Singapore)',
+      labelEn: 'Authentication (Supabase Auth — Singapore)',
+      status: cfg.supabaseClientReady && cfg.supabaseServerReady
+        ? 'READY'
+        : cfg.supabaseClientReady
+        ? 'UNVERIFIED'
+        : isProd
+        ? 'FAILED'
+        : 'NOT_CONFIGURED',
+      detailVi: cfg.supabaseClientReady && cfg.supabaseServerReady
+        ? `Đã cấu hình Supabase Auth (${cfg.supabaseRegionHint}) kèm xác minh JWT phía máy chủ.`
+        : cfg.supabaseClientReady
+        ? 'Thiếu SUPABASE_SERVICE_ROLE_KEY phía máy chủ cho phân quyền RBAC.'
+        : 'Chưa cấu hình VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY.',
+      detailEn: cfg.supabaseClientReady && cfg.supabaseServerReady
+        ? `Supabase Auth (${cfg.supabaseRegionHint}) configured with server-side JWT verification.`
+        : cfg.supabaseClientReady
+        ? 'Missing server-side SUPABASE_SERVICE_ROLE_KEY for RBAC.'
+        : 'VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY not configured.',
+      configured: cfg.supabaseClientReady,
+      requiredEnvKeys: ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY'],
     },
     {
-      id: 'database',
-      labelVi: 'Cơ sở dữ liệu (Firestore)',
-      labelEn: 'Database (Firestore)',
-      status: cfg.hasFirebaseOverride ? 'READY' : isProd ? 'FAILED' : 'UNVERIFIED',
-      detailVi: cfg.hasFirebaseOverride
-        ? 'Đã khai báo dự án Firestore riêng qua biến môi trường.'
-        : isProd
-        ? 'Thiếu bộ biến VITE_FIREBASE_* riêng cho môi trường PRODUCTION.'
-        : 'Đang dùng cấu hình sandbox; chưa tách dự án Production.',
-      detailEn: cfg.hasFirebaseOverride
-        ? 'Dedicated Firestore project env vars configured.'
-        : isProd
-        ? 'Missing dedicated VITE_FIREBASE_* override variables for PRODUCTION.'
-        : 'Using sandbox config; Production project not yet separated.',
-      configured: cfg.hasFirebaseOverride,
-      requiredEnvKeys: ['VITE_FIREBASE_API_KEY', 'VITE_FIREBASE_PROJECT_ID', 'VITE_FIREBASE_APP_ID'],
+      id: 'supabase_database',
+      labelVi: 'Cơ sở dữ liệu (Supabase PostgreSQL)',
+      labelEn: 'Database (Supabase PostgreSQL)',
+      status: cfg.supabaseClientReady ? 'UNVERIFIED' : isProd ? 'FAILED' : 'NOT_CONFIGURED',
+      detailVi: cfg.supabaseClientReady
+        ? `Đã khai báo PostgreSQL (${cfg.supabaseRegionHint}); cần xác minh đã áp dụng 3 file migration V17.`
+        : 'Chưa cấu hình kết nối Supabase PostgreSQL (3 file migration SQL đã sẵn sàng trong /supabase/migrations).',
+      detailEn: cfg.supabaseClientReady
+        ? `PostgreSQL (${cfg.supabaseRegionHint}) configured; verify 3 V17 SQL migrations are applied.`
+        : 'Supabase PostgreSQL not configured (3 SQL migrations ready in /supabase/migrations).',
+      configured: cfg.supabaseClientReady,
+      requiredEnvKeys: ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY'],
     },
     {
-      id: 'storage',
-      labelVi: 'Lưu trữ tệp (Object Storage)',
-      labelEn: 'Object Storage',
-      status: cfg.hasStorage ? 'UNVERIFIED' : 'NOT_CONFIGURED',
-      detailVi: cfg.hasStorage ? 'Đã khai báo bucket lưu trữ.' : 'Chưa cấu hình OBJECT_STORAGE_BUCKET.',
-      detailEn: cfg.hasStorage ? 'Storage bucket configured.' : 'OBJECT_STORAGE_BUCKET not configured.',
-      configured: cfg.hasStorage,
-      requiredEnvKeys: ['OBJECT_STORAGE_BUCKET'],
+      id: 'supabase_storage',
+      labelVi: 'Lưu trữ tệp (Supabase Storage)',
+      labelEn: 'Object Storage (Supabase Storage)',
+      status: cfg.supabaseClientReady ? 'UNVERIFIED' : cfg.hasStorage ? 'UNVERIFIED' : 'NOT_CONFIGURED',
+      detailVi: cfg.supabaseClientReady
+        ? 'Sẵn sàng 4 bucket (public-catalog, course-media, partner-documents, learner-private); cần kiểm thử tải lên.'
+        : 'Chưa gắn Supabase Storage (hoặc OBJECT_STORAGE_BUCKET).',
+      detailEn: cfg.supabaseClientReady
+        ? '4 buckets defined (public-catalog, course-media, partner-documents, learner-private); upload test pending.'
+        : 'Supabase Storage (or OBJECT_STORAGE_BUCKET) not configured.',
+      configured: cfg.supabaseClientReady || cfg.hasStorage,
+      requiredEnvKeys: ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY'],
+    },
+    {
+      id: 'supabase_rls',
+      labelVi: 'Bảo mật dữ liệu (PostgreSQL RLS & Triggers)',
+      labelEn: 'Row Level Security (PostgreSQL RLS & Triggers)',
+      status: cfg.supabaseClientReady ? 'UNVERIFIED' : 'NOT_CONFIGURED',
+      detailVi: 'Đã định nghĩa RLS default-deny cho 29 bảng, bootstrap Super Admin an toàn và trigger khóa booking_kind.',
+      detailEn: 'Default-deny RLS defined for 29 tables, verified Super Admin bootstrap, and immutable booking_kind trigger.',
+      configured: true,
+      requiredEnvKeys: [],
+    },
+    {
+      id: 'firebase_legacy_backup',
+      labelVi: 'Dự phòng Rollback (Firebase cũ giữ nguyên)',
+      labelEn: 'Rollback Safety (Legacy Firebase Retained)',
+      status: 'READY',
+      detailVi: 'Mã nguồn, rules và config Firebase cũ được giữ nguyên để rollback tức thời qua VITE_BACKEND_PROVIDER=firebase.',
+      detailEn: 'Legacy Firebase code, rules, and config retained for instant rollback via VITE_BACKEND_PROVIDER=firebase.',
+      configured: true,
+      requiredEnvKeys: [],
     },
     {
       id: 'email',
-      labelVi: 'Email giao dịch (Resend/SMTP)',
-      labelEn: 'Transactional Email (Resend/SMTP)',
+      labelVi: 'Email giao dịch (Supabase SMTP / Resend)',
+      labelEn: 'Transactional Email (Supabase SMTP / Resend)',
       status: cfg.hasEmail ? 'UNVERIFIED' : 'NOT_CONFIGURED',
-      detailVi: cfg.hasEmail ? 'Đã có khóa API; cần kiểm thử gửi mail thực tế.' : 'Chưa cấu hình RESEND_API_KEY / EMAIL_FROM.',
-      detailEn: cfg.hasEmail ? 'API key present; live delivery verification required.' : 'RESEND_API_KEY / EMAIL_FROM not configured.',
+      detailVi: cfg.hasEmail ? 'Đã có khóa API; cần kiểm thử gửi mail thực tế.' : 'Chưa cấu hình RESEND_API_KEY / EMAIL_FROM (hoặc SMTP trong Supabase Auth).',
+      detailEn: cfg.hasEmail ? 'API key present; live delivery verification required.' : 'RESEND_API_KEY / EMAIL_FROM (or Supabase Auth SMTP) not configured.',
       configured: cfg.hasEmail,
       requiredEnvKeys: ['RESEND_API_KEY', 'EMAIL_FROM'],
     },
@@ -558,32 +599,36 @@ export function buildSystemReadinessReport(params: {
     },
     {
       id: 'webhook',
-      labelVi: 'Webhook thanh toán (HMAC-SHA256)',
-      labelEn: 'Payment Webhook (HMAC-SHA256)',
+      labelVi: 'Webhook thanh toán (HMAC-SHA256 + DB RPC)',
+      labelEn: 'Payment Webhook (HMAC-SHA256 + DB RPC)',
       status: cfg.livePaymentsEnabled ? 'READY' : 'NOT_CONFIGURED',
-      detailVi: 'Đã gia cố timingSafeEqual, idempotency, kiểm tra số tiền và chống webhook sai thứ tự.',
-      detailEn: 'Hardened with timingSafeEqual, idempotency, amount check, and anti out-of-order guards.',
+      detailVi: cfg.supabaseServerReady
+        ? 'Đã sẵn sàng lưu trữ idempotency bền vững trên PostgreSQL qua RPC process_payos_webhook_event.'
+        : 'Đã gia cố timingSafeEqual, idempotency, kiểm tra số tiền và chống webhook sai thứ tự (cần SUPABASE_SERVICE_ROLE_KEY để lưu bền vững).',
+      detailEn: cfg.supabaseServerReady
+        ? 'Persistent idempotency ledger ready via PostgreSQL RPC process_payos_webhook_event.'
+        : 'Hardened with timingSafeEqual, idempotency, amount check & anti-downgrade (connect SUPABASE_SERVICE_ROLE_KEY for persistence).',
       configured: cfg.hasPayos,
       requiredEnvKeys: ['PAYOS_CHECKSUM_KEY', 'PAYOS_WEBHOOK_URL'],
     },
     {
       id: 'ai',
-      labelVi: 'Dịch vụ AI phía máy chủ (Gemini)',
-      labelEn: 'Server-Side AI (Gemini)',
-      status: cfg.hasAi ? 'READY' : 'DEGRADED',
+      labelVi: 'Dịch vụ AI tùy chọn (Không phụ thuộc gói trả phí)',
+      labelEn: 'Optional AI Service (No Paid Gemini Required)',
+      status: 'READY',
       detailVi: cfg.hasAi
-        ? 'Đã cấu hình GEMINI_API_KEY phía máy chủ (không lộ ra trình duyệt).'
-        : 'Thiếu GEMINI_API_KEY — tự động chuyển về hướng dẫn theo quy tắc (fallback).',
+        ? 'Đã cấu hình GEMINI_API_KEY phía máy chủ (có fallback theo quy tắc).'
+        : 'Đang chạy chế độ gợi ý theo quy tắc miễn phí 100% — không phụ thuộc Gemini trả phí.',
       detailEn: cfg.hasAi
-        ? 'GEMINI_API_KEY configured server-side (never exposed to browser).'
-        : 'GEMINI_API_KEY missing — falls back transparently to rule-based guidance.',
-      configured: cfg.hasAi,
-      requiredEnvKeys: ['GEMINI_API_KEY'],
+        ? 'GEMINI_API_KEY configured server-side (rule-based fallback available).'
+        : 'Running 100% free rule-based guidance — zero dependency on paid Gemini.',
+      configured: true,
+      requiredEnvKeys: [],
     },
     {
       id: 'maps',
-      labelVi: 'Nhà cung cấp Bản đồ (Leaflet / Google Maps)',
-      labelEn: 'Map Provider (Leaflet / Google Maps)',
+      labelVi: 'Nhà cung cấp Bản đồ (OSM Leaflet miễn phí)',
+      labelEn: 'Map Provider (Free OSM Leaflet)',
       status: 'READY',
       detailVi: cfg.hasMaps
         ? 'Đã cấu hình khóa Google Maps (nhớ giới hạn HTTP referrer).'
@@ -592,12 +637,12 @@ export function buildSystemReadinessReport(params: {
         ? 'Google Maps key configured (restrict HTTP referrers).'
         : 'Using free OpenStreetMap + Leaflet with attribution.',
       configured: true,
-      requiredEnvKeys: ['VITE_GOOGLE_MAPS_API_KEY'],
+      requiredEnvKeys: [],
     },
     {
       id: 'rate_limiter',
-      labelVi: 'Giới hạn lưu lượng phân tán (Upstash Redis)',
-      labelEn: 'Distributed Rate Limiter (Upstash Redis)',
+      labelVi: 'Giới hạn lưu lượng phân tán (Upstash Redis Free)',
+      labelEn: 'Distributed Rate Limiter (Upstash Redis Free)',
       status:
         params.rateLimiterRuntimeStatus === 'connected'
           ? 'READY'
@@ -622,16 +667,6 @@ export function buildSystemReadinessReport(params: {
       requiredEnvKeys: ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN'],
     },
     {
-      id: 'security_rules',
-      labelVi: 'Firestore Security Rules',
-      labelEn: 'Firestore Security Rules',
-      status: 'UNVERIFIED',
-      detailVi: 'Kiểm tra tĩnh & ESLint đạt; live emulator cần chạy trên CI với Java 25.',
-      detailEn: 'Static guards & ESLint pass; live emulator verification requires CI Java 25.',
-      configured: true,
-      requiredEnvKeys: [],
-    },
-    {
       id: 'language_audit',
       labelVi: 'Kiểm toán song ngữ (25 namespace)',
       labelEn: 'Language Audit (25 namespaces)',
@@ -653,15 +688,15 @@ export function buildSystemReadinessReport(params: {
     },
     {
       id: 'backup',
-      labelVi: 'Sao lưu & Khôi phục (PITR / Export)',
-      labelEn: 'Backup & Recovery (PITR / Export)',
+      labelVi: 'Sao lưu & Khôi phục (pg_dump / PITR)',
+      labelEn: 'Backup & Recovery (pg_dump / PITR)',
       status: cfg.hasBackup ? 'UNVERIFIED' : 'NOT_CONFIGURED',
       detailVi: cfg.hasBackup
         ? 'Đã khai báo BACKUP_BUCKET_URL; cần diễn tập khôi phục định kỳ.'
-        : 'Chưa cấu hình BACKUP_BUCKET_URL và PITR trên dự án Production.',
+        : 'Chưa cấu hình BACKUP_BUCKET_URL / lịch pg_dump tự động.',
       detailEn: cfg.hasBackup
         ? 'BACKUP_BUCKET_URL configured; periodic restore drill required.'
-        : 'BACKUP_BUCKET_URL and Production PITR not configured.',
+        : 'BACKUP_BUCKET_URL / automated pg_dump schedule not configured.',
       configured: cfg.hasBackup,
       requiredEnvKeys: ['BACKUP_BUCKET_URL'],
     },
@@ -681,23 +716,23 @@ export function buildSystemReadinessReport(params: {
     },
     {
       id: 'test_coverage',
-      labelVi: 'Kiểm thử tự động (Unit / Rules / E2E)',
-      labelEn: 'Automated Tests (Unit / Rules / E2E)',
+      labelVi: 'Kiểm thử tự động (Unit / Vercel ESM / Rules / E2E)',
+      labelEn: 'Automated Tests (Unit / Vercel ESM / Rules / E2E)',
       status: 'UNVERIFIED',
-      detailVi: 'Unit tests chạy nội bộ PASS; live emulator (Java 25) và Playwright browser (Chromium) cần chạy trên CI.',
-      detailEn: 'Unit tests PASS locally; live emulator (Java 25) and Playwright browser (Chromium) run in CI.',
+      detailVi: 'Unit tests + Vercel ESM smoke PASS nội bộ; live Supabase RLS & Playwright Chromium cần xác minh trên staging/CI.',
+      detailEn: 'Unit tests + Vercel ESM smoke PASS locally; live Supabase RLS & Playwright Chromium require staging/CI.',
       configured: true,
       requiredEnvKeys: [],
     },
     {
       id: 'production_readiness',
-      labelVi: 'Đánh giá sẵn sàng thương mại (Go-Live Gate)',
-      labelEn: 'Production Readiness (Go-Live Gate)',
-      status: isProd && cfg.hasFirebaseOverride && cfg.hasRedis && cfg.hasBackup ? 'UNVERIFIED' : 'NOT_CONFIGURED',
-      detailVi: 'Còn hạng mục hạ tầng/xác minh dữ liệu đối tác trước khi mở thu phí thật.',
-      detailEn: 'External infrastructure and partner data verification still pending before live launch.',
+      labelVi: 'Đánh giá sẵn sàng cắt traffic (Go-Live Gate)',
+      labelEn: 'Traffic Cutover Gate (Go-Live Gate)',
+      status: isProd && cfg.supabaseClientReady && cfg.supabaseServerReady && cfg.hasRedis ? 'UNVERIFIED' : 'NOT_CONFIGURED',
+      detailVi: 'Chưa chuyển traffic hochanh.asia sang Supabase trước khi nghiệm thu staging và phê duyệt.',
+      detailEn: 'Do not cut hochanh.asia traffic to Supabase before staging acceptance and owner approval.',
       configured: false,
-      requiredEnvKeys: ['VITE_APP_ENV', 'LIVE_PAYMENTS_ENABLED'],
+      requiredEnvKeys: ['VITE_APP_ENV', 'VITE_BACKEND_PROVIDER', 'LIVE_PAYMENTS_ENABLED'],
     },
   ];
 

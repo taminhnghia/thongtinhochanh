@@ -18,6 +18,8 @@ const AiSkillGapHub = lazy(() => import('./components/AiSkillGapHub'));
 const B2BTrainingHub = lazy(() => import('./components/B2BTrainingHub'));
 const BookLibraryHub = lazy(() => import('./components/BookLibraryHub'));
 import BrandKitModal from './components/BrandKitModal';
+import AuthModal from './components/AuthModal';
+import { signOutSupabase } from './supabase';
 const CareerTransitionHub = lazy(() => import('./components/CareerTransitionHub'));
 import EcosystemIntentStrip from './components/EcosystemIntentStrip';
 import { useLanguage } from './i18n/LanguageContext';
@@ -543,6 +545,7 @@ export default function App() {
   }>({ event: null, role: 'learner' });
   const [readerItem, setReaderItem] = useState<EditorialReaderItem | null>(null);
   const [brandKitOpen, setBrandKitOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
 
   // Sync URL navigation (supports shareable paths + legacy #/ hash routes)
   useEffect(() => {
@@ -901,15 +904,20 @@ export default function App() {
   ]);
 
   const handleSignIn = async () => {
+    setAuthModalOpen(true);
+  };
+
+  const handleLegacyGoogleSignIn = async () => {
     try {
       await signInWithPopup(auth, googleProvider);
+      setAuthModalOpen(false);
     } catch {
       // User closed popup or popup blocked
     }
   };
 
   const handleSignOut = async () => {
-    await signOut(auth);
+    await Promise.allSettled([signOutSupabase(), signOut(auth)]);
   };
 
   // Strictly separate LIVE Firestore catalog from explicit Editorial Reference catalog.
@@ -2954,6 +2962,12 @@ export default function App() {
       <BrandKitModal
         open={brandKitOpen}
         onClose={() => setBrandKitOpen(false)}
+      />
+
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onLegacyGoogleSignIn={handleLegacyGoogleSignIn}
       />
 
       <MobileBottomNav

@@ -1,7 +1,7 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "16.0.0-rc.1",
+  "version": "17.0.0-rc.1",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -12,6 +12,7 @@
     "lint": "tsc --noEmit",
     "test": "tsx --test tests/catalogAndGuards.test.ts && node scripts/smokeVercelEsm.mjs",
     "audit:i18n": "tsx scripts/auditLanguage.ts",
+    "migrate:supabase:dry-run": "tsx scripts/migrateFirebaseToSupabase.ts --dry-run",
     "test:rules": "firebase emulators:exec --project demo-hochanh-rules-test --only firestore \"REQUIRE_EMULATOR=1 tsx --test firestore.rules.test.ts\"",
     "test:e2e": "playwright test"
   },
@@ -19,6 +20,7 @@
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@google/genai": "^2.4.0",
     "@playwright/test": "^1.66.1",
+    "@supabase/supabase-js": "^2.121.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/leaflet": "^1.9.23",
     "@vitejs/plugin-react": "^6.1.1",

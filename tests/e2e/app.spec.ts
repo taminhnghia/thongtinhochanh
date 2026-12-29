@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test.describe('Học Hành Asia V16.0 — Browser E2E Acceptance Suite', () => {
+test.describe('Học Hành Asia V17.0 — Browser E2E Acceptance Suite', () => {
   test('homepage loads cleanly with zero console errors, search/filter & Education Map 360 sync', async ({ page }) => {
     const consoleErrors: string[] = [];
     const failedResponses: string[] = [];
@@ -45,12 +45,12 @@ test.describe('Học Hành Asia V16.0 — Browser E2E Acceptance Suite', () => {
     expect(failedResponses).toEqual([]);
   });
 
-  test('health check & 17-point system readiness APIs report v16.0.0-rc1 and commercial payments locked false', async ({ request }) => {
+  test('health check & 18-point system readiness APIs report v17.0.0-rc1 and commercial payments locked false', async ({ request }) => {
     const res = await request.get('/api/health');
     expect(res.ok()).toBeTruthy();
     const body = await res.json();
-    expect(body.version).toBe('v16.0.0-rc1');
-    expect(body.pilotStage).toBe('pre_commercial_rc');
+    expect(body.version).toBe('v17.0.0-rc1');
+    expect(body.pilotStage).toBe('supabase_migration_rc');
     expect(body.livePaymentsEnabled).toBe(false);
     expect(['not_configured', 'configured_unverified', 'connected', 'degraded_fallback']).toContain(
       body.rateLimiterRuntimeStatus
@@ -59,10 +59,10 @@ test.describe('Học Hành Asia V16.0 — Browser E2E Acceptance Suite', () => {
     const readinessRes = await request.get('/api/system/readiness');
     expect(readinessRes.ok()).toBeTruthy();
     const readiness = await readinessRes.json();
-    expect(readiness.version).toBe('v16.0.0-rc1');
+    expect(readiness.version).toBe('v17.0.0-rc1');
     expect(readiness.livePaymentsEnabled).toBe(false);
     expect(Array.isArray(readiness.services)).toBeTruthy();
-    expect(readiness.services.length).toBe(17);
+    expect(readiness.services.length).toBe(18);
     expect(readiness.summaryCounts).toBeTruthy();
 
     // PayOS webhook must remain strictly locked (503) when live payments are disabled

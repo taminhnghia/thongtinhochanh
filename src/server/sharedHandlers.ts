@@ -24,8 +24,19 @@ import {
   processHardenedPayosWebhook,
   type PayosWebhookPayload,
 } from './providerInterfaces.js';
+import {
+  extractBearerToken,
+  fetchServerRoleForUser,
+  getSupabaseServerConfigSummary,
+  getSupabaseServerEnv,
+  isEligiblePrimarySuperAdmin,
+  persistPayosWebhookEventSupabase,
+  PRIMARY_SUPER_ADMIN_EMAIL,
+  type ServerAppRole,
+  verifySupabaseBearerToken,
+} from './supabaseServer.js';
 
-export const APP_RELEASE_TAG = 'v16.0.0-rc1';
+export const APP_RELEASE_TAG = 'v17.0.0-rc1';
 
 export type ServerLocale = 'vi' | 'en';
 
@@ -371,6 +382,9 @@ export function handleHealthCheck(
   requestId?: string
 ): HandlerResult {
   const reqId = requestId || makeServerRequestId('HLTH');
+  const supabaseStatus = getSupabaseServerConfigSummary();
+  const rawProvider = String(process.env.VITE_BACKEND_PROVIDER || '').trim().toLowerCase();
+  const backendProvider = rawProvider === 'firebase' ? 'firebase' : supabaseStatus.configuredClient ? 'supabase' : 'firebase_legacy_fallback';
   return {
     status: 200,
     headers: {
@@ -380,13 +394,18 @@ export function handleHealthCheck(
     body: {
       status: 'ok',
       version: APP_RELEASE_TAG,
-      pilotStage: 'pre_commercial_rc',
+      pilotStage: 'supabase_migration_rc',
       environment: process.env.VITE_APP_ENV?.trim() || process.env.NODE_ENV || 'development',
+      backendProvider,
+      supabaseConfigured: supabaseStatus.configuredClient,
+      supabaseServerReady: supabaseStatus.configuredServer,
+      supabaseRegionHint: supabaseStatus.regionHint,
       source,
       requestId: reqId,
       serverNowIso: new Date().toISOString(),
       timezone: 'Asia/Ho_Chi_Minh',
       aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      aiOptionalFallback: true,
       livePaymentsEnabled:
         process.env.LIVE_PAYMENTS_ENABLED?.trim().toLowerCase() === 'true' &&
         Boolean(process.env.PAYOS_CLIENT_ID?.trim()) &&
@@ -437,6 +456,257 @@ export function handlePayosWebhook(rawBody: unknown): HandlerResult {
     headers: { 'Cache-Control': 'no-store' },
     body: result.body,
   };
+}
+
+/**
+ * V17 persistent PayOS webhook handler used by Express & Vercel serverless routes.
+ * Enforces identical HMAC/amount/idempotency/lock checks AND persists verified events
+ * atomically into PostgreSQL via `process_payos_webhook_event` when Supabase is configured.
+ */
+export async function handlePayosWebhookPersistent(
+  rawBody: unknown,
+  fetchImpl: typeof fetch = fetch
+): Promise<HandlerResult> {
+  const base = handlePayosWebhook(rawBody);
+  const body = base.body as {
+    accepted?: boolean;
+    eventId?: string;
+    orderCode?: number;
+    amountVnd?: number;
+    state?: 'PENDING' | 'CANCELLED' | 'EXPIRED' | 'PAID';
+    outcome?: string;
+  };
+  if (
+    base.status === 200 &&
+    body.accepted &&
+    body.outcome === 'ACCEPTED' &&
+    body.eventId &&
+    body.orderCode &&
+    typeof body.amountVnd === 'number' &&
+    body.state &&
+    getSupabaseServerConfigSummary().configuredServer
+  ) {
+    try {
+      const dbResult = await persistPayosWebhookEventSupabase(
+        {
+          eventId: body.eventId,
+          idempotencyKey: `${body.orderCode}:${body.state}:${Math.round(body.amountVnd)}`,
+          orderCode: body.orderCode,
+          amountVnd: Math.round(body.amountVnd),
+          incomingState: body.state,
+        },
+        fetchImpl
+      );
+      if (dbResult) {
+        if (dbResult.outcome === 'AMOUNT_MISMATCH') {
+          return {
+            status: 409,
+            headers: { 'Cache-Control': 'no-store' },
+            body: { accepted: false, errorCode: 'AMOUNT_MISMATCH', orderCode: body.orderCode, persisted: true },
+          };
+        }
+        return {
+          status: 200,
+          headers: { 'Cache-Control': 'no-store' },
+          body: { ...body, ...dbResult, persisted: true },
+        };
+      }
+    } catch {
+      return {
+        status: 502,
+        headers: { 'Cache-Control': 'no-store' },
+        body: { accepted: false, errorCode: 'WEBHOOK_PERSISTENCE_FAILED' },
+      };
+    }
+  }
+  return base;
+}
+
+/** Verifies Supabase Bearer JWT and returns server-derived RBAC role. */
+export async function handleAuthMe(
+  headers?: Record<string, string | string[] | undefined>,
+  fetchImpl: typeof fetch = fetch
+): Promise<HandlerResult> {
+  const token = extractBearerToken(headers);
+  if (!token) {
+    return { status: 401, headers: { 'Cache-Control': 'no-store' }, body: { errorCode: 'MISSING_BEARER_TOKEN' } };
+  }
+  const verified = await verifySupabaseBearerToken(token, fetchImpl);
+  if (!verified.ok) {
+    return { status: verified.status, headers: { 'Cache-Control': 'no-store' }, body: { errorCode: verified.errorCode } };
+  }
+  const roleInfo = await fetchServerRoleForUser(verified.user.id, fetchImpl);
+  return {
+    status: 200,
+    headers: { 'Cache-Control': 'no-store' },
+    body: {
+      uid: verified.user.id,
+      email: verified.user.email,
+      displayName: verified.user.displayName,
+      emailVerified: verified.user.emailVerified,
+      role: roleInfo.role,
+      managedInstitutionId: roleInfo.managedInstitutionId,
+      status: roleInfo.status,
+      eligibleForPrimaryAdminBootstrap: isEligiblePrimarySuperAdmin(verified.user),
+    },
+  };
+}
+
+/**
+ * One-time safe Super Admin bootstrap for `taminhnghia.com@gmail.com`.
+ * Requires valid Supabase Bearer JWT + confirmed email_confirmed_at + service role DB update.
+ */
+export async function handleBootstrapPrimarySuperAdmin(
+  headers?: Record<string, string | string[] | undefined>,
+  fetchImpl: typeof fetch = fetch
+): Promise<HandlerResult> {
+  const token = extractBearerToken(headers);
+  if (!token) {
+    return { status: 401, headers: { 'Cache-Control': 'no-store' }, body: { ok: false, errorCode: 'MISSING_BEARER_TOKEN' } };
+  }
+  const verified = await verifySupabaseBearerToken(token, fetchImpl);
+  if (!verified.ok) {
+    return { status: verified.status, headers: { 'Cache-Control': 'no-store' }, body: { ok: false, errorCode: verified.errorCode } };
+  }
+  if (!verified.user.emailVerified) {
+    return {
+      status: 403,
+      headers: { 'Cache-Control': 'no-store' },
+      body: { ok: false, errorCode: 'EMAIL_NOT_VERIFIED', error: 'Email verification is required before claiming Super Admin.' },
+    };
+  }
+  if (!isEligiblePrimarySuperAdmin(verified.user)) {
+    return {
+      status: 403,
+      headers: { 'Cache-Control': 'no-store' },
+      body: { ok: false, errorCode: 'NOT_ELIGIBLE', error: `Only verified ${PRIMARY_SUPER_ADMIN_EMAIL} may claim primary bootstrap.` },
+    };
+  }
+
+  const env = getSupabaseServerEnv();
+  if (!getSupabaseServerConfigSummary().configuredServer) {
+    return { status: 503, headers: { 'Cache-Control': 'no-store' }, body: { ok: false, errorCode: 'SUPABASE_SERVER_NOT_CONFIGURED' } };
+  }
+
+  try {
+    const rpcRes = await fetchImpl(`${env.url}/rest/v1/rpc/claim_super_admin_bootstrap`, {
+      method: 'POST',
+      headers: {
+        apikey: env.anonKey || env.serviceRoleKey,
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    });
+    if (!rpcRes.ok) {
+      await rpcRes.text().catch(() => '');
+      return {
+        status: 409,
+        headers: { 'Cache-Control': 'no-store' },
+        body: { ok: false, errorCode: 'BOOTSTRAP_REJECTED', error: 'Primary Super Admin bootstrap was rejected or already claimed.' },
+      };
+    }
+    return { status: 200, headers: { 'Cache-Control': 'no-store' }, body: { ok: true, role: 'super_admin' } };
+  } catch {
+    return { status: 502, headers: { 'Cache-Control': 'no-store' }, body: { ok: false, errorCode: 'SUPABASE_RPC_UNREACHABLE' } };
+  }
+}
+
+const ALLOWED_SERVER_ROLES: ServerAppRole[] = [
+  'super_admin',
+  'editor',
+  'school_manager',
+  'counselor',
+  'parent',
+  'learner',
+];
+
+/** Server-verified Super Admin RBAC endpoint (`GET`/`POST /api/admin/roles`). */
+export async function handleAdminRoles(
+  method: string,
+  headers: Record<string, string | string[] | undefined> | undefined,
+  rawBody: unknown,
+  fetchImpl: typeof fetch = fetch
+): Promise<HandlerResult> {
+  const token = extractBearerToken(headers);
+  if (!token) {
+    return { status: 401, headers: { 'Cache-Control': 'no-store' }, body: { errorCode: 'MISSING_BEARER_TOKEN' } };
+  }
+  const verified = await verifySupabaseBearerToken(token, fetchImpl);
+  if (!verified.ok) {
+    return { status: verified.status, headers: { 'Cache-Control': 'no-store' }, body: { errorCode: verified.errorCode } };
+  }
+  const callerRole = await fetchServerRoleForUser(verified.user.id, fetchImpl);
+  if (!verified.user.emailVerified || callerRole.role !== 'super_admin' || callerRole.status !== 'active') {
+    return { status: 403, headers: { 'Cache-Control': 'no-store' }, body: { errorCode: 'SUPER_ADMIN_REQUIRED' } };
+  }
+  const env = getSupabaseServerEnv();
+  if (!getSupabaseServerConfigSummary().configuredServer) {
+    return { status: 503, headers: { 'Cache-Control': 'no-store' }, body: { errorCode: 'SUPABASE_SERVER_NOT_CONFIGURED' } };
+  }
+
+  if (method.toUpperCase() === 'GET') {
+    const res = await fetchImpl(`${env.url}/rest/v1/user_roles?select=user_id,email,display_name,role,managed_institution_id,status,updated_by,updated_at&order=updated_at.desc&limit=100`, {
+      headers: {
+        apikey: env.serviceRoleKey,
+        Authorization: `Bearer ${env.serviceRoleKey}`,
+      },
+    });
+    if (!res.ok) return { status: 502, headers: { 'Cache-Control': 'no-store' }, body: { errorCode: 'ROLES_FETCH_FAILED' } };
+    return { status: 200, headers: { 'Cache-Control': 'no-store' }, body: { roles: await res.json() } };
+  }
+
+  const body = parseJsonBody(rawBody) as {
+    userId?: string;
+    role?: string;
+    managedInstitutionId?: string;
+    status?: string;
+  };
+  const targetUserId = String(body.userId || '').trim();
+  const nextRole = String(body.role || '').trim() as ServerAppRole;
+  const nextStatus = body.status === 'suspended' ? 'suspended' : 'active';
+  const managedInstitutionId = String(body.managedInstitutionId || '').trim().slice(0, 128);
+
+  if (!/^[0-9a-f-]{36}$/i.test(targetUserId) || !ALLOWED_SERVER_ROLES.includes(nextRole)) {
+    return { status: 400, headers: { 'Cache-Control': 'no-store' }, body: { errorCode: 'INVALID_ROLE_PAYLOAD' } };
+  }
+
+  const updateRes = await fetchImpl(`${env.url}/rest/v1/user_roles?user_id=eq.${encodeURIComponent(targetUserId)}`, {
+    method: 'PATCH',
+    headers: {
+      apikey: env.serviceRoleKey,
+      Authorization: `Bearer ${env.serviceRoleKey}`,
+      'Content-Type': 'application/json',
+      Prefer: 'return=representation',
+    },
+    body: JSON.stringify({
+      role: nextRole,
+      managed_institution_id: managedInstitutionId,
+      status: nextStatus,
+      updated_by: verified.user.id,
+    }),
+  });
+  if (!updateRes.ok) {
+    return { status: 502, headers: { 'Cache-Control': 'no-store' }, body: { errorCode: 'ROLE_UPDATE_FAILED' } };
+  }
+  await fetchImpl(`${env.url}/rest/v1/audit_logs`, {
+    method: 'POST',
+    headers: {
+      apikey: env.serviceRoleKey,
+      Authorization: `Bearer ${env.serviceRoleKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      event_type: 'user_role_updated',
+      actor_uid: verified.user.id,
+      actor_role: 'super_admin',
+      target_table: 'user_roles',
+      target_id: targetUserId,
+      metadata: { role: nextRole, status: nextStatus, managed_institution_id: managedInstitutionId },
+    }),
+  }).catch(() => {});
+
+  return { status: 200, headers: { 'Cache-Control': 'no-store' }, body: { ok: true, updated: await updateRes.json() } };
 }
 
 export function handleTaxonomy(): HandlerResult {
