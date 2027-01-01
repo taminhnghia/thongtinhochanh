@@ -16,13 +16,16 @@
 
 ---
 
-## Bước 2 — Chạy 3 bản migration SQL theo đúng thứ tự
+## Bước 2 — Chạy 4 bản migration SQL theo đúng thứ tự
 
 Vào **SQL Editor** trên Supabase Dashboard và chạy lần lượt (mỗi file chạy 1 lần):
 
 1. `supabase/migrations/20261229000001_v17_core_schema.sql` (29 bảng, indexes, constraints, triggers, khóa 8 cờ thương mại `FALSE`).
 2. `supabase/migrations/20261229000002_v17_rls_and_functions.sql` (bật RLS default-deny trên toàn bộ 29 bảng, trigger tạo `user_roles` mặc định `learner`, RPC `claim_super_admin_bootstrap()`, RPC `process_payos_webhook_event()` chỉ dành cho `service_role`, trigger khóa bất biến lịch lái xe).
 3. `supabase/migrations/20261229000003_v17_storage_buckets_policies.sql` (4 bucket: `public-catalog`, `course-media`, `partner-documents`, `learner-private` cùng policy MIME/dung lượng/tenant).
+4. `supabase/migrations/20270101000001_v17_client_security.sql` (thu hồi quyền mặc định rộng, chống tự duyệt/xác minh, khóa trường định danh và trạng thái, bảo vệ hồ sơ riêng tư).
+
+**Gate RC2:** Không mở dữ liệu thật trước khi workflow `V17 Supabase PostgreSQL policy checks` PASS và kiểm tra trực tiếp Auth, Data API, Storage, RPC trên đúng project Supabase. Workflow dùng PostgreSQL thật với Auth/Storage giả lập, không thay thế kiểm thử Supabase thật. Với project mới, chạy cả bốn migration trước khi đưa biến môi trường lên Vercel; với project đã có dữ liệu, backup/đối soát schema và policies trước khi áp dụng migration mới. Không chạy file trong `supabase/tests` trên Supabase thật. Các bản ghi review/yêu cầu và bằng chứng xác minh được hạn chế truy cập; cần projection công khai đã loại bỏ dữ liệu định danh nếu muốn hiển thị lại toàn bộ marketplace công khai. Cập nhật proposal qua client tạm khóa cho tới khi có quy trình transition server-side.
 
 > **Lưu ý Production:** **KHÔNG** chạy `supabase/seed.demo.sql` trên database Production. File đó chỉ dùng cho môi trường Demo/Sandbox.
 
