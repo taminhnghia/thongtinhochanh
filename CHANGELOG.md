@@ -1,5 +1,22 @@
 # Changelog — Học Hành Asia
 
+## `v17.0.0-rc2` (2026-12-31) — Final Production Hardening, Real PostgreSQL 5-Role Verification & Modern Supabase Keys
+
+### P0 — RLS Hardening, Governance Triggers, Storage & Least-Privilege Data API
+- Added idempotent migration `supabase/migrations/20261231000001_v17_rc2_security_hardening.sql` (preserving `001`/`002`/`003` history): 10 governance/anti-tampering `BEFORE INSERT/UPDATE` triggers (blocking self-verification, self-approval, metric spoofing, cross-tenant moves, fake `verified_enrollment` reviews, unauthorized registration/booking transitions, PII edits by staff, and unauthorized partner proposals), tightened RLS policies (blocking empty-string `''` leaks), path-traversal guards and explicit `UPDATE` policies across all 4 Storage buckets, least-privilege `GRANT`/`REVOKE` Data API matrix (`anon` read-only on 8 public non-PII tables; client writes revoked on bootstrap/payment/audit tables; audited `DELETE` revoked; `process_payos_webhook_event` locked to `service_role`), and zero-PII `list_public_course_reviews(p_course_id)` RPC.
+- Reordered `supabase/rollback/20261229000000_v17_rollback_down.sql` (Storage policies → auth trigger → 29 tables `CASCADE` → functions/helpers) after catching a dependency error on real PostgreSQL 16.
+- Added `DROP POLICY IF EXISTS reviews_select_authorized` before `CREATE POLICY` after catching a non-idempotent re-run error on real PostgreSQL 16.
+
+### P0 — Publishable (`sb_publishable_*`) / Secret (`sb_secret_*`) Key Compatibility
+- Updated `src/supabase/client.ts` (`VITE_SUPABASE_PUBLISHABLE_KEY` preferred, rejects/write-locks if a secret key is mistakenly placed in client env), `src/server/supabaseServer.ts` (`SUPABASE_PUBLISHABLE_KEY`/`SUPABASE_SECRET_KEY`, `buildSupabaseApiHeaders()` for opaque keys vs legacy JWTs, `supabaseKeyMode` on `/api/health`), `src/supabase/repository.ts` (`loadPublicCourseReviews`), `src/server/sharedHandlers.ts`, `src/server/providerInterfaces.ts`, `.env.example`, and `ONE_TIME_SETUP.md`.
+- Kept `LIVE_PAYMENTS_ENABLED="false"` strictly locked OFF and preserved legacy Firebase fallback (`VITE_BACKEND_PROVIDER=firebase`).
+
+### P0 — Real PostgreSQL 16 Integration Tests & Verification (`v17.0.0-rc2`)
+- Added `tests/supabaseRls.integration.test.ts` (`bun run test:supabase-rls`, wired into `.github/workflows/ci.yml`) running real embedded PostgreSQL 16 (`@electric-sql/pglite`) across `anon`, `learner`, `school_manager`, `editor`, and `super_admin`, verifying idempotent re-run of Migration 004 and clean rollback.
+- `tsc --noEmit`, `compile_applet`, & `vite build` (`1.89s`, `1836` modules): **PASS**; `bun run test`: **`42/42 PASS`** + **17 Vercel ESM entrypoints (`200 v17.0.0-rc2`)**; `bun run test:supabase-rls`: **`1/1 PASS` (`9.26s`)**; `bun run audit:i18n`: **`25/25`, `470` keys, `0` errors**; `bun run migrate:supabase:dry-run`: **`70` institutions, `229` courses, `0` orphan, `0` demo**.
+- `eslint firestore.rules && firestore.rules.test.ts`: `1 PASS / 1 SKIP` (`NO_JAVA`); Playwright `--list`: `8 tests` (`NO_SYSTEM_CHROMIUM`); `bun audit`: `0` issues in `@supabase/supabase-js` and `@electric-sql/pglite` (`12` advisories in transitive tooling: `2` high in `ws@8.23.3`, `8` moderate / `2` low in dev tooling).
+- Live HTTP checks (`127.0.0.1:3000`): **9/9 PASS** (`v17.0.0-rc2`, `503 PAYMENTS_DISABLED`, `401 MISSING_BEARER_TOKEN` on auth/admin routes, `18`-point readiness with `0` leaked secret values).
+
 ## `v17.0.0-rc1` (2026-12-29) — Supabase Production Migration RC (Dual-Provider Rollback Preserved)
 
 ### P0 — Versioned Supabase Schema, RLS, Storage & Rollback

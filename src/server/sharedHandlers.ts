@@ -25,6 +25,7 @@ import {
   type PayosWebhookPayload,
 } from './providerInterfaces.js';
 import {
+  buildSupabaseApiHeaders,
   extractBearerToken,
   fetchServerRoleForUser,
   getSupabaseServerConfigSummary,
@@ -36,7 +37,7 @@ import {
   verifySupabaseBearerToken,
 } from './supabaseServer.js';
 
-export const APP_RELEASE_TAG = 'v17.0.0-rc1';
+export const APP_RELEASE_TAG = 'v17.0.0-rc2';
 
 export type ServerLocale = 'vi' | 'en';
 
@@ -399,6 +400,7 @@ export function handleHealthCheck(
       backendProvider,
       supabaseConfigured: supabaseStatus.configuredClient,
       supabaseServerReady: supabaseStatus.configuredServer,
+      supabaseKeyMode: supabaseStatus.keyMode,
       supabaseRegionHint: supabaseStatus.regionHint,
       source,
       requestId: reqId,
@@ -591,11 +593,9 @@ export async function handleBootstrapPrimarySuperAdmin(
   try {
     const rpcRes = await fetchImpl(`${env.url}/rest/v1/rpc/claim_super_admin_bootstrap`, {
       method: 'POST',
-      headers: {
-        apikey: env.anonKey || env.serviceRoleKey,
-        Authorization: `Bearer ${token}`,
+      headers: buildSupabaseApiHeaders(env.anonKey || env.serviceRoleKey, token, {
         'Content-Type': 'application/json',
-      },
+      }),
       body: '{}',
     });
     if (!rpcRes.ok) {
@@ -647,10 +647,7 @@ export async function handleAdminRoles(
 
   if (method.toUpperCase() === 'GET') {
     const res = await fetchImpl(`${env.url}/rest/v1/user_roles?select=user_id,email,display_name,role,managed_institution_id,status,updated_by,updated_at&order=updated_at.desc&limit=100`, {
-      headers: {
-        apikey: env.serviceRoleKey,
-        Authorization: `Bearer ${env.serviceRoleKey}`,
-      },
+      headers: buildSupabaseApiHeaders(env.serviceRoleKey),
     });
     if (!res.ok) return { status: 502, headers: { 'Cache-Control': 'no-store' }, body: { errorCode: 'ROLES_FETCH_FAILED' } };
     return { status: 200, headers: { 'Cache-Control': 'no-store' }, body: { roles: await res.json() } };
@@ -673,12 +670,10 @@ export async function handleAdminRoles(
 
   const updateRes = await fetchImpl(`${env.url}/rest/v1/user_roles?user_id=eq.${encodeURIComponent(targetUserId)}`, {
     method: 'PATCH',
-    headers: {
-      apikey: env.serviceRoleKey,
-      Authorization: `Bearer ${env.serviceRoleKey}`,
+    headers: buildSupabaseApiHeaders(env.serviceRoleKey, undefined, {
       'Content-Type': 'application/json',
       Prefer: 'return=representation',
-    },
+    }),
     body: JSON.stringify({
       role: nextRole,
       managed_institution_id: managedInstitutionId,

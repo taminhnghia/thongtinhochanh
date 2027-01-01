@@ -45,11 +45,11 @@ test.describe('Học Hành Asia V17.0 — Browser E2E Acceptance Suite', () => {
     expect(failedResponses).toEqual([]);
   });
 
-  test('health check & 18-point system readiness APIs report v17.0.0-rc1 and commercial payments locked false', async ({ request }) => {
+  test('health check & 18-point system readiness APIs report v17.0.0-rc2 and commercial payments locked false', async ({ request }) => {
     const res = await request.get('/api/health');
     expect(res.ok()).toBeTruthy();
     const body = await res.json();
-    expect(body.version).toBe('v17.0.0-rc1');
+    expect(body.version).toBe('v17.0.0-rc2');
     expect(body.pilotStage).toBe('supabase_migration_rc');
     expect(body.livePaymentsEnabled).toBe(false);
     expect(['not_configured', 'configured_unverified', 'connected', 'degraded_fallback']).toContain(
@@ -59,7 +59,7 @@ test.describe('Học Hành Asia V17.0 — Browser E2E Acceptance Suite', () => {
     const readinessRes = await request.get('/api/system/readiness');
     expect(readinessRes.ok()).toBeTruthy();
     const readiness = await readinessRes.json();
-    expect(readiness.version).toBe('v17.0.0-rc1');
+    expect(readiness.version).toBe('v17.0.0-rc2');
     expect(readiness.livePaymentsEnabled).toBe(false);
     expect(Array.isArray(readiness.services)).toBeTruthy();
     expect(readiness.services.length).toBe(18);

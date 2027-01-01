@@ -52,6 +52,9 @@ jobs:
       - name: Run unit & integration tests
         run: bun run test
 
+      - name: Run real PostgreSQL Supabase RLS, Storage, Data API & RPC tests
+        run: bun run test:supabase-rls
+
       - name: Run Firestore Rules tests on isolated emulator (JDK 25)
         env:
           FIREBASE_EMULATOR_FAIL_ON_SKIP: 'true'

@@ -39,7 +39,7 @@ try {
     json(value) { body = value; return this; }, end() { return this; } };
   await health({ method: 'GET', headers: {} }, response);
   assert.equal(status, 200);
-  assert.equal(body.version, 'v17.0.0-rc1');
+  assert.equal(body.version, 'v17.0.0-rc2');
   assert.equal(body.livePaymentsEnabled, false);
   console.log(`Native Node ESM: ${apiEntries.length} Vercel entrypoints loaded; health returned 200 (${body.version})`);
 } finally {

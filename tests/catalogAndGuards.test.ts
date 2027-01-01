@@ -45,7 +45,15 @@ import {
   handleTaxonomy,
   resetRateLimitsForTest,
 } from '../src/server/sharedHandlers';
-import { resolveSupabaseConfigStatus, SUPABASE_DEFAULT_REGION } from '../src/supabase/client';
+import {
+  classifySupabasePublicKey,
+  resolveSupabaseConfigStatus,
+  SUPABASE_DEFAULT_REGION,
+} from '../src/supabase/client';
+import {
+  buildSupabaseApiHeaders,
+  getSupabaseServerConfigSummary,
+} from '../src/server/supabaseServer';
 import { buildSafeStoragePath } from '../src/supabase/storage';
 import {
   buildPaymentIdempotencyKey,
@@ -1155,7 +1163,7 @@ test('v8.6–v13.0 /api/health non-sensitive payload, zero-fake pilot KPIs & mod
   assert.equal(health.status, 200);
   const body = health.body as Record<string, unknown>;
   assert.equal(body.status, 'ok');
-  assert.equal(body.version, 'v17.0.0-rc1');
+  assert.equal(body.version, 'v17.0.0-rc2');
   assert.equal(body.pilotStage, 'supabase_migration_rc');
   assert.equal(body.livePaymentsEnabled, false);
   assert.equal(body.aiOptionalFallback, true);
@@ -1819,13 +1827,13 @@ test('v15.0.0-rc1 providerInterfaces: PayOS HMAC-SHA256 verification, idempotenc
     // System readiness report never leaks secrets and reports 18 honest V17 checkpoints
     process.env.GEMINI_API_KEY = 'GEMINI_SECRET_DO_NOT_LEAK';
     const report = buildSystemReadinessReport({
-      version: 'v17.0.0-rc1',
+      version: 'v17.0.0-rc2',
       rateLimiterRuntimeStatus: 'not_configured',
     });
     const serialized = JSON.stringify(report);
     assert.equal(serialized.includes('SUPER_SECRET_DO_NOT_LEAK'), false);
     assert.equal(serialized.includes('GEMINI_SECRET_DO_NOT_LEAK'), false);
-    assert.equal(report.version, 'v17.0.0-rc1');
+    assert.equal(report.version, 'v17.0.0-rc2');
     assert.equal(report.services.length, 18);
     assert.equal(report.services.find((s) => s.id === 'ai')?.status, 'READY');
     assert.ok(report.summaryCounts && typeof report.summaryCounts.READY === 'number');
@@ -1837,7 +1845,7 @@ test('v15.0.0-rc1 providerInterfaces: PayOS HMAC-SHA256 verification, idempotenc
     process.env.LIVE_PAYMENTS_ENABLED = 'false';
     const readyRes = handleSystemReadiness('RDY-1');
     assert.equal(readyRes.status, 200);
-    assert.equal((readyRes.body as { version: string; livePaymentsEnabled: boolean }).version, 'v17.0.0-rc1');
+    assert.equal((readyRes.body as { version: string; livePaymentsEnabled: boolean }).version, 'v17.0.0-rc2');
     assert.equal((readyRes.body as { version: string; livePaymentsEnabled: boolean }).livePaymentsEnabled, false);
 
     const lockedHook = handlePayosWebhook({ data, signature: sig });
@@ -2134,3 +2142,76 @@ test('v17.0.0-rc1 Supabase migration guards: config write-lock, rollback switch,
     }
   }
 });
+
+test('v17.0.0-rc2 Supabase Publishable & Secret API key compatibility and client secret-key rejection', () => {
+  const fakeLegacyAnonJwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ role: 'anon' })).toString('base64url')}.sig123456789`;
+  const fakeServiceRoleJwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ role: 'service_role' })).toString('base64url')}.sig123456789`;
+  const fakePublishable = 'sb_publishable_TEST_KEY_VALUE_1234567890';
+  const fakeSecret = 'sb_secret_TEST_KEY_VALUE_1234567890';
+
+  assert.equal(classifySupabasePublicKey(fakePublishable), 'publishable');
+  assert.equal(classifySupabasePublicKey(fakeLegacyAnonJwt), 'legacy_anon');
+  assert.equal(classifySupabasePublicKey(fakeSecret), 'secret_rejected');
+  assert.equal(classifySupabasePublicKey(fakeServiceRoleJwt), 'secret_rejected');
+
+  // Client MUST reject secret key even if placed into VITE_SUPABASE_PUBLISHABLE_KEY
+  const leakedSecretStatus = resolveSupabaseConfigStatus({
+    VITE_APP_ENV: 'production',
+    VITE_BACKEND_PROVIDER: 'supabase',
+    VITE_SUPABASE_URL: 'https://example-sg.supabase.co',
+    VITE_SUPABASE_PUBLISHABLE_KEY: fakeSecret,
+  });
+  assert.equal(leakedSecretStatus.configured, false);
+  assert.equal(leakedSecretStatus.writesLocked, true);
+  assert.equal(leakedSecretStatus.keyFormat, 'secret_rejected');
+
+  // Modern publishable key works cleanly
+  const modernOk = resolveSupabaseConfigStatus({
+    VITE_APP_ENV: 'production',
+    VITE_BACKEND_PROVIDER: 'supabase',
+    VITE_SUPABASE_URL: 'https://example-sg.supabase.co',
+    VITE_SUPABASE_PUBLISHABLE_KEY: fakePublishable,
+  });
+  assert.equal(modernOk.configured, true);
+  assert.equal(modernOk.writesLocked, false);
+  assert.equal(modernOk.keyFormat, 'publishable');
+
+  // Header builder omits Authorization Bearer for opaque sb_secret_* keys, keeps it for legacy JWT & user tokens
+  const modernHeaders = buildSupabaseApiHeaders(fakeSecret);
+  assert.equal(modernHeaders.apikey, fakeSecret);
+  assert.equal('Authorization' in modernHeaders, false);
+
+  const userHeaders = buildSupabaseApiHeaders(fakePublishable, 'user-jwt-token-over-16-chars');
+  assert.equal(userHeaders.apikey, fakePublishable);
+  assert.equal(userHeaders.Authorization, 'Bearer user-jwt-token-over-16-chars');
+
+  const legacyHeaders = buildSupabaseApiHeaders(fakeServiceRoleJwt);
+  assert.equal(legacyHeaders.apikey, fakeServiceRoleJwt);
+  assert.equal(legacyHeaders.Authorization, `Bearer ${fakeServiceRoleJwt}`);
+
+  // Server summary detects modern_publishable_secret mode without leaking values
+  const prev = {
+    SUPABASE_URL: process.env.SUPABASE_URL,
+    SUPABASE_PUBLISHABLE_KEY: process.env.SUPABASE_PUBLISHABLE_KEY,
+    SUPABASE_SECRET_KEY: process.env.SUPABASE_SECRET_KEY,
+    SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
+    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+  };
+  try {
+    process.env.SUPABASE_URL = 'https://example-sg.supabase.co';
+    process.env.SUPABASE_PUBLISHABLE_KEY = fakePublishable;
+    process.env.SUPABASE_SECRET_KEY = fakeSecret;
+    delete process.env.SUPABASE_ANON_KEY;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const summary = getSupabaseServerConfigSummary();
+    assert.equal(summary.configuredClient, true);
+    assert.equal(summary.configuredServer, true);
+    assert.equal(summary.keyMode, 'modern_publishable_secret');
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+

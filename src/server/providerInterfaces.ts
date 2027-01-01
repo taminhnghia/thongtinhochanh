@@ -438,8 +438,18 @@ export function getProviderConfigSummary() {
   const hasBackup = Boolean(process.env.BACKUP_BUCKET_URL?.trim());
   const supabaseUrl = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
   const hasSupabaseUrl = /^https:\/\//i.test(supabaseUrl) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(supabaseUrl);
-  const hasSupabaseAnonKey = String(process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim().length >= 20;
-  const hasSupabaseServiceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim().length >= 20;
+  const publicSupabaseKey = String(
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+      process.env.SUPABASE_ANON_KEY ||
+      process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      ''
+  ).trim();
+  const secretSupabaseKey = String(
+    process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || ''
+  ).trim();
+  const hasSupabaseAnonKey = publicSupabaseKey.length >= 20 && !publicSupabaseKey.startsWith('sb_secret_');
+  const hasSupabaseServiceRoleKey = secretSupabaseKey.length >= 20 && !secretSupabaseKey.startsWith('sb_publishable_');
   const supabaseRegionHint = String(process.env.SUPABASE_REGION || process.env.VITE_SUPABASE_REGION || 'ap-southeast-1').trim();
   const hasFirebaseOverride =
     Boolean(process.env.VITE_FIREBASE_API_KEY?.trim()) &&
@@ -519,7 +529,7 @@ export function buildSystemReadinessReport(params: {
         ? 'Missing server-side SUPABASE_SERVICE_ROLE_KEY for RBAC.'
         : 'VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY not configured.',
       configured: cfg.supabaseClientReady,
-      requiredEnvKeys: ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY'],
+      requiredEnvKeys: ['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY (or ANON_KEY)', 'SUPABASE_SECRET_KEY (or SERVICE_ROLE_KEY)'],
     },
     {
       id: 'supabase_database',
@@ -527,13 +537,13 @@ export function buildSystemReadinessReport(params: {
       labelEn: 'Database (Supabase PostgreSQL)',
       status: cfg.supabaseClientReady ? 'UNVERIFIED' : isProd ? 'FAILED' : 'NOT_CONFIGURED',
       detailVi: cfg.supabaseClientReady
-        ? `Đã khai báo PostgreSQL (${cfg.supabaseRegionHint}); cần xác minh đã áp dụng 3 file migration V17.`
-        : 'Chưa cấu hình kết nối Supabase PostgreSQL (3 file migration SQL đã sẵn sàng trong /supabase/migrations).',
+        ? `Đã khai báo PostgreSQL (${cfg.supabaseRegionHint}); cần xác minh đã áp dụng 4 file migration V17 RC2.`
+        : 'Chưa cấu hình kết nối Supabase PostgreSQL (4 file migration SQL RC2 đã sẵn sàng trong /supabase/migrations).',
       detailEn: cfg.supabaseClientReady
-        ? `PostgreSQL (${cfg.supabaseRegionHint}) configured; verify 3 V17 SQL migrations are applied.`
-        : 'Supabase PostgreSQL not configured (3 SQL migrations ready in /supabase/migrations).',
+        ? `PostgreSQL (${cfg.supabaseRegionHint}) configured; verify all 4 V17 RC2 SQL migrations are applied.`
+        : 'Supabase PostgreSQL not configured (4 V17 RC2 SQL migrations ready in /supabase/migrations).',
       configured: cfg.supabaseClientReady,
-      requiredEnvKeys: ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY'],
+      requiredEnvKeys: ['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY'],
     },
     {
       id: 'supabase_storage',
@@ -541,21 +551,21 @@ export function buildSystemReadinessReport(params: {
       labelEn: 'Object Storage (Supabase Storage)',
       status: cfg.supabaseClientReady ? 'UNVERIFIED' : cfg.hasStorage ? 'UNVERIFIED' : 'NOT_CONFIGURED',
       detailVi: cfg.supabaseClientReady
-        ? 'Sẵn sàng 4 bucket (public-catalog, course-media, partner-documents, learner-private); cần kiểm thử tải lên.'
+        ? 'Sẵn sàng 4 bucket (public-catalog, course-media, partner-documents, learner-private) kèm chặn traversal & UPDATE policy.'
         : 'Chưa gắn Supabase Storage (hoặc OBJECT_STORAGE_BUCKET).',
       detailEn: cfg.supabaseClientReady
-        ? '4 buckets defined (public-catalog, course-media, partner-documents, learner-private); upload test pending.'
+        ? '4 buckets hardened with path traversal guards & UPDATE policies; live upload test pending.'
         : 'Supabase Storage (or OBJECT_STORAGE_BUCKET) not configured.',
       configured: cfg.supabaseClientReady || cfg.hasStorage,
-      requiredEnvKeys: ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY'],
+      requiredEnvKeys: ['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY'],
     },
     {
       id: 'supabase_rls',
-      labelVi: 'Bảo mật dữ liệu (PostgreSQL RLS & Triggers)',
-      labelEn: 'Row Level Security (PostgreSQL RLS & Triggers)',
+      labelVi: 'Bảo mật dữ liệu (PostgreSQL RLS, Grants & Triggers RC2)',
+      labelEn: 'Row Level Security (PostgreSQL RLS, Grants & Triggers RC2)',
       status: cfg.supabaseClientReady ? 'UNVERIFIED' : 'NOT_CONFIGURED',
-      detailVi: 'Đã định nghĩa RLS default-deny cho 29 bảng, bootstrap Super Admin an toàn và trigger khóa booking_kind.',
-      detailEn: 'Default-deny RLS defined for 29 tables, verified Super Admin bootstrap, and immutable booking_kind trigger.',
+      detailVi: 'Đã siết RLS + 10 trigger chống tự xác minh/tự duyệt/review giả/đổi trạng thái trái phép + ma trận GRANT/REVOKE Data API + RPC công khai không PII (đã test trên PostgreSQL nhúng PGlite).',
+      detailEn: 'Hardened RLS + 10 governance triggers + least-privilege Data API grants + zero-PII public review RPC (verified on embedded PostgreSQL PGlite).',
       configured: true,
       requiredEnvKeys: [],
     },

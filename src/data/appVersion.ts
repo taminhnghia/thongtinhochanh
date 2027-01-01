@@ -4,10 +4,15 @@ export interface ReleaseNote {
   summary: string;
 }
 
-export const APP_VERSION = 'v17.0.0-rc1';
-export const APP_RELEASE_DATE = '29/12/2026';
+export const APP_VERSION = 'v17.0.0-rc2';
+export const APP_RELEASE_DATE = '31/12/2026';
 
 export const APP_CHANGELOG: ReleaseNote[] = [
+  {
+    version: 'v17.0.0-rc2',
+    date: '31/12/2026',
+    summary: 'Học Hành Asia V17.0 RC2 (Final Production Hardening — giữ nguyên LIVE_PAYMENTS_ENABLED=false): Bổ sung Migration 004 siết chặt RLS, 10 trigger chống tự cấp quyền xác minh/tự duyệt khóa học/giả mạo đánh giá đã học/đổi trạng thái đăng ký trái phép/sửa hồ sơ hoặc báo giá chéo đơn vị, chặn path traversal và thêm UPDATE policy trên Storage, áp dụng ma trận GRANT/REVOKE Data API tối thiểu cho anon/authenticated/service_role, thêm RPC công khai không PII list_public_course_reviews; hỗ trợ đầy đủ khóa Supabase Publishable Key (sb_publishable_*) và Secret Key (sb_secret_*) kèm chặn đặt secret key vào biến VITE_; bổ sung bộ kiểm thử PostgreSQL thực tế (PGlite) cho đủ 5 vai trò anonymous, learner, school_manager, editor, super_admin.',
+  },
   {
     version: 'v17.0.0-rc1',
     date: '29/12/2026',

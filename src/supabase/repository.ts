@@ -126,3 +126,31 @@ export async function loadSupabasePublicCatalog(): Promise<{
     courses: courseRes.data || [],
   };
 }
+
+/**
+ * Fetches publicly visible course reviews via zero-PII RPC (`list_public_course_reviews`),
+ * never exposing reviewer `user_id` or `registration_id` to anonymous callers.
+ */
+export async function loadPublicCourseReviews(courseId: string): Promise<{
+  ok: boolean;
+  reviews: Array<{
+    id: string;
+    course_id: string;
+    institution_id: string;
+    rating: number;
+    comment: string;
+    verified_enrollment: boolean;
+    partner_reply: string | null;
+    replied_at: string | null;
+    created_at: string;
+    updated_at: string;
+  }>;
+  error?: string;
+}> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, reviews: [], error: 'SUPABASE_NOT_CONFIGURED' };
+  const { data, error } = await client.rpc('list_public_course_reviews', { p_course_id: courseId });
+  if (error) return { ok: false, reviews: [], error: error.message };
+  return { ok: true, reviews: Array.isArray(data) ? data : [] };
+}
+
