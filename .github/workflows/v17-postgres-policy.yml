@@ -1,0 +1,45 @@
+name: V17 Supabase PostgreSQL policy checks
+on:
+  pull_request:
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/v17-postgres-policy.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: disposable-ci-only
+          POSTGRES_DB: hochanh_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: disposable-ci-only
+      PGDATABASE: hochanh_ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client if required
+        run: command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+      - name: Prepare isolated Auth and Storage fixtures
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/v17_ci_fixture.sql
+      - name: Apply versioned migrations to disposable database
+        run: |
+          for file in supabase/migrations/2026122900000{1,2,3}_v17_*.sql supabase/migrations/20270101000001_v17_client_security.sql; do
+            psql -X -v ON_ERROR_STOP=1 -f "$file"
+          done
+      - name: Execute real role and RLS assertions
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/v17_security_regression.sql
